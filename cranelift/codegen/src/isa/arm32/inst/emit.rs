@@ -152,7 +152,7 @@ fn sp_adjust(amount: i32) -> asm::dp::DpImm {
         s: false,
         rd: Gpr::SP,
         rn: Gpr::SP,
-        imm12,
+        imm: decode_rotated_imm(imm12),
     }
 }
 
@@ -268,7 +268,7 @@ impl MachInstEmit for Inst {
                         s: false,
                         rd: rd,
                         rn: Gpr(0),
-                        imm12: *imm12,
+                        imm: decode_rotated_imm(*imm12),
                     },
                 );
             }
@@ -281,7 +281,7 @@ impl MachInstEmit for Inst {
                         s: false,
                         rd: rd,
                         rn: Gpr(0),
-                        imm12: *imm12,
+                        imm: decode_rotated_imm(*imm12),
                     },
                 );
             }
@@ -360,7 +360,7 @@ impl MachInstEmit for Inst {
                         s: false,
                         rd: rd,
                         rn: rn,
-                        imm12: *imm12,
+                        imm: decode_rotated_imm(*imm12),
                     },
                 );
             }
@@ -823,7 +823,7 @@ impl MachInstEmit for Inst {
                     sink,
                     asm::branch::BCond {
                         cond: cond.invert().to_asm(),
-                        imm24: 0,
+                        offset: 0,
                     },
                 );
                 sink.add_trap(*code);
@@ -1207,7 +1207,7 @@ impl MachInstEmit for Inst {
                         s: true,
                         rd: Gpr(0),
                         rn: rn,
-                        imm12: *imm12,
+                        imm: decode_rotated_imm(*imm12),
                     },
                 );
             }
@@ -1239,7 +1239,7 @@ impl MachInstEmit for Inst {
             Inst::Call { info, vfp } => {
                 emit_vfp_pack(sink, *vfp);
                 sink.add_reloc(Reloc::Arm32Call, &info.dest, 0);
-                put(sink, asm::branch::Bl { imm24: 0 });
+                put(sink, asm::branch::Bl { offset: 0 });
                 emit_call_epilogue(sink, emit_info, state, info);
             }
             Inst::CallInd { info, vfp } => {
@@ -1263,7 +1263,7 @@ impl MachInstEmit for Inst {
                 );
                 // `b .+8` branches over the literal (its `pc` is already the
                 // instruction just past the `.word`, so the offset is 0).
-                put(sink, asm::branch::B { imm24: 0 });
+                put(sink, asm::branch::B { offset: 0 });
                 // The literal: the symbol's absolute address plus `offset`,
                 // supplied by the linker via an `Abs4` (32-bit absolute) reloc.
                 sink.add_reloc(Reloc::Abs4, name.as_ref(), *offset);
@@ -1275,7 +1275,7 @@ impl MachInstEmit for Inst {
                 sink.use_label_at_offset(cur, *dest, LabelUse::Branch26);
                 let cur = sink.cur_offset();
                 sink.add_uncond_branch(cur, cur + 4, *dest);
-                put(sink, asm::branch::B { imm24: 0 });
+                put(sink, asm::branch::B { offset: 0 });
             }
             Inst::BrTable {
                 index,
@@ -1295,7 +1295,7 @@ impl MachInstEmit for Inst {
                             s: true,
                             rd: Gpr(0),
                             rn: index,
-                            imm12: imm12,
+                            imm: decode_rotated_imm(imm12),
                         },
                     );
                 } else {
@@ -1334,7 +1334,7 @@ impl MachInstEmit for Inst {
                     sink,
                     asm::branch::BCond {
                         cond: Cond::Hs.to_asm(),
-                        imm24: 0,
+                        offset: 0,
                     },
                 );
 
@@ -1358,7 +1358,7 @@ impl MachInstEmit for Inst {
                 for target in entries {
                     let cur = sink.cur_offset();
                     sink.use_label_at_offset(cur, *target, LabelUse::Branch26);
-                    put(sink, asm::branch::B { imm24: 0 });
+                    put(sink, asm::branch::B { offset: 0 });
                 }
             }
             Inst::CondBr {
@@ -1369,7 +1369,7 @@ impl MachInstEmit for Inst {
                 // Conditional branch to `taken`.
                 let inverted = word_of(asm::branch::BCond {
                     cond: cond.invert().to_asm(),
-                    imm24: 0,
+                    offset: 0,
                 })
                 .to_le_bytes();
                 let cur = sink.cur_offset();
@@ -1380,7 +1380,7 @@ impl MachInstEmit for Inst {
                     sink,
                     asm::branch::BCond {
                         cond: cond.to_asm(),
-                        imm24: 0,
+                        offset: 0,
                     },
                 );
                 // Unconditional branch to `not_taken`.
@@ -1388,7 +1388,7 @@ impl MachInstEmit for Inst {
                 sink.use_label_at_offset(cur, *not_taken, LabelUse::Branch26);
                 let cur = sink.cur_offset();
                 sink.add_uncond_branch(cur, cur + 4, *not_taken);
-                put(sink, asm::branch::B { imm24: 0 });
+                put(sink, asm::branch::B { offset: 0 });
             }
 
             Inst::Args { .. } => {
@@ -1627,7 +1627,7 @@ fn emit_atomic_rmw(
             s: true,
             rd: Gpr(0),
             rn: tmp2,
-            imm12: 0,
+            imm: 0,
         },
     ); // cmp tmp2, #0
     let cur = sink.cur_offset();
@@ -1636,7 +1636,7 @@ fn emit_atomic_rmw(
         sink,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
-            imm24: 0,
+            offset: 0,
         },
     ); // bne loop
 }
@@ -1706,7 +1706,7 @@ fn emit_atomic_cas(
         sink,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
-            imm24: 0,
+            offset: 0,
         },
     ); // bne done
     put(
@@ -1726,7 +1726,7 @@ fn emit_atomic_cas(
             s: true,
             rd: Gpr(0),
             rn: tmp,
-            imm12: 0,
+            imm: 0,
         },
     ); // cmp tmp, #0
     let cur = sink.cur_offset();
@@ -1735,7 +1735,7 @@ fn emit_atomic_cas(
         sink,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
-            imm24: 0,
+            offset: 0,
         },
     ); // bne loop
     sink.bind_label(done_lbl, state.ctrl_plane_mut());
@@ -1868,7 +1868,7 @@ fn emit_atomic_rmw64(
             s: true,
             rd: Gpr(0),
             rn: res,
-            imm12: 0,
+            imm: 0,
         },
     ); // cmp res, #0
     let cur = sink.cur_offset();
@@ -1877,7 +1877,7 @@ fn emit_atomic_rmw64(
         sink,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
-            imm24: 0,
+            offset: 0,
         },
     ); // bne loop
 }
@@ -1927,7 +1927,7 @@ fn emit_atomic_cas64(
         sink,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
-            imm24: 0,
+            offset: 0,
         },
     ); // bne done
     put(
@@ -1947,7 +1947,7 @@ fn emit_atomic_cas64(
         sink,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
-            imm24: 0,
+            offset: 0,
         },
     ); // bne done
     put(
@@ -1967,7 +1967,7 @@ fn emit_atomic_cas64(
             s: true,
             rd: Gpr(0),
             rn: res,
-            imm12: 0,
+            imm: 0,
         },
     ); // cmp res, #0
     let cur = sink.cur_offset();
@@ -1976,7 +1976,7 @@ fn emit_atomic_cas64(
         sink,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
-            imm24: 0,
+            offset: 0,
         },
     ); // bne loop
     sink.bind_label(done_lbl, state.ctrl_plane_mut());
@@ -2028,7 +2028,7 @@ fn emit_atomic_store64(
             s: true,
             rd: Gpr(0),
             rn: res,
-            imm12: 0,
+            imm: 0,
         },
     ); // cmp res, #0
     let cur = sink.cur_offset();
@@ -2037,7 +2037,7 @@ fn emit_atomic_store64(
         sink,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
-            imm24: 0,
+            offset: 0,
         },
     ); // bne loop
 }

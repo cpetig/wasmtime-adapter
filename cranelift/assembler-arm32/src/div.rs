@@ -1,6 +1,6 @@
 //! Integer division (ARMv7VE / ARMv8, or optional in ARMv7-R/-A).
 
-use crate::{COND_AL, Gpr, impl_encode};
+use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// `sdiv`/`udiv rd, rn, rm` -- SDIV/UDIV, ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -26,4 +26,14 @@ impl Div {
         COND_AL | base | (self.rd.bits() << 16) | (self.rm.bits() << 8) | self.rn.bits()
     }
 }
-impl_encode!(Div, a1);
+impl Div {
+    /// ARM ARM encoding T1.
+    fn t1(&self) -> Thumb {
+        let base = if self.signed { 0xfb90 } else { 0xfbb0 };
+        wide(
+            base | self.rn.bits(),
+            0xf0f0 | (self.rd.bits() << 8) | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(Div, a1, t1);

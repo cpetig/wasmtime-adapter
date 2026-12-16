@@ -1,6 +1,6 @@
 //! DSP (ARMv5TE / ARMv6) multiply instructions.
 
-use crate::{COND_AL, Gpr, impl_encode};
+use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// DSP multiplies with a single result (`op rd, rn, rm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +49,28 @@ impl Dsp3 {
         COND_AL | template | (self.rd.bits() << 16) | (self.rm.bits() << 8) | self.rn.bits()
     }
 }
-impl_encode!(Dsp3, a1);
+impl Dsp3 {
+    /// ARM ARM encoding T1 (SMUL<x><y>, SMULW<y>, SMMUL, SMUAD, SMUSD).
+    fn t1(&self) -> Thumb {
+        // (first halfword base, `N:M` or `M`/`R`/`X` bits of the second).
+        let (hw1, low) = match self.op {
+            Dsp3Op::Smulbb => (0xfb10, 0x00),
+            Dsp3Op::Smulbt => (0xfb10, 0x10),
+            Dsp3Op::Smultb => (0xfb10, 0x20),
+            Dsp3Op::Smultt => (0xfb10, 0x30),
+            Dsp3Op::Smulwb => (0xfb30, 0x00),
+            Dsp3Op::Smulwt => (0xfb30, 0x10),
+            Dsp3Op::Smmul => (0xfb50, 0x00),
+            Dsp3Op::Smuad => (0xfb20, 0x00),
+            Dsp3Op::Smusd => (0xfb40, 0x00),
+        };
+        wide(
+            hw1 | self.rn.bits(),
+            0xf000 | (self.rd.bits() << 8) | low | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(Dsp3, a1, t1);
 
 /// DSP multiply-accumulates (`op rd, rn, rm, ra`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,7 +127,28 @@ impl Dsp4 {
             | self.rn.bits()
     }
 }
-impl_encode!(Dsp4, a1);
+impl Dsp4 {
+    /// ARM ARM encoding T1 (SMLA<x><y>, SMLAW<y>, SMMLA, SMMLS, SMLAD, SMLSD).
+    fn t1(&self) -> Thumb {
+        let (hw1, low) = match self.op {
+            Dsp4Op::Smlabb => (0xfb10, 0x00),
+            Dsp4Op::Smlabt => (0xfb10, 0x10),
+            Dsp4Op::Smlatb => (0xfb10, 0x20),
+            Dsp4Op::Smlatt => (0xfb10, 0x30),
+            Dsp4Op::Smlawb => (0xfb30, 0x00),
+            Dsp4Op::Smlawt => (0xfb30, 0x10),
+            Dsp4Op::Smmla => (0xfb50, 0x00),
+            Dsp4Op::Smmls => (0xfb60, 0x00),
+            Dsp4Op::Smlad => (0xfb20, 0x00),
+            Dsp4Op::Smlsd => (0xfb40, 0x00),
+        };
+        wide(
+            hw1 | self.rn.bits(),
+            (self.ra.bits() << 12) | (self.rd.bits() << 8) | low | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(Dsp4, a1, t1);
 
 /// DSP long multiply-accumulates (`op rd_lo, rd_hi, rn, rm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,4 +199,22 @@ impl DspLong {
             | self.rn.bits()
     }
 }
-impl_encode!(DspLong, a1);
+impl DspLong {
+    /// ARM ARM encoding T1 (SMLAL<x><y>, SMLALD, SMLSLD, UMAAL).
+    fn t1(&self) -> Thumb {
+        let (hw1, low) = match self.op {
+            DspLongOp::Smlalbb => (0xfbc0, 0x80),
+            DspLongOp::Smlalbt => (0xfbc0, 0x90),
+            DspLongOp::Smlaltb => (0xfbc0, 0xa0),
+            DspLongOp::Smlaltt => (0xfbc0, 0xb0),
+            DspLongOp::Smlald => (0xfbc0, 0xc0),
+            DspLongOp::Smlsld => (0xfbd0, 0xc0),
+            DspLongOp::Umaal => (0xfbe0, 0x60),
+        };
+        wide(
+            hw1 | self.rn.bits(),
+            (self.rd_lo.bits() << 12) | (self.rd_hi.bits() << 8) | low | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(DspLong, a1, t1);

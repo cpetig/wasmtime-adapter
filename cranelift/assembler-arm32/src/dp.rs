@@ -1,6 +1,9 @@
 //! Data-processing instructions (ARM ARM A8.8, "Data-processing").
 
-use crate::{COND_AL, Gpr, impl_encode};
+use crate::{
+    COND_AL, Gpr, Mode, Thumb, encode_modified_imm, encode_thumb_modified_imm, impl_encode,
+    t32_uncond, wide,
+};
 
 /// The 4-bit data-processing opcode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +47,35 @@ impl DpOp {
             DpOp::Mov => 0b1101,
             DpOp::Bic => 0b1110,
             DpOp::Mvn => 0b1111,
+        }
+    }
+}
+
+impl DpOp {
+    /// The T32 opcode field (bits 24:21) of the data-processing (modified
+    /// immediate / shifted register) encodings, together with whether the
+    /// instruction is a compare-like one (`rd = 1111`, `S = 1`) and whether it
+    /// is a move (`rn = 1111`). `MOV` is `ORR` with `rn = pc`, `MVN` is `ORN`
+    /// with `rn = pc`, `TST`/`TEQ`/`CMN`/`CMP` are `AND`/`EOR`/`ADD`/`SUB`
+    /// with `rd = pc` and `S = 1`.
+    fn t32(self) -> (u32, bool, bool) {
+        match self {
+            DpOp::And => (0b0000, false, false),
+            DpOp::Tst => (0b0000, true, false),
+            DpOp::Bic => (0b0001, false, false),
+            DpOp::Orr => (0b0010, false, false),
+            DpOp::Mov => (0b0010, false, true),
+            DpOp::Mvn => (0b0011, false, true),
+            DpOp::Eor => (0b0100, false, false),
+            DpOp::Teq => (0b0100, true, false),
+            DpOp::Add => (0b1000, false, false),
+            DpOp::Cmn => (0b1000, true, false),
+            DpOp::Adc => (0b1010, false, false),
+            DpOp::Sbc => (0b1011, false, false),
+            DpOp::Sub => (0b1101, false, false),
+            DpOp::Cmp => (0b1101, true, false),
+            DpOp::Rsb => (0b1110, false, false),
+            DpOp::Rsc => panic!("no T32 encoding of RSC"),
         }
     }
 }
@@ -93,15 +125,18 @@ impl Shift {
     };
 }
 
-/// `<op>{s} rd, rn, #imm` -- data processing (immediate), ARM ARM A8.8 encoding
-/// A1 of ADD/SUB/AND/.../MOV/MVN/CMP (immediate).
+/// `<op>{s} rd, rn, #imm` -- data processing (immediate). A32 encoding A1,
+/// T32 encoding T1 (modified immediate) of ADD/SUB/AND/.../MOV/MVN/CMP
+/// (immediate); T32 `ADD`/`SUB` without `S` fall back to the 12-bit plain
+/// immediate encoding T4 (`ADDW`/`SUBW`) when `imm` is not a modified immediate
+/// but is below 4096.
 ///
-/// `imm12` is the already-encoded modified immediate (see
-/// [`encode_modified_imm`](crate::encode_modified_imm)). Unused register
+/// `imm` is the constant *value*; it must be encodable in the mode used (see
+/// [`encodable`](crate::encodable) and [`DpImm::can_encode`]). Unused register
 /// operands (`rn` of `mov`/`mvn`, `rd` of `cmp`/`tst`/...) must be `r0`.
 #[derive(Clone, Copy, Debug)]
 pub struct DpImm {
-    /// The operation.
+    /// The operation (`Rsc` has no T32 encoding).
     pub op: DpOp,
     /// Set the condition flags.
     pub s: bool,
@@ -109,23 +144,66 @@ pub struct DpImm {
     pub rd: Gpr,
     /// The first operand register.
     pub rn: Gpr,
-    /// The encoded modified immediate (12 bits).
-    pub imm12: u32,
+    /// The constant value.
+    pub imm: u32,
 }
 
 impl DpImm {
+    /// Whether `imm` can be encoded in `mode` for this operation.
+    pub fn can_encode(&self, mode: Mode) -> bool {
+        match mode {
+            Mode::A32 => encode_modified_imm(self.imm).is_some(),
+            Mode::T32 => encode_thumb_modified_imm(self.imm).is_some() || self.plain12().is_some(),
+        }
+    }
+
+    /// The 12-bit plain immediate usable by T4 (`addw`/`subw`).
+    fn plain12(&self) -> Option<u32> {
+        (matches!(self.op, DpOp::Add | DpOp::Sub) && !self.s && self.imm < 0x1000)
+            .then_some(self.imm)
+    }
+
     /// ARM ARM encoding A1.
     fn a1(&self) -> u32 {
+        let imm12 = encode_modified_imm(self.imm)
+            .unwrap_or_else(|| panic!("{:#x} is not an A32 modified immediate", self.imm));
         COND_AL
             | (1 << 25)
             | (self.op.opcode() << 21)
             | (u32::from(self.s) << 20)
             | (self.rn.bits() << 16)
             | (self.rd.bits() << 12)
-            | (self.imm12 & 0xfff)
+            | imm12
+    }
+
+    /// ARMv7-M / ARMv7-A encoding T1 (modified immediate), or T4
+    /// (`ADDW`/`SUBW`, plain 12-bit immediate).
+    fn t1(&self) -> Thumb {
+        let split = |imm12: u32| ((imm12 >> 11) & 1, (imm12 >> 8) & 7, imm12 & 0xff);
+        if let Some(imm12) = encode_thumb_modified_imm(self.imm) {
+            let (opc, cmp, mov) = self.op.t32();
+            let (i, imm3, imm8) = split(imm12);
+            let s = u32::from(self.s || cmp);
+            let rn = if mov { 15 } else { self.rn.bits() };
+            let rd = if cmp { 15 } else { self.rd.bits() };
+            wide(
+                0xf000 | (i << 10) | (opc << 5) | (s << 4) | rn,
+                (imm3 << 12) | (rd << 8) | imm8,
+            )
+        } else if let Some(imm) = self.plain12() {
+            // ADDW: 11110 i 1 00000 Rn / SUBW: 11110 i 1 01010 Rn.
+            let base = if self.op == DpOp::Add { 0xf200 } else { 0xf2a0 };
+            let (i, imm3, imm8) = split(imm);
+            wide(
+                base | (i << 10) | self.rn.bits(),
+                (imm3 << 12) | (self.rd.bits() << 8) | imm8,
+            )
+        } else {
+            panic!("{:#x} is not a T32 modified immediate", self.imm)
+        }
     }
 }
-impl_encode!(DpImm, a1);
+impl_encode!(DpImm, a1, t1);
 
 /// `<op>{s} rd, rn, rm{, <shift> #imm}` -- data processing (register), ARM ARM
 /// encoding A1 of ADD/SUB/AND/.../MOV/MVN/CMP (register) and the immediate-shift
@@ -159,7 +237,38 @@ impl DpReg {
             | self.rm.bits()
     }
 }
-impl_encode!(DpReg, a1);
+impl DpReg {
+    /// Whether this is a plain `mov rd, rm` (no flags, no shift).
+    fn is_plain_mov(&self) -> bool {
+        self.op == DpOp::Mov && !self.s && self.shift == Shift::NONE
+    }
+
+    /// ARMv7-M / ARMv7-A encoding T2 (shifted register, 32-bit); a plain
+    /// `mov rd, rm` uses the 16-bit MOV (register) encoding T1 instead, as the
+    /// wide form is unpredictable with `sp` operands.
+    fn t2(&self) -> Thumb {
+        if self.is_plain_mov() {
+            let (rd, rm) = (self.rd.bits(), self.rm.bits());
+            return Thumb::Narrow(
+                0x4600 | ((rd >> 3) << 7) as u16 | (rm << 3) as u16 | (rd & 7) as u16,
+            );
+        }
+        let (opc, cmp, mov) = self.op.t32();
+        let s = u32::from(self.s || cmp);
+        let rn = if mov { 15 } else { self.rn.bits() };
+        let rd = if cmp { 15 } else { self.rd.bits() };
+        let amount = u32::from(self.shift.amount) & 0x1f;
+        wide(
+            0xea00 | (opc << 5) | (s << 4) | rn,
+            ((amount >> 2) << 12)
+                | (rd << 8)
+                | ((amount & 3) << 6)
+                | (self.shift.kind.bits() << 4)
+                | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(DpReg, a1, t2);
 
 /// `<op>{s} rd, rn, rm, <shift> rs` -- data processing (register-shifted
 /// register), ARM ARM encoding A1.
@@ -195,7 +304,23 @@ impl DpRegShiftedReg {
             | self.rm.bits()
     }
 }
-impl_encode!(DpRegShiftedReg, a1);
+impl DpRegShiftedReg {
+    /// ARMv7-M / ARMv7-A encoding T2 of `LSL`/`LSR`/`ASR`/`ROR (register)`
+    /// (`mov` with a register shift). T32 has no other register-shifted
+    /// register data-processing form: any other operation panics.
+    fn t2(&self) -> Thumb {
+        assert!(
+            self.op == DpOp::Mov,
+            "no T32 encoding of DpRegShiftedReg with {:?} (only register shifts, i.e. Mov)",
+            self.op
+        );
+        wide(
+            0xfa00 | (self.kind.bits() << 5) | (u32::from(self.s) << 4) | self.rm.bits(),
+            0xf000 | (self.rd.bits() << 8) | self.rs.bits(),
+        )
+    }
+}
+impl_encode!(DpRegShiftedReg, a1, t2);
 
 /// `mov<cond> rd, rm` -- a conditional register move (MOV (register), A1).
 #[derive(Clone, Copy, Debug)]
@@ -214,7 +339,16 @@ impl MovRegCond {
         self.cond.a32() | 0x01a0_0000 | (self.rd.bits() << 12) | self.rm.bits()
     }
 }
-impl_encode!(MovRegCond, a1);
+impl MovRegCond {
+    /// ARMv6K+ / ARMv7-M encoding T1 (16-bit `mov rd, rm`, no flags). The
+    /// condition must be `Al` in T32: use an `IT` block.
+    fn t1(&self) -> Thumb {
+        t32_uncond(self.cond, "MovRegCond");
+        let (rd, rm) = (self.rd.bits(), self.rm.bits());
+        Thumb::Narrow(0x4600 | ((rd >> 3) << 7) as u16 | (rm << 3) as u16 | (rd & 7) as u16)
+    }
+}
+impl_encode!(MovRegCond, a1, t1);
 
 /// `nop` (NOP, ARM ARM encoding A1, ARMv6K and later).
 #[derive(Clone, Copy, Debug)]
@@ -226,7 +360,13 @@ impl Nop {
         COND_AL | 0x0320_f000
     }
 }
-impl_encode!(Nop, a1);
+impl Nop {
+    /// ARMv6T2+ / ARMv7-M encoding T2 (`nop.w`, 32-bit).
+    fn t2(&self) -> Thumb {
+        wide(0xf3af, 0x8000)
+    }
+}
+impl_encode!(Nop, a1, t2);
 
 /// `udf #imm16` -- permanently undefined (UDF, ARM ARM encoding A1).
 #[derive(Clone, Copy, Debug)]
@@ -242,4 +382,16 @@ impl Udf {
         0xe7f0_00f0 | ((imm >> 4) << 8) | (imm & 0xf)
     }
 }
-impl_encode!(Udf, a1);
+impl Udf {
+    /// Encoding T1 (16-bit `udf #imm8`, `0xDExx`) when `imm16 < 256`, else
+    /// encoding T2 (32-bit, `imm4:imm12`).
+    fn t1(&self) -> Thumb {
+        let imm = u32::from(self.imm16);
+        if imm < 0x100 {
+            Thumb::Narrow(0xde00 | imm as u16)
+        } else {
+            wide(0xf7f0 | (imm >> 12), 0xa000 | (imm & 0xfff))
+        }
+    }
+}
+impl_encode!(Udf, a1, t1);

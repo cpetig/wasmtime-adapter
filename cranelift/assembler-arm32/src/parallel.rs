@@ -1,6 +1,6 @@
 //! Parallel (SIMD-within-a-register) add and subtract, ARMv6.
 
-use crate::{COND_AL, Gpr, impl_encode};
+use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// A parallel add/subtract operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,4 +120,26 @@ impl ParallelAddSub {
             | self.rm.bits()
     }
 }
-impl_encode!(ParallelAddSub, a1);
+impl ParallelAddSub {
+    /// ARM ARM encoding T1.
+    fn t1(&self) -> Thumb {
+        let (prefix, kind) = self.op.parts();
+        // A32 prefixes S,Q,SH,U,UQ,UH = 1,2,3,5,6,7 are T32 0,1,2,4,5,6.
+        let prefix = prefix - 1;
+        // A32 ops ADD16,ASX,SAX,SUB16,ADD8,SUB8 = 0,1,2,3,4,7 are T32
+        // op1 = 001,010,110,101,000,100.
+        let op1 = match kind {
+            0 => 0b001,
+            1 => 0b010,
+            2 => 0b110,
+            3 => 0b101,
+            4 => 0b000,
+            _ => 0b100,
+        };
+        wide(
+            0xfa80 | (op1 << 4) | self.rn.bits(),
+            0xf000 | (self.rd.bits() << 8) | (prefix << 4) | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(ParallelAddSub, a1, t1);

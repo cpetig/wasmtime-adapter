@@ -1,6 +1,6 @@
 //! Sign/zero extension, optionally with an add.
 
-use crate::{COND_AL, Gpr, impl_encode};
+use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// Extend flavours (`op rd, rm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +40,21 @@ impl Extend {
         COND_AL | template | (self.rd.bits() << 12) | self.rm.bits()
     }
 }
-impl_encode!(Extend, a1);
+impl Extend {
+    /// ARM ARM encoding T2 (rotation 0).
+    fn t2(&self) -> Thumb {
+        let hw1 = match self.op {
+            ExtOp::Sxtb => 0xfa4f,
+            ExtOp::Sxth => 0xfa0f,
+            ExtOp::Uxtb => 0xfa5f,
+            ExtOp::Uxth => 0xfa1f,
+            ExtOp::Sxtb16 => 0xfa2f,
+            ExtOp::Uxtb16 => 0xfa3f,
+        };
+        wide(hw1, 0xf080 | (self.rd.bits() << 8) | self.rm.bits())
+    }
+}
+impl_encode!(Extend, a1, t2);
 
 /// Extend-and-add flavours (`op rd, rn, rm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,4 +96,21 @@ impl ExtendAdd {
         COND_AL | template | (self.rn.bits() << 16) | (self.rd.bits() << 12) | self.rm.bits()
     }
 }
-impl_encode!(ExtendAdd, a1);
+impl ExtendAdd {
+    /// ARM ARM encoding T1 (rotation 0).
+    fn t1(&self) -> Thumb {
+        let hw1 = match self.op {
+            ExtAddOp::Sxtab => 0xfa40,
+            ExtAddOp::Sxtah => 0xfa00,
+            ExtAddOp::Sxtab16 => 0xfa20,
+            ExtAddOp::Uxtab => 0xfa50,
+            ExtAddOp::Uxtah => 0xfa10,
+            ExtAddOp::Uxtab16 => 0xfa30,
+        };
+        wide(
+            hw1 | self.rn.bits(),
+            0xf080 | (self.rd.bits() << 8) | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(ExtendAdd, a1, t1);

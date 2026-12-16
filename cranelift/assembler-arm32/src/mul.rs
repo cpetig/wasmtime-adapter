@@ -1,6 +1,6 @@
 //! Multiplies.
 
-use crate::{COND_AL, Gpr, impl_encode};
+use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// `mul rd, rn, rm` -- MUL, ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -19,7 +19,16 @@ impl Mul {
         COND_AL | (self.rd.bits() << 16) | (self.rm.bits() << 8) | 0x90 | self.rn.bits()
     }
 }
-impl_encode!(Mul, a1);
+impl Mul {
+    /// ARM ARM encoding T2.
+    fn t2(&self) -> Thumb {
+        wide(
+            0xfb00 | self.rn.bits(),
+            0xf000 | (self.rd.bits() << 8) | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(Mul, a1, t2);
 
 /// `mla rd, rn, rm, ra` (`rd = rn * rm + ra`) -- MLA, ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -46,7 +55,16 @@ impl Mla {
             | self.rn.bits()
     }
 }
-impl_encode!(Mla, a1);
+impl Mla {
+    /// ARM ARM encoding T1.
+    fn t1(&self) -> Thumb {
+        wide(
+            0xfb00 | self.rn.bits(),
+            (self.ra.bits() << 12) | (self.rd.bits() << 8) | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(Mla, a1, t1);
 
 /// `mls rd, rn, rm, ra` (`rd = ra - rn * rm`) -- MLS, ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -72,7 +90,16 @@ impl Mls {
             | self.rn.bits()
     }
 }
-impl_encode!(Mls, a1);
+impl Mls {
+    /// ARM ARM encoding T1.
+    fn t1(&self) -> Thumb {
+        wide(
+            0xfb00 | self.rn.bits(),
+            (self.ra.bits() << 12) | (self.rd.bits() << 8) | 0x10 | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(Mls, a1, t1);
 
 /// `umull`/`smull rd_lo, rd_hi, rn, rm` -- UMULL/SMULL, ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -106,7 +133,17 @@ impl Mull {
             | self.rn.bits()
     }
 }
-impl_encode!(Mull, a1);
+impl Mull {
+    /// ARM ARM encoding T1.
+    fn t1(&self) -> Thumb {
+        let base = if self.signed { 0xfb80 } else { 0xfba0 };
+        wide(
+            base | self.rn.bits(),
+            (self.rd_lo.bits() << 12) | (self.rd_hi.bits() << 8) | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(Mull, a1, t1);
 
 /// `umlal`/`smlal rd_lo, rd_hi, rn, rm` -- UMLAL/SMLAL, ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -140,4 +177,14 @@ impl Mlal {
             | self.rn.bits()
     }
 }
-impl_encode!(Mlal, a1);
+impl Mlal {
+    /// ARM ARM encoding T1.
+    fn t1(&self) -> Thumb {
+        let base = if self.signed { 0xfbc0 } else { 0xfbe0 };
+        wide(
+            base | self.rn.bits(),
+            (self.rd_lo.bits() << 12) | (self.rd_hi.bits() << 8) | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(Mlal, a1, t1);

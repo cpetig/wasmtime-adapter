@@ -3,7 +3,7 @@
 //! Operands of instructions that exist in both precisions are given as
 //! [`FReg`]s; all operands of one instruction must use the same precision.
 
-use crate::{COND_AL, Cond, DReg, FReg, Gpr, SReg, impl_encode};
+use crate::{COND_AL, Cond, DReg, FReg, Gpr, SReg, Thumb, impl_encode, t32_uncond};
 
 fn same_precision(regs: &[FReg]) {
     debug_assert!(
@@ -53,7 +53,13 @@ impl Vfp3 {
         base | self.d.sz() | (vn << 16) | (vd << 12) | (d << 22) | (n << 7) | (m << 5) | vm
     }
 }
-impl_encode!(Vfp3, a2);
+impl Vfp3 {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a2())
+    }
+}
+impl_encode!(Vfp3, a2, t_same);
 
 /// Two-register VFP operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,7 +98,13 @@ impl Vfp2 {
         base | self.d.sz() | (vd << 12) | (d << 22) | (m << 5) | vm
     }
 }
-impl_encode!(Vfp2, a2);
+impl Vfp2 {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a2())
+    }
+}
+impl_encode!(Vfp2, a2, t_same);
 
 /// `vldr vd, [rn, #+/-imm]` -- VLDR, ARM ARM encoding A1 (double) / A2
 /// (single). The offset must be a multiple of 4 with magnitude below 1024.
@@ -112,7 +124,13 @@ impl Vldr {
         vldr_vstr(true, self.d, self.rn, self.offset)
     }
 }
-impl_encode!(Vldr, a2);
+impl Vldr {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a2())
+    }
+}
+impl_encode!(Vldr, a2, t_same);
 
 /// `vstr vd, [rn, #+/-imm]` -- VSTR, ARM ARM encoding A1 (double) / A2
 /// (single). The offset must be a multiple of 4 with magnitude below 1024.
@@ -132,7 +150,13 @@ impl Vstr {
         vldr_vstr(false, self.d, self.rn, self.offset)
     }
 }
-impl_encode!(Vstr, a2);
+impl Vstr {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a2())
+    }
+}
+impl_encode!(Vstr, a2, t_same);
 
 fn vldr_vstr(load: bool, vd: FReg, rn: Gpr, offset: i32) -> u32 {
     let base = (if load { 0xed90_0a00 } else { 0xed80_0a00 }) | vd.sz();
@@ -164,7 +188,13 @@ impl VmovToS {
         COND_AL | 0x0e00_0a10 | (vn << 16) | (self.rt.bits() << 12) | (n << 7)
     }
 }
-impl_encode!(VmovToS, a1);
+impl VmovToS {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(VmovToS, a1, t_same);
 
 /// `vmov rt, sn` -- VMOV (between Arm core register and single-precision
 /// register), ARM ARM encoding A1, VFP-to-core direction.
@@ -183,7 +213,13 @@ impl VmovFromS {
         COND_AL | 0x0e10_0a10 | (vn << 16) | (self.rt.bits() << 12) | (n << 7)
     }
 }
-impl_encode!(VmovFromS, a1);
+impl VmovFromS {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(VmovFromS, a1, t_same);
 
 /// `vmov dm, rt, rt2` -- VMOV (between two Arm core registers and a
 /// doubleword register), ARM ARM encoding A1, core-to-VFP direction.
@@ -204,7 +240,13 @@ impl VmovToD {
         COND_AL | 0x0c40_0b10 | (self.rt2.bits() << 16) | (self.rt.bits() << 12) | (m << 5) | vm
     }
 }
-impl_encode!(VmovToD, a1);
+impl VmovToD {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(VmovToD, a1, t_same);
 
 /// `vmov rt, rt2, dm` -- VMOV (between two Arm core registers and a
 /// doubleword register), ARM ARM encoding A1, VFP-to-core direction.
@@ -225,7 +267,13 @@ impl VmovFromD {
         COND_AL | 0x0c50_0b10 | (self.rt2.bits() << 16) | (self.rt.bits() << 12) | (m << 5) | vm
     }
 }
-impl_encode!(VmovFromD, a1);
+impl VmovFromD {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(VmovFromD, a1, t_same);
 
 /// `vmrs APSR_nzcv, fpscr` -- VMRS, ARM ARM encoding A1 (moves the VFP flags to
 /// the APSR).
@@ -238,7 +286,13 @@ impl VmrsApsr {
         0xeef1_fa10
     }
 }
-impl_encode!(VmrsApsr, a1);
+impl VmrsApsr {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(VmrsApsr, a1, t_same);
 
 /// `vcmp.f32/.f64 vd, vm` -- VCMP (non-signaling), ARM ARM encoding A1/A2.
 #[derive(Clone, Copy, Debug)]
@@ -258,7 +312,13 @@ impl Vcmp {
         (0xeeb4_0a40 | self.d.sz()) | (vd << 12) | (d << 22) | (m << 5) | vm
     }
 }
-impl_encode!(Vcmp, a1);
+impl Vcmp {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(Vcmp, a1, t_same);
 
 /// `vcvt.f64.f32 dd, sm` -- VCVT (between double-precision and single-precision),
 /// ARM ARM encoding A1 (promote).
@@ -278,7 +338,13 @@ impl VcvtF32ToF64 {
         0xeeb7_0ac0 | (vd << 12) | (d << 22) | (m << 5) | vm
     }
 }
-impl_encode!(VcvtF32ToF64, a1);
+impl VcvtF32ToF64 {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(VcvtF32ToF64, a1, t_same);
 
 /// `vcvt.f32.f64 sd, dm` -- VCVT (between double-precision and single-precision),
 /// ARM ARM encoding A1 (demote).
@@ -298,7 +364,13 @@ impl VcvtF64ToF32 {
         0xeeb7_0bc0 | (vd << 12) | (d << 22) | (m << 5) | vm
     }
 }
-impl_encode!(VcvtF64ToF32, a1);
+impl VcvtF64ToF32 {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(VcvtF64ToF32, a1, t_same);
 
 /// `vcvt.s32/.u32.f32/.f64 sd, vm` (round toward zero) -- VCVT (between
 /// floating-point and integer), ARM ARM encoding A1.
@@ -321,7 +393,13 @@ impl VcvtToInt {
         (0xeebc_0ac0 | sign | self.m.sz()) | (vd << 12) | (d << 22) | (m << 5) | vm
     }
 }
-impl_encode!(VcvtToInt, a1);
+impl VcvtToInt {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(VcvtToInt, a1, t_same);
 
 /// `vcvt.f32/.f64.s32/.u32 vd, sm` -- VCVT (between floating-point and
 /// integer), ARM ARM encoding A1.
@@ -344,7 +422,13 @@ impl VcvtFromInt {
         (0xeeb8_0a40 | sign | self.d.sz()) | (vd << 12) | (d << 22) | (m << 5) | vm
     }
 }
-impl_encode!(VcvtFromInt, a1);
+impl VcvtFromInt {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(VcvtFromInt, a1, t_same);
 
 /// `vmov<cond>.f64 dd, dm` -- a conditional double-register move, VMOV
 /// (register), ARM ARM encoding A2.
@@ -366,7 +450,15 @@ impl VmovF64Cond {
         self.cond.a32() | 0x0eb0_0b40 | (vd << 12) | (d << 22) | (m << 5) | vm
     }
 }
-impl_encode!(VmovF64Cond, a2);
+impl VmovF64Cond {
+    /// T32 encoding T2 of VMOV (register): the A32 word with cond `1110`. The
+    /// condition must be `Al`: use an `IT` block.
+    fn t_same(&self) -> Thumb {
+        t32_uncond(self.cond, "VmovF64Cond");
+        Thumb::Wide((self.a2() & 0x0fff_ffff) | COND_AL)
+    }
+}
+impl_encode!(VmovF64Cond, a2, t_same);
 
 /// `vminnm`/`vmaxnm.f32/.f64 vd, vn, vm` -- VMINNM/VMAXNM (ARMv8, always
 /// unconditional), ARM ARM (DDI 0487) encoding A1.
@@ -399,4 +491,10 @@ impl VminmaxNm {
             | vm
     }
 }
-impl_encode!(VminmaxNm, a1);
+impl VminmaxNm {
+    /// T32 encoding: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(VminmaxNm, a1, t_same);

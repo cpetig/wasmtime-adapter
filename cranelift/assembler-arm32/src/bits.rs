@@ -1,6 +1,6 @@
 //! Bit-field and bit-manipulation instructions.
 
-use crate::{COND_AL, Gpr, impl_encode};
+use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// Single-source bit-manipulation operations (`op rd, rm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +44,30 @@ impl BitUnary {
         COND_AL | self.op.template() | (self.rd.bits() << 12) | self.rm.bits()
     }
 }
-impl_encode!(BitUnary, a1);
+impl BitUnary {
+    /// ARM ARM encoding T1 (CLZ) / T2 (REV, REV16, RBIT, REVSH); `rm` appears
+    /// in both register fields.
+    fn t1(&self) -> Thumb {
+        let (hw1, op2) = match self.op {
+            BitOp::Clz => (0xfab0, 0x80),
+            BitOp::Rev => (0xfa90, 0x80),
+            BitOp::Rev16 => (0xfa90, 0x90),
+            BitOp::Rbit => (0xfa90, 0xa0),
+            BitOp::Revsh => (0xfa90, 0xb0),
+        };
+        wide(
+            hw1 | self.rm.bits(),
+            0xf000 | (self.rd.bits() << 8) | op2 | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(BitUnary, a1, t1);
+
+/// The `imm3:imm2` split of a bit position.
+fn lsb_split(lsb: u8) -> (u32, u32) {
+    let lsb = u32::from(lsb);
+    ((lsb >> 2) & 7, lsb & 3)
+}
 
 /// `bfc rd, #lsb, #width` -- BFC, ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -65,7 +88,18 @@ impl Bfc {
         COND_AL | 0x07c0_001f | (msb << 16) | (self.rd.bits() << 12) | (lsb << 7)
     }
 }
-impl_encode!(Bfc, a1);
+impl Bfc {
+    /// ARM ARM encoding T1.
+    fn t1(&self) -> Thumb {
+        let (imm3, imm2) = lsb_split(self.lsb);
+        let msb = u32::from(self.lsb) + u32::from(self.width) - 1;
+        wide(
+            0xf36f,
+            (imm3 << 12) | (self.rd.bits() << 8) | (imm2 << 6) | msb,
+        )
+    }
+}
+impl_encode!(Bfc, a1, t1);
 
 /// `bfi rd, rn, #lsb, #width` -- BFI, ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -88,7 +122,18 @@ impl Bfi {
         COND_AL | 0x07c0_0010 | (msb << 16) | (self.rd.bits() << 12) | (lsb << 7) | self.rn.bits()
     }
 }
-impl_encode!(Bfi, a1);
+impl Bfi {
+    /// ARM ARM encoding T1.
+    fn t1(&self) -> Thumb {
+        let (imm3, imm2) = lsb_split(self.lsb);
+        let msb = u32::from(self.lsb) + u32::from(self.width) - 1;
+        wide(
+            0xf360 | self.rn.bits(),
+            (imm3 << 12) | (self.rd.bits() << 8) | (imm2 << 6) | msb,
+        )
+    }
+}
+impl_encode!(Bfi, a1, t1);
 
 /// Bit-field extract flavours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,7 +173,21 @@ impl Bfx {
             | self.rn.bits()
     }
 }
-impl_encode!(Bfx, a1);
+impl Bfx {
+    /// ARM ARM encoding T1.
+    fn t1(&self) -> Thumb {
+        let (imm3, imm2) = lsb_split(self.lsb);
+        let base = match self.op {
+            BfxOp::Sbfx => 0xf340,
+            BfxOp::Ubfx => 0xf3c0,
+        };
+        wide(
+            base | self.rn.bits(),
+            (imm3 << 12) | (self.rd.bits() << 8) | (imm2 << 6) | (u32::from(self.width) - 1),
+        )
+    }
+}
+impl_encode!(Bfx, a1, t1);
 
 /// The pack-halfword flavours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,7 +220,17 @@ impl Pkh {
         COND_AL | template | (self.rn.bits() << 16) | (self.rd.bits() << 12) | self.rm.bits()
     }
 }
-impl_encode!(Pkh, a1);
+impl Pkh {
+    /// ARM ARM encoding T1 (no shift: `pkhtb` then means `asr #32`).
+    fn t1(&self) -> Thumb {
+        let tb = u32::from(self.op == PkhOp::Pkhtb);
+        wide(
+            0xeac0 | self.rn.bits(),
+            (self.rd.bits() << 8) | (tb << 5) | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(Pkh, a1, t1);
 
 /// `sel rd, rn, rm` -- SEL, ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -180,4 +249,13 @@ impl Sel {
         COND_AL | 0x0680_0fb0 | (self.rn.bits() << 16) | (self.rd.bits() << 12) | self.rm.bits()
     }
 }
-impl_encode!(Sel, a1);
+impl Sel {
+    /// ARM ARM encoding T1.
+    fn t1(&self) -> Thumb {
+        wide(
+            0xfaa0 | self.rn.bits(),
+            0xf080 | (self.rd.bits() << 8) | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(Sel, a1, t1);

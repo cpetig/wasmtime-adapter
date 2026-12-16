@@ -1,6 +1,6 @@
 //! Synchronization primitives and barriers.
 
-use crate::{COND_AL, Gpr, impl_encode};
+use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// The width of an exclusive or acquire/release access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +50,37 @@ impl LoadEx {
         COND_AL | base | self.size.bits() | (self.rn.bits() << 16) | (self.rt.bits() << 12)
     }
 }
-impl_encode!(LoadEx, a1);
+impl LoadEx {
+    /// ARM ARM encoding T1 (`ldrex` word, offset 0), T1 (`ldrex{b,h,d}`) and
+    /// the ARMv8 `ldaex*` forms. `ldrexd`/`ldaexd` load `rt` and `rt + 1`
+    /// (the A32 register pairing); they do not exist on ARMv7-M.
+    fn t1(&self) -> Thumb {
+        let rt = self.rt.bits();
+        match (self.acquire, self.size) {
+            (false, Size::Word) => wide(0xe850 | self.rn.bits(), (rt << 12) | 0x0f00),
+            (false, Size::Byte) => wide(0xe8d0 | self.rn.bits(), (rt << 12) | 0x0f4f),
+            (false, Size::Half) => wide(0xe8d0 | self.rn.bits(), (rt << 12) | 0x0f5f),
+            (false, Size::DWord) => {
+                wide(0xe8d0 | self.rn.bits(), (rt << 12) | ((rt + 1) << 8) | 0x7f)
+            }
+            (true, size) => {
+                let low = match size {
+                    Size::Byte => 0xfcf,
+                    Size::Half => 0xfdf,
+                    Size::Word => 0xfef,
+                    Size::DWord => 0xfff,
+                };
+                let rt2 = if size == Size::DWord {
+                    (rt + 1) << 8
+                } else {
+                    0xf00
+                };
+                wide(0xe8d0 | self.rn.bits(), (rt << 12) | rt2 | (low & 0xff))
+            }
+        }
+    }
+}
+impl_encode!(LoadEx, a1, t1);
 
 /// `strex{b,h,d}` / `stlex{b,h,d} rd, rt, [rn]` -- STREX, STREXB, STREXH,
 /// STREXD, STLEX, STLEXB, STLEXH, STLEXD, ARM ARM encoding A1 (release forms:
@@ -85,7 +115,34 @@ impl StoreEx {
             | self.rt.bits()
     }
 }
-impl_encode!(StoreEx, a1);
+impl StoreEx {
+    /// ARM ARM encoding T1 (`strex` word, offset 0), T1 (`strex{b,h,d}`) and
+    /// the ARMv8 `stlex*` forms. `strexd`/`stlexd` store `rt` and `rt + 1`;
+    /// they do not exist on ARMv7-M.
+    fn t1(&self) -> Thumb {
+        let (rt, rd) = (self.rt.bits(), self.rd.bits());
+        if self.release {
+            let (mid, op) = match self.size {
+                Size::Byte => (0xf00, 0xc0),
+                Size::Half => (0xf00, 0xd0),
+                Size::Word => (0xf00, 0xe0),
+                Size::DWord => ((rt + 1) << 8, 0xf0),
+            };
+            wide(0xe8c0 | self.rn.bits(), (rt << 12) | mid | op | rd)
+        } else {
+            match self.size {
+                Size::Word => wide(0xe840 | self.rn.bits(), (rt << 12) | (rd << 8)),
+                Size::Byte => wide(0xe8c0 | self.rn.bits(), (rt << 12) | 0xf40 | rd),
+                Size::Half => wide(0xe8c0 | self.rn.bits(), (rt << 12) | 0xf50 | rd),
+                Size::DWord => wide(
+                    0xe8c0 | self.rn.bits(),
+                    (rt << 12) | ((rt + 1) << 8) | 0x70 | rd,
+                ),
+            }
+        }
+    }
+}
+impl_encode!(StoreEx, a1, t1);
 
 /// `lda{b,h} rt, [rn]` -- LDA, LDAB, LDAH (ARMv8), ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -104,7 +161,25 @@ impl Lda {
         COND_AL | 0x0190_0c9f | self.size.bits() | (self.rn.bits() << 16) | (self.rt.bits() << 12)
     }
 }
-impl_encode!(Lda, a1);
+impl Lda {
+    /// ARM ARM encoding T1 (ARMv8).
+    fn t1(&self) -> Thumb {
+        wide(
+            0xe8d0 | self.rn.bits(),
+            (self.rt.bits() << 12) | 0xf8f | self.acq_rel_size(),
+        )
+    }
+
+    fn acq_rel_size(&self) -> u32 {
+        match self.size {
+            Size::Byte => 0x00,
+            Size::Half => 0x10,
+            Size::Word => 0x20,
+            Size::DWord => panic!("no LDA of doublewords"),
+        }
+    }
+}
+impl_encode!(Lda, a1, t1);
 
 /// `stl{b,h} rt, [rn]` -- STL, STLB, STLH (ARMv8), ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -123,7 +198,22 @@ impl Stl {
         COND_AL | 0x0180_fc90 | self.size.bits() | (self.rn.bits() << 16) | self.rt.bits()
     }
 }
-impl_encode!(Stl, a1);
+impl Stl {
+    /// ARM ARM encoding T1 (ARMv8).
+    fn t1(&self) -> Thumb {
+        let size = match self.size {
+            Size::Byte => 0x00,
+            Size::Half => 0x10,
+            Size::Word => 0x20,
+            Size::DWord => panic!("no STL of doublewords"),
+        };
+        wide(
+            0xe8c0 | self.rn.bits(),
+            (self.rt.bits() << 12) | 0xf8f | size,
+        )
+    }
+}
+impl_encode!(Stl, a1, t1);
 
 /// Barrier and monitor-clearing operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,4 +244,15 @@ impl Barrier {
         }
     }
 }
-impl_encode!(Barrier, a1);
+impl Barrier {
+    /// ARM ARM encoding T1 (`sy` option).
+    fn t1(&self) -> Thumb {
+        match self.op {
+            BarrierOp::Dmb => wide(0xf3bf, 0x8f5f),
+            BarrierOp::Dsb => wide(0xf3bf, 0x8f4f),
+            BarrierOp::Isb => wide(0xf3bf, 0x8f6f),
+            BarrierOp::Clrex => wide(0xf3bf, 0x8f2f),
+        }
+    }
+}
+impl_encode!(Barrier, a1, t1);
