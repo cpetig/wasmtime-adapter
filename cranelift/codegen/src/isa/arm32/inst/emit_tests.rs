@@ -15,7 +15,11 @@ fn encode(inst: Inst) -> Vec<u8> {
 
     let mut buffer = MachBuffer::new();
     let mut state = EmitState::default();
-    inst.emit(&mut buffer, &emit_info, &mut state);
+    inst.emit(
+        &mut MachBuffers::text_only(&mut buffer),
+        &emit_info,
+        &mut state,
+    );
     let mut ctrl_plane = Default::default();
     let buffer = buffer.finish(&Default::default(), &mut ctrl_plane);
     buffer.data().to_vec()

@@ -9,7 +9,7 @@ use crate::isa::arm32::inst::*;
 use crate::isa::arm32::settings::Flags as Arm32Flags;
 use crate::machinst::*;
 use crate::settings;
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 use regalloc2::{MachineEnv, PRegSet};
 use smallvec::{SmallVec, smallvec};
 
@@ -79,7 +79,7 @@ impl ABIMachineSpec for Arm32MachineDeps {
                 panic!("StructArgument parameters are not supported on arm32.");
             }
 
-            let (rcs, reg_tys) = Inst::rc_for_type(param.value_type)?;
+            let (rcs, reg_tys) = Inst::rc_for_type(&param.value_type)?;
 
             // AAPCS: a 64-bit value passed in registers must start in an
             // even-numbered register (an r0:r1 / r2:r3 pair). If the aligned
@@ -197,15 +197,16 @@ impl ABIMachineSpec for Arm32MachineDeps {
     fn get_ext_mode(
         _call_conv: isa::CallConv,
         specified: ir::ArgumentExtension,
+        _location: ABIArgLocation,
     ) -> ir::ArgumentExtension {
         specified
     }
 
-    fn gen_args(args: Vec<ArgPair>) -> Inst {
+    fn gen_args(args: Box<[ArgPair]>) -> Inst {
         Inst::Args { args }
     }
 
-    fn gen_rets(rets: Vec<RetPair>) -> Inst {
+    fn gen_rets(rets: Box<[RetPair]>) -> Inst {
         Inst::Rets { rets }
     }
 
@@ -226,13 +227,25 @@ impl ABIMachineSpec for Arm32MachineDeps {
         unimplemented!("arm32: stack-limit checks not yet implemented")
     }
 
+    fn gen_stack_lower_bound_jump(
+        _limit_reg: Reg,
+        _handler: &ir::ExternalName,
+    ) -> SmallInstVec<Inst> {
+        unimplemented!("arm32: stack-limit handler jump not yet implemented")
+    }
+
     fn gen_get_stack_addr(_mem: StackAMode, _into_reg: Writable<Reg>) -> Inst {
         unimplemented!("arm32: stack-address computation not yet implemented")
     }
 
-    fn gen_load_base_offset(into_reg: Writable<Reg>, base: Reg, offset: i32, _ty: Type) -> Inst {
+    fn gen_load_base_offset(
+        into_reg: Writable<Reg>,
+        base: Reg,
+        offset: i32,
+        _ty: Type,
+    ) -> SmallInstVec<Inst> {
         let mem = AMode::RegOffset { rn: base, offset };
-        if into_reg.to_reg().class() == RegClass::Float {
+        smallvec![if into_reg.to_reg().class() == RegClass::Float {
             Inst::FpuLoad {
                 size: FpuSize::F64,
                 rd: into_reg,
@@ -244,12 +257,17 @@ impl ABIMachineSpec for Arm32MachineDeps {
                 mem,
                 kind: LoadKind::Word,
             }
-        }
+        }]
     }
 
-    fn gen_store_base_offset(base: Reg, offset: i32, from_reg: Reg, _ty: Type) -> Inst {
+    fn gen_store_base_offset(
+        base: Reg,
+        offset: i32,
+        from_reg: Reg,
+        _ty: Type,
+    ) -> SmallInstVec<Inst> {
         let mem = AMode::RegOffset { rn: base, offset };
-        if from_reg.class() == RegClass::Float {
+        smallvec![if from_reg.class() == RegClass::Float {
             Inst::FpuStore {
                 size: FpuSize::F64,
                 rt: from_reg,
@@ -261,7 +279,7 @@ impl ABIMachineSpec for Arm32MachineDeps {
                 mem,
                 kind: StoreKind::Word,
             }
-        }
+        }]
     }
 
     fn gen_sp_reg_adjust(amount: i32) -> SmallInstVec<Inst> {

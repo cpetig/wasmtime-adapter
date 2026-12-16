@@ -429,9 +429,9 @@
     (BrTable (index Reg) (tmp WritableReg) (targets VecMachLabel))
 
     ;; Pseudo-instruction capturing incoming register arguments in vregs.
-    (Args (args VecArgPair))
+    (Args (args BoxedSliceArgPair))
     ;; Pseudo-instruction moving vregs into the return registers.
-    (Rets (rets VecRetPair))
+    (Rets (rets BoxedSliceRetPair))
     ;; Return from the current function (`bx lr`).
     (Ret)
   )

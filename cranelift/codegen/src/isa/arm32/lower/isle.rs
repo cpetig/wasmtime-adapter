@@ -22,8 +22,8 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use regalloc2::PReg;
 
-type VecArgPair = Vec<ArgPair>;
-type VecRetPair = Vec<RetPair>;
+type BoxedSliceArgPair = Box<[ArgPair]>;
+type BoxedSliceRetPair = Box<[RetPair]>;
 type VecMachLabel = Vec<MachLabel>;
 type BoxCallInfo = Box<CallInfo<ExternalName>>;
 type BoxCallIndInfo = Box<CallInfo<Reg>>;

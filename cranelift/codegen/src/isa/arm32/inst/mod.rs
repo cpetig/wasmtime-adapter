@@ -6,7 +6,7 @@ use crate::ir::{Type, types};
 use crate::isa::FunctionAlignment;
 use crate::isa::arm32::abi::Arm32MachineDeps;
 use crate::machinst::*;
-use crate::{CodegenError, CodegenResult, settings};
+use crate::{CodegenError, CodegenResult};
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -530,8 +530,8 @@ impl MachInst for Inst {
         vec![0xe320f000u32.to_le_bytes().to_vec()]
     }
 
-    fn rc_for_type(ty: Type) -> CodegenResult<(&'static [RegClass], &'static [Type])> {
-        match ty {
+    fn rc_for_type(ty: &Type) -> CodegenResult<(&[RegClass], &[Type])> {
+        match *ty {
             I8 => Ok((&[RegClass::Int], &[I8])),
             I16 => Ok((&[RegClass::Int], &[I16])),
             I32 => Ok((&[RegClass::Int], &[I32])),
@@ -561,10 +561,6 @@ impl MachInst for Inst {
 
     fn worst_case_island_growth() -> CodeOffset {
         8
-    }
-
-    fn ref_type_regclass(_settings: &settings::Flags) -> RegClass {
-        RegClass::Int
     }
 
     fn function_alignment() -> FunctionAlignment {

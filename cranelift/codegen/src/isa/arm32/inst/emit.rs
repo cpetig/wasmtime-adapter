@@ -1,7 +1,6 @@
 //! arm32 (A32) ISA: binary code emission.
 
 use crate::binemit::Reloc;
-use crate::ir;
 use crate::ir::AtomicRmwOp;
 use crate::isa::arm32::inst::*;
 use crate::settings;
@@ -31,17 +30,12 @@ impl EmitInfo {
 /// State carried between emissions of a sequence of instructions.
 #[derive(Default, Clone, Debug)]
 pub struct EmitState {
-    /// The user stack map for the upcoming instruction.
-    user_stack_map: Option<ir::UserStackMap>,
+    /// Tracks user stack maps for safepoint instructions.
+    stack_maps: StackMapEmitter<Inst>,
     /// Only used during fuzz-testing.
     ctrl_plane: ControlPlane,
     frame_layout: FrameLayout,
-}
-
-impl EmitState {
-    fn take_stack_map(&mut self) -> Option<ir::UserStackMap> {
-        self.user_stack_map.take()
-    }
+    post_call_debug_tag_offset: Option<CodeOffset>,
 }
 
 impl MachInstEmitState<Inst> for EmitState {
@@ -50,14 +44,15 @@ impl MachInstEmitState<Inst> for EmitState {
         ctrl_plane: ControlPlane,
     ) -> Self {
         EmitState {
-            user_stack_map: None,
+            stack_maps: StackMapEmitter::default(),
             ctrl_plane,
             frame_layout: abi.frame_layout().clone(),
+            post_call_debug_tag_offset: None,
         }
     }
 
-    fn pre_safepoint(&mut self, user_stack_map: Option<ir::UserStackMap>) {
-        self.user_stack_map = user_stack_map;
+    fn stack_map_emitter(&mut self) -> &mut StackMapEmitter<Inst> {
+        &mut self.stack_maps
     }
 
     fn ctrl_plane_mut(&mut self) -> &mut ControlPlane {
@@ -70,6 +65,10 @@ impl MachInstEmitState<Inst> for EmitState {
 
     fn frame_layout(&self) -> &FrameLayout {
         &self.frame_layout
+    }
+
+    fn post_call_debug_tag_offset_mut(&mut self) -> &mut Option<CodeOffset> {
+        &mut self.post_call_debug_tag_offset
     }
 }
 
@@ -138,7 +137,7 @@ fn enc_blx(rm: u32) -> u32 {
 /// Common post-call sequence: record the safepoint/call site, pop callee stack
 /// args, and load any stack-carried return values.
 fn emit_call_epilogue<T>(
-    sink: &mut MachBuffer<Inst>,
+    sink: &mut MachBuffers<Inst>,
     emit_info: &EmitInfo,
     state: &mut EmitState,
     info: &crate::machinst::CallInfo<T>,
@@ -146,11 +145,12 @@ fn emit_call_epilogue<T>(
     use crate::isa::arm32::abi::Arm32MachineDeps;
     use crate::machinst::ABIMachineSpec;
 
-    if let Some(s) = state.take_stack_map() {
+    if let Some(s) = state.stack_maps.take(sink) {
         let offset = sink.cur_offset();
-        sink.push_user_stack_map(state, offset, s);
+        state.stack_maps.push(sink, &state.frame_layout, offset, s);
     }
     sink.add_call_site();
+    state.post_call_debug_tag_offset = Some(sink.cur_offset());
 
     let callee_pop_size = i32::try_from(info.callee_pop_size).unwrap();
     if callee_pop_size > 0 {
@@ -475,7 +475,7 @@ fn enc_fpu_minmax(max: bool, size: FpuSize, d: u32, n: u32, m: u32) -> u32 {
     (0xfe80_0a00 | op | size.size_bit()) | (n << 16) | (d << 12) | m
 }
 
-fn put_u32(sink: &mut MachBuffer<Inst>, word: u32) {
+fn put_u32(sink: &mut MachBuffers<Inst>, word: u32) {
     for b in word.to_le_bytes() {
         sink.put1(b);
     }
@@ -485,7 +485,7 @@ impl MachInstEmit for Inst {
     type State = EmitState;
     type Info = EmitInfo;
 
-    fn emit(&self, sink: &mut MachBuffer<Inst>, emit_info: &Self::Info, state: &mut EmitState) {
+    fn emit(&self, sink: &mut MachBuffers<Inst>, emit_info: &Self::Info, state: &mut EmitState) {
         let start = sink.cur_offset();
         match self {
             Inst::Nop0 => {}
@@ -751,7 +751,8 @@ impl MachInstEmit for Inst {
             Inst::TrapIf { cond, code } => {
                 // Branch over the trap when the condition does not hold.
                 let skip = sink.get_label();
-                sink.use_label_at_offset(sink.cur_offset(), skip, LabelUse::Branch26);
+                let cur = sink.cur_offset();
+                sink.use_label_at_offset(cur, skip, LabelUse::Branch26);
                 put_u32(sink, enc_bcond(cond.invert(), 0));
                 sink.add_trap(*code);
                 put_u32(sink, enc_udf());
@@ -1054,8 +1055,10 @@ impl MachInstEmit for Inst {
             }
 
             Inst::Jump { dest } => {
-                sink.use_label_at_offset(sink.cur_offset(), *dest, LabelUse::Branch26);
-                sink.add_uncond_branch(sink.cur_offset(), sink.cur_offset() + 4, *dest);
+                let cur = sink.cur_offset();
+                sink.use_label_at_offset(cur, *dest, LabelUse::Branch26);
+                let cur = sink.cur_offset();
+                sink.add_uncond_branch(cur, cur + 4, *dest);
                 put_u32(sink, enc_b(0));
             }
             Inst::BrTable {
@@ -1078,7 +1081,8 @@ impl MachInstEmit for Inst {
                     }
                     put_u32(sink, enc_dp_reg(CmpOp::Cmp.opcode(), 1, 0, index, tmp));
                 }
-                sink.use_label_at_offset(sink.cur_offset(), *default, LabelUse::Branch26);
+                let cur = sink.cur_offset();
+                sink.use_label_at_offset(cur, *default, LabelUse::Branch26);
                 put_u32(sink, enc_bcond(Cond::Hs, 0));
 
                 // Jump into the inline table: `pc` reads as this instruction's
@@ -1086,7 +1090,8 @@ impl MachInstEmit for Inst {
                 put_u32(sink, 0xe08f_f100 | index); // add pc, pc, index, lsl #2
                 put_u32(sink, COND_AL | 0x0320_f000); // nop (filler)
                 for target in entries {
-                    sink.use_label_at_offset(sink.cur_offset(), *target, LabelUse::Branch26);
+                    let cur = sink.cur_offset();
+                    sink.use_label_at_offset(cur, *target, LabelUse::Branch26);
                     put_u32(sink, enc_b(0));
                 }
             }
@@ -1097,12 +1102,16 @@ impl MachInstEmit for Inst {
             } => {
                 // Conditional branch to `taken`.
                 let inverted = enc_bcond(cond.invert(), 0).to_le_bytes();
-                sink.use_label_at_offset(sink.cur_offset(), *taken, LabelUse::Branch26);
-                sink.add_cond_branch(sink.cur_offset(), sink.cur_offset() + 4, *taken, &inverted);
+                let cur = sink.cur_offset();
+                sink.use_label_at_offset(cur, *taken, LabelUse::Branch26);
+                let cur = sink.cur_offset();
+                sink.add_cond_branch(cur, cur + 4, *taken, &inverted);
                 put_u32(sink, enc_bcond(*cond, 0));
                 // Unconditional branch to `not_taken`.
-                sink.use_label_at_offset(sink.cur_offset(), *not_taken, LabelUse::Branch26);
-                sink.add_uncond_branch(sink.cur_offset(), sink.cur_offset() + 4, *not_taken);
+                let cur = sink.cur_offset();
+                sink.use_label_at_offset(cur, *not_taken, LabelUse::Branch26);
+                let cur = sink.cur_offset();
+                sink.add_uncond_branch(cur, cur + 4, *not_taken);
                 put_u32(sink, enc_b(0));
             }
 
@@ -1155,7 +1164,7 @@ fn resolve_fpu_amode(mem: &AMode, state: &EmitState) -> (u32, i32) {
 /// correct regardless of the operand's upper bits, so no extension is needed.
 /// The min/max comparisons do extend both inputs to the access width.
 fn emit_atomic_rmw(
-    sink: &mut MachBuffer<Inst>,
+    sink: &mut MachBuffers<Inst>,
     state: &mut EmitState,
     op: AtomicRmwOp,
     size: AtomicSize,
@@ -1170,7 +1179,7 @@ fn emit_atomic_rmw(
     put_u32(sink, enc_load_ex(true, size, rd, addr)); // ldaex{,b,h} rd, [addr]
 
     // Compute the new value into tmp1.
-    let alu = |sink: &mut MachBuffer<Inst>, op: ALUOp| {
+    let alu = |sink: &mut MachBuffers<Inst>, op: ALUOp| {
         put_u32(sink, enc_dp_reg(op.opcode(), 0, tmp1, rd, operand));
     };
     match op {
@@ -1214,13 +1223,14 @@ fn emit_atomic_rmw(
 
     put_u32(sink, enc_store_ex(true, size, tmp2, tmp1, addr)); // stlex{,b,h} tmp2, tmp1, [addr]
     put_u32(sink, enc_dp_imm(CmpOp::Cmp.opcode(), 1, 0, tmp2, 0)); // cmp tmp2, #0
-    sink.use_label_at_offset(sink.cur_offset(), loop_lbl, LabelUse::Branch26);
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
     put_u32(sink, enc_bcond(Cond::Ne, 0)); // bne loop
 }
 
 /// Emit the LDAEX/compare/STLEX retry loop for an atomic compare-and-swap.
 fn emit_atomic_cas(
-    sink: &mut MachBuffer<Inst>,
+    sink: &mut MachBuffers<Inst>,
     state: &mut EmitState,
     size: AtomicSize,
     rd: u32,
@@ -1242,11 +1252,13 @@ fn emit_atomic_cas(
     } else {
         put_u32(sink, enc_dp_reg(CmpOp::Cmp.opcode(), 1, 0, rd, expected)); // cmp rd, expected
     }
-    sink.use_label_at_offset(sink.cur_offset(), done_lbl, LabelUse::Branch26);
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, done_lbl, LabelUse::Branch26);
     put_u32(sink, enc_bcond(Cond::Ne, 0)); // bne done
     put_u32(sink, enc_store_ex(true, size, tmp, new, addr)); // stlex{,b,h} tmp, new, [addr]
     put_u32(sink, enc_dp_imm(CmpOp::Cmp.opcode(), 1, 0, tmp, 0)); // cmp tmp, #0
-    sink.use_label_at_offset(sink.cur_offset(), loop_lbl, LabelUse::Branch26);
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
     put_u32(sink, enc_bcond(Cond::Ne, 0)); // bne loop
     sink.bind_label(done_lbl, state.ctrl_plane_mut());
 }
@@ -1255,7 +1267,7 @@ fn emit_atomic_cas(
 /// The old value is loaded into (rd_lo, rd_hi) and the new value computed into
 /// (nl, nh) before the paired store-exclusive.
 fn emit_atomic_rmw64(
-    sink: &mut MachBuffer<Inst>,
+    sink: &mut MachBuffers<Inst>,
     state: &mut EmitState,
     op: AtomicRmwOp,
     rd_lo: u32,
@@ -1276,7 +1288,7 @@ fn emit_atomic_rmw64(
     put_u32(sink, enc_load_ex(true, AtomicSize::DWord, rd_lo, addr)); // ldaexd rd_lo,rd_hi,[addr]
 
     // Compute the new 64-bit value into (nl, nh).
-    let dp = |sink: &mut MachBuffer<Inst>, opcode: u32, s: u32, rd: u32, rn: u32, rm: u32| {
+    let dp = |sink: &mut MachBuffers<Inst>, opcode: u32, s: u32, rd: u32, rn: u32, rm: u32| {
         put_u32(sink, enc_dp_reg(opcode, s, rd, rn, rm));
     };
     match op {
@@ -1331,13 +1343,14 @@ fn emit_atomic_rmw64(
 
     put_u32(sink, enc_store_ex(true, AtomicSize::DWord, res, nl, addr)); // stlexd res, nl,nh,[addr]
     put_u32(sink, enc_dp_imm(CmpOp::Cmp.opcode(), 1, 0, res, 0)); // cmp res, #0
-    sink.use_label_at_offset(sink.cur_offset(), loop_lbl, LabelUse::Branch26);
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
     put_u32(sink, enc_bcond(Cond::Ne, 0)); // bne loop
 }
 
 /// Emit the LDAEXD/compare/STLEXD retry loop for a 64-bit compare-and-swap.
 fn emit_atomic_cas64(
-    sink: &mut MachBuffer<Inst>,
+    sink: &mut MachBuffers<Inst>,
     state: &mut EmitState,
     rd_lo: u32,
     rd_hi: u32,
@@ -1356,17 +1369,20 @@ fn emit_atomic_cas64(
     put_u32(sink, enc_load_ex(true, AtomicSize::DWord, rd_lo, addr)); // ldaexd rd_lo,rd_hi,[addr]
     // Both halves must match `expected`.
     put_u32(sink, enc_dp_reg(CmpOp::Cmp.opcode(), 1, 0, rd_lo, exp_lo)); // cmp rd_lo, exp_lo
-    sink.use_label_at_offset(sink.cur_offset(), done_lbl, LabelUse::Branch26);
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, done_lbl, LabelUse::Branch26);
     put_u32(sink, enc_bcond(Cond::Ne, 0)); // bne done
     put_u32(sink, enc_dp_reg(CmpOp::Cmp.opcode(), 1, 0, rd_hi, exp_hi)); // cmp rd_hi, exp_hi
-    sink.use_label_at_offset(sink.cur_offset(), done_lbl, LabelUse::Branch26);
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, done_lbl, LabelUse::Branch26);
     put_u32(sink, enc_bcond(Cond::Ne, 0)); // bne done
     put_u32(
         sink,
         enc_store_ex(true, AtomicSize::DWord, res, new_lo, addr),
     ); // stlexd res,new_lo,new_hi
     put_u32(sink, enc_dp_imm(CmpOp::Cmp.opcode(), 1, 0, res, 0)); // cmp res, #0
-    sink.use_label_at_offset(sink.cur_offset(), loop_lbl, LabelUse::Branch26);
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
     put_u32(sink, enc_bcond(Cond::Ne, 0)); // bne loop
     sink.bind_label(done_lbl, state.ctrl_plane_mut());
 }
@@ -1374,7 +1390,7 @@ fn emit_atomic_cas64(
 /// Emit the LDAEXD/STLEXD retry loop for a 64-bit atomic store. The load is
 /// required to arm the exclusive monitor; its result is discarded.
 fn emit_atomic_store64(
-    sink: &mut MachBuffer<Inst>,
+    sink: &mut MachBuffers<Inst>,
     state: &mut EmitState,
     addr: u32,
     src_lo: u32,
@@ -1397,7 +1413,8 @@ fn emit_atomic_store64(
         enc_store_ex(true, AtomicSize::DWord, res, src_lo, addr),
     ); // stlexd res, src,[addr]
     put_u32(sink, enc_dp_imm(CmpOp::Cmp.opcode(), 1, 0, res, 0)); // cmp res, #0
-    sink.use_label_at_offset(sink.cur_offset(), loop_lbl, LabelUse::Branch26);
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
     put_u32(sink, enc_bcond(Cond::Ne, 0)); // bne loop
 }
 
@@ -1407,7 +1424,7 @@ enum LoadStore {
 }
 
 fn emit_load_store(
-    sink: &mut MachBuffer<Inst>,
+    sink: &mut MachBuffers<Inst>,
     rt: u32,
     mem: &AMode,
     state: &EmitState,

@@ -3,7 +3,6 @@
 use crate::ir::Inst as IRInst;
 use crate::isa::arm32::Arm32Backend;
 use crate::isa::arm32::inst::*;
-use crate::machinst::lower::*;
 use crate::machinst::*;
 
 pub mod isle;
