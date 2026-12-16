@@ -7,6 +7,7 @@ target aarch64
 target s390x
 target riscv64
 target riscv64 has_c has_zcb
+target armv7 has_idiv
 
 function %a(f32, f32) -> f32 fast {
 block0(v0: f32, v1: f32):
