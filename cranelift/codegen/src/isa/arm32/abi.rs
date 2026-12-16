@@ -54,9 +54,10 @@ impl ABIMachineSpec for Arm32MachineDeps {
             ArgsOrRets::Rets => (0u8, 1u8, 1u8),
         };
         let mut next_x_reg = x_start;
-        // VFP (hard-float) register counter: each float value takes one D reg
-        // (an f32 uses the low S-half). This is a simplified AAPCS-VFP that does
-        // not back-fill S registers.
+        // Float arguments follow AAPCS-VFP, through staging registers (see
+        // `VfpArgs`). Float return values go in d0 and d1 (`s0` for a single
+        // `f32`, as AAPCS-VFP requires).
+        let mut vfp_args = AapcsVfpAllocator::default();
         let mut next_d_reg = 0u8;
         let mut next_stack: u32 = 0;
 
@@ -96,6 +97,9 @@ impl ABIMachineSpec for Arm32MachineDeps {
             let mut slots = ABIArgSlotVec::new();
             for (rc, reg_ty) in rcs.iter().zip(reg_tys.iter()) {
                 let reg = match rc {
+                    RegClass::Float if args_or_rets == ArgsOrRets::Args => {
+                        vfp_args.alloc(*reg_ty == F64).map(dreg)
+                    }
                     RegClass::Float if next_d_reg <= d_end => {
                         let r = dreg(next_d_reg);
                         next_d_reg += 1;

@@ -418,7 +418,7 @@
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
         (info BoxCallInfo (gen_call_info abi name uses defs (try_call_none) patchable))
-        (_ Unit (emit_side_effect (call_impl info))))
+        (_ Unit (emit_side_effect (call_impl info (vfp_args_for_sig_ref sig_ref)))))
     output))
 
 ;; Direct call to a far/non-colocated function: materialize the callee's
@@ -430,7 +430,7 @@
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
         (info BoxCallIndInfo (gen_call_ind_info abi target uses defs (try_call_none)))
-        (_ Unit (emit_side_effect (call_ind_impl info))))
+        (_ Unit (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
     output))
 
 ;; Indirect call through a register (`blx`).
@@ -441,7 +441,7 @@
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
         (info BoxCallIndInfo (gen_call_ind_info abi target uses defs (try_call_none)))
-        (_ Unit (emit_side_effect (call_ind_impl info))))
+        (_ Unit (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
     output))
 
 ;; Address of a function symbol.

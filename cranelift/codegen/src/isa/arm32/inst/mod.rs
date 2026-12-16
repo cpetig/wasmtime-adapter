@@ -385,7 +385,7 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             def_if_virtual(collector, rt);
         }
 
-        Inst::Call { info } => {
+        Inst::Call { info, .. } => {
             let CallInfo { uses, defs, .. } = &mut **info;
             for CallArgPair { vreg, preg } in uses {
                 collector.reg_fixed_use(vreg, *preg);
@@ -401,7 +401,7 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
         Inst::LoadExtName { rd, .. } => {
             collector.reg_def(rd);
         }
-        Inst::CallInd { info } => {
+        Inst::CallInd { info, .. } => {
             let CallInfo {
                 dest, uses, defs, ..
             } = &mut **info;
@@ -1038,8 +1038,14 @@ impl Inst {
             }
             Inst::Push { reg_list } => alloc::format!("push {}", reglist(*reg_list)),
             Inst::Pop { reg_list } => alloc::format!("pop {}", reglist(*reg_list)),
-            Inst::Call { info } => alloc::format!("bl {}", info.dest.display(None)),
-            Inst::CallInd { info } => alloc::format!("blx {}", r(info.dest)),
+            Inst::Call { info, vfp } => alloc::format!(
+                "{}bl {}",
+                pretty_print_vfp_pack(*vfp),
+                info.dest.display(None)
+            ),
+            Inst::CallInd { info, vfp } => {
+                alloc::format!("{}blx {}", pretty_print_vfp_pack(*vfp), r(info.dest))
+            }
             Inst::LoadExtName { rd, name, offset } => {
                 alloc::format!("load_ext_name {}, {:?} + {}", r(rd.to_reg()), name, offset)
             }
@@ -1155,4 +1161,18 @@ impl MachInstLabelUse for LabelUse {
             _ => None,
         }
     }
+}
+
+/// The moves of a call's float arguments into their AAPCS-VFP registers, as
+/// printed before the call itself (see [`VfpArgs`]).
+fn pretty_print_vfp_pack(vfp: VfpArgs) -> String {
+    let mut s = String::new();
+    for m in vfp.moves().iter().filter(|m| !m.is_nop()) {
+        if m.is_f64 {
+            let _ = write!(s, "vmov.f64 d{}, d{} ; ", m.target_s / 2, m.staging);
+        } else {
+            let _ = write!(s, "vmov.f32 s{}, s{} ; ", m.target_s, 2 * m.staging);
+        }
+    }
+    s
 }

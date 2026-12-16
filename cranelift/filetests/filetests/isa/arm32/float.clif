@@ -14,6 +14,7 @@ block0(v0: f32, v1: f32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
+;   vmov.f32 s2, s1
 ;   vadd.f32 s0, s0, s2
 ;   bx lr
 
@@ -145,6 +146,7 @@ block0(v0: f32, v1: f32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
+;   vmov.f32 s2, s1
 ;   vcmp.f32 s0, s2
 ;   vmrs apsr_nzcv, fpscr
 ;   mov r1, #1

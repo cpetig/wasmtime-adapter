@@ -12,13 +12,13 @@ use crate::ir::{
     BlockCall, ExternalName, Inst, InstructionData, MemFlags, Opcode, TrapCode, Value, ValueList,
 };
 use crate::isa::arm32::Arm32Backend;
-use crate::isa::arm32::inst::{ALUOp, CmpOp, Cond, ExtOp, ShiftOp, encode_rotated_imm};
-use crate::machinst::isle::*;
+use crate::isa::arm32::inst::{ALUOp, CmpOp, Cond, ExtOp, ShiftOp, VfpArgs, encode_rotated_imm};
 #[expect(
     unused_imports,
     reason = "used on other backends, used here to suppress warning elsewhere"
 )]
 use crate::machinst::isle::UnwindInst as _;
+use crate::machinst::isle::*;
 use crate::machinst::{
     ArgPair, CallArgList, CallInfo, CallRetList, InstOutput, Lower, MachInst, MachLabel, RetPair,
     TryCallInfo, VCodeConstant, VCodeConstantData, VCodeInst,
@@ -184,6 +184,10 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             self.lower_ctx
                 .gen_call_info(sig, dest, uses, defs, try_call_info, patchable),
         )
+    }
+
+    fn vfp_args_for_sig_ref(&mut self, sig_ref: SigRef) -> VfpArgs {
+        VfpArgs::from_params(&self.lower_ctx.dfg().signatures[sig_ref].params)
     }
 
     fn gen_call_ind_info(

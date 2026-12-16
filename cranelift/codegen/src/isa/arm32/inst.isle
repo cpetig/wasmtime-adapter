@@ -203,6 +203,8 @@
 
 (type BoxCallInfo (primitive BoxCallInfo))
 (type BoxCallIndInfo (primitive BoxCallIndInfo))
+;; How a call's float arguments map to AAPCS-VFP registers (see `VfpArgs`).
+(type VfpArgs (primitive VfpArgs))
 (type VecMachLabel extern (enum))
 
 ;;;; Instruction formats ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -407,9 +409,9 @@
     (AdjustSp (amount i32))
 
     ;; A direct call (`bl`).
-    (Call (info BoxCallInfo))
+    (Call (info BoxCallInfo) (vfp VfpArgs))
     ;; An indirect call (`blx rm`).
-    (CallInd (info BoxCallIndInfo))
+    (CallInd (info BoxCallIndInfo) (vfp VfpArgs))
 
     ;; Load the absolute address of an external symbol into `rd` via an
     ;; inline literal: `ldr rd, [pc]; b .+8; .word <name+offset>` where the
@@ -933,9 +935,13 @@
 (decl gen_call_ind_info (Sig Reg CallArgList CallRetList OptionTryCallInfo) BoxCallIndInfo)
 (extern constructor gen_call_ind_info gen_call_ind_info)
 
-(decl call_impl (BoxCallInfo) SideEffectNoResult)
-(rule (call_impl info)
-  (SideEffectNoResult.Inst (MInst.Call info)))
+(decl call_impl (BoxCallInfo VfpArgs) SideEffectNoResult)
+(rule (call_impl info vfp)
+  (SideEffectNoResult.Inst (MInst.Call info vfp)))
+
+;; The AAPCS-VFP float argument layout of a call's signature.
+(decl vfp_args_for_sig_ref (SigRef) VfpArgs)
+(extern constructor vfp_args_for_sig_ref vfp_args_for_sig_ref)
 
 ;; Load the absolute address of an external symbol (plus a byte offset) into a
 ;; fresh register. Used for far/non-colocated calls and symbol addresses.
@@ -947,9 +953,9 @@
         (_ Unit (emit (MInst.LoadExtName rd name offset))))
     rd))
 
-(decl call_ind_impl (BoxCallIndInfo) SideEffectNoResult)
-(rule (call_ind_impl info)
-  (SideEffectNoResult.Inst (MInst.CallInd info)))
+(decl call_ind_impl (BoxCallIndInfo VfpArgs) SideEffectNoResult)
+(rule (call_ind_impl info vfp)
+  (SideEffectNoResult.Inst (MInst.CallInd info vfp)))
 
 ;; Map an `IntCC` to the corresponding ARM condition code.
 (decl cond_from_intcc (IntCC) Cond)
