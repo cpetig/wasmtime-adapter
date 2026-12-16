@@ -42,6 +42,10 @@ pub struct LoadEx {
 impl LoadEx {
     /// ARM ARM encoding A1.
     fn a1(&self) -> u32 {
+        assert!(
+            self.size != Size::DWord || self.rt.bits() % 2 == 0,
+            "A32 ldrexd/ldaexd needs an even first register"
+        );
         let base = if self.acquire {
             0x0190_0e9f
         } else {
@@ -102,6 +106,10 @@ pub struct StoreEx {
 impl StoreEx {
     /// ARM ARM encoding A1.
     fn a1(&self) -> u32 {
+        assert!(
+            self.size != Size::DWord || self.rt.bits() % 2 == 0,
+            "A32 strexd/stlexd needs an even first register"
+        );
         let base = if self.release {
             0x0180_0e90
         } else {
@@ -158,6 +166,7 @@ pub struct Lda {
 impl Lda {
     /// ARM ARM encoding A1.
     fn a1(&self) -> u32 {
+        assert!(self.size != Size::DWord, "no LDA of doublewords");
         COND_AL | 0x0190_0c9f | self.size.bits() | (self.rn.bits() << 16) | (self.rt.bits() << 12)
     }
 }
@@ -195,6 +204,7 @@ pub struct Stl {
 impl Stl {
     /// ARM ARM encoding A1.
     fn a1(&self) -> u32 {
+        assert!(self.size != Size::DWord, "no STL of doublewords");
         COND_AL | 0x0180_fc90 | self.size.bits() | (self.rn.bits() << 16) | self.rt.bits()
     }
 }

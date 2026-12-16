@@ -683,19 +683,6 @@ impl FpuOp2 {
     }
 }
 
-/// Decode a 12-bit rotated data-processing immediate back to its value, for
-/// pretty-printing.
-pub fn decode_rotated_imm(enc: u32) -> u32 {
-    asm::decode_modified_imm(enc)
-}
-
-/// Encode `val` as an A32 data-processing immediate: an 8-bit value rotated
-/// right by an even amount. Returns the 12-bit encoded operand (`rot << 8 |
-/// imm8`) if representable.
-pub fn encode_rotated_imm(val: u32) -> Option<u32> {
-    asm::encode_modified_imm(val)
-}
-
 /// How the floating-point arguments of a call are passed in VFP registers
 /// under the AAPCS-VFP (hard-float) procedure call standard.
 ///
@@ -828,11 +815,6 @@ impl VfpArgs {
                 }
             })
             .collect()
-    }
-
-    /// Whether no argument has to move.
-    pub fn is_identity(self) -> bool {
-        self.moves().iter().all(|m| m.is_nop())
     }
 }
 

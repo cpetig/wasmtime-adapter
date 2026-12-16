@@ -8,7 +8,8 @@ use crate::memory::JITMemoryKind;
 
 /// Size reserved per veneer. This is exactly the size of the largest veneer:
 /// 16 bytes on AArch64 (`ldr` + `br` + 8-byte target address). The x86_64
-/// veneer is 14 bytes (`jmp qword ptr [rip]` + 8-byte target address).
+/// veneer is 14 bytes (`jmp qword ptr [rip]` + 8-byte target address). The
+/// 32-bit Arm veneers are 8 bytes.
 ///
 /// Veneers are placed directly after the compiled code, followed by the GOT
 /// entries: `[code][veneers][GOT entries]`.
@@ -31,6 +32,9 @@ pub(crate) struct CompiledBlob {
     size: usize,
     relocs: Vec<ModuleReloc>,
     veneer_count: usize,
+    /// The offset of the veneers: the end of the code, rounded up for the
+    /// alignment of Thumb veneers (code is only 2-byte aligned there).
+    veneers_offset: usize,
     got_count: usize,
     #[cfg(feature = "wasmtime-unwinder")]
     wasmtime_exception_data: Option<Vec<u8>>,
@@ -52,10 +56,15 @@ impl CompiledBlob {
         // range.
         let mut veneer_count = 0;
         let mut got_count = 0;
+        let mut thumb_veneers = false;
         for reloc in &relocs {
+            if reloc.kind == Reloc::Arm32ThumbCall {
+                thumb_veneers = true;
+            }
             match reloc.kind {
                 Reloc::Arm64Call
                 | Reloc::Arm32Call
+                | Reloc::Arm32ThumbCall
                 | Reloc::X86CallPCRel4
                 | Reloc::X86CallPLTRel4 => veneer_count += 1,
                 Reloc::X86GOTPCRel4 => got_count += 1,
@@ -63,7 +72,15 @@ impl CompiledBlob {
             }
         }
 
-        let mut alloc_size = data.len() + veneer_count * VENEER_SIZE;
+        // A Thumb veneer loads its target with a PC-relative `ldr` that needs
+        // the veneer to be 4-byte aligned, which Thumb code (2-byte aligned
+        // instructions) does not ensure.
+        let veneers_offset = if thumb_veneers {
+            data.len().next_multiple_of(4)
+        } else {
+            data.len()
+        };
+        let mut alloc_size = veneers_offset + veneer_count * VENEER_SIZE;
         if got_count > 0 {
             alloc_size = alloc_size.next_multiple_of(GOT_ENTRY_SIZE) + got_count * GOT_ENTRY_SIZE;
         }
@@ -81,6 +98,7 @@ impl CompiledBlob {
             size: data.len(),
             relocs,
             veneer_count,
+            veneers_offset,
             got_count,
             #[cfg(feature = "wasmtime-unwinder")]
             wasmtime_exception_data,
@@ -106,6 +124,7 @@ impl CompiledBlob {
             size,
             relocs,
             veneer_count: 0,
+            veneers_offset: size,
             got_count: 0,
             #[cfg(feature = "wasmtime-unwinder")]
             wasmtime_exception_data,
@@ -129,8 +148,8 @@ impl CompiledBlob {
     unsafe fn got_entry(&self, idx: usize) -> *mut u8 {
         // Offset of the GOT entries within the allocation: after the code and
         // the veneers, aligned to the entry size.
-        let got_offset =
-            (self.size + self.veneer_count * VENEER_SIZE).next_multiple_of(GOT_ENTRY_SIZE);
+        let got_offset = (self.veneers_offset + self.veneer_count * VENEER_SIZE)
+            .next_multiple_of(GOT_ENTRY_SIZE);
 
         unsafe { self.ptr.byte_add(got_offset + idx * GOT_ENTRY_SIZE) }
     }
@@ -205,8 +224,10 @@ impl CompiledBlob {
                         let veneer_idx = next_veneer_idx;
                         next_veneer_idx += 1;
                         assert!(veneer_idx < self.veneer_count);
-                        let veneer =
-                            unsafe { self.ptr.byte_add(self.size + veneer_idx * VENEER_SIZE) };
+                        let veneer = unsafe {
+                            self.ptr
+                                .byte_add(self.veneers_offset + veneer_idx * VENEER_SIZE)
+                        };
 
                         let target = u64::try_from(what.checked_add(4).unwrap()).unwrap();
                         unsafe {
@@ -302,8 +323,10 @@ impl CompiledBlob {
                         let veneer_idx = next_veneer_idx;
                         next_veneer_idx += 1;
                         assert!(veneer_idx < self.veneer_count);
-                        let veneer =
-                            unsafe { self.ptr.byte_add(self.size + veneer_idx * VENEER_SIZE) };
+                        let veneer = unsafe {
+                            self.ptr
+                                .byte_add(self.veneers_offset + veneer_idx * VENEER_SIZE)
+                        };
 
                         // Write the veneer
                         // x16 is reserved as scratch register to be used by veneers and PLT entries
@@ -460,8 +483,10 @@ impl CompiledBlob {
                             let veneer_idx = next_veneer_idx;
                             next_veneer_idx += 1;
                             assert!(veneer_idx < self.veneer_count);
-                            let veneer =
-                                unsafe { self.ptr.byte_add(self.size + veneer_idx * VENEER_SIZE) };
+                            let veneer = unsafe {
+                                self.ptr
+                                    .byte_add(self.veneers_offset + veneer_idx * VENEER_SIZE)
+                            };
                             unsafe {
                                 // ldr pc, [pc, #-4]
                                 write_unaligned(veneer.cast::<u32>(), 0xe51f_f004);
@@ -471,6 +496,58 @@ impl CompiledBlob {
                         }
                     };
                     unsafe { modify_inst32(iptr, |inst| inst | imm24) };
+                }
+
+                Reloc::Arm32ThumbCall => {
+                    // Thumb `bl` (encoding T1): a signed 25-bit byte offset
+                    // (even) relative to the instruction's address plus 4,
+                    // emitted with a zero offset. `bl` always stays in the
+                    // Thumb state, so it can only reach Thumb code (bit 0 of
+                    // the address set) directly.
+                    let what = relocation_target_addr(name, addend);
+                    let thumb_offset = |to: usize| -> Option<i32> {
+                        let diff =
+                            (to & !1).cast_signed() - (at.expose_provenance() + 4).cast_signed();
+                        (-(1 << 24)..(1 << 24)).contains(&diff).then(|| diff as i32)
+                    };
+                    let offset = match thumb_offset(what).filter(|_| what & 1 == 1) {
+                        Some(offset) => offset,
+                        None => {
+                            // The target is A32 code (e.g. a Rust function on
+                            // armv7 Linux) or out of range: `bl` a veneer at
+                            // the end of the function that loads the target
+                            // into `pc`, which switches to the instruction
+                            // set selected by bit 0 of the target.
+                            let veneer_idx = next_veneer_idx;
+                            next_veneer_idx += 1;
+                            assert!(veneer_idx < self.veneer_count);
+                            let veneer = unsafe {
+                                self.ptr
+                                    .byte_add(self.veneers_offset + veneer_idx * VENEER_SIZE)
+                            };
+                            unsafe {
+                                // ldr.w pc, [pc, #0]: reads the next word.
+                                write_unaligned(veneer.cast::<u16>(), 0xf8df);
+                                write_unaligned(veneer.byte_add(2).cast::<u16>(), 0xf000);
+                                write_unaligned(veneer.byte_add(4).cast::<u32>(), what as u32);
+                            }
+                            // The veneer is Thumb code at a 4-byte aligned
+                            // address.
+                            thumb_offset(veneer.expose_provenance() | 1)
+                                .expect("veneer out of range")
+                        }
+                    };
+                    // Encode the offset the way `B.W`/`BL` do: `S:I1:I2:imm10:imm11`
+                    // with `J1 = !(I1 ^ S)` and `J2 = !(I2 ^ S)`.
+                    let o = offset as u32;
+                    let (s, i1, i2) = ((o >> 24) & 1, (o >> 23) & 1, (o >> 22) & 1);
+                    let (j1, j2) = ((i1 ^ s) ^ 1, (i2 ^ s) ^ 1);
+                    let hw1 = 0xf000 | (s << 10) | ((o >> 12) & 0x3ff);
+                    let hw2 = 0xd000 | (j1 << 13) | (j2 << 11) | ((o >> 1) & 0x7ff);
+                    unsafe {
+                        write_unaligned(at.cast::<u16>(), hw1 as u16);
+                        write_unaligned(at.byte_add(2).cast::<u16>(), hw2 as u16);
+                    }
                 }
 
                 Reloc::PulleyPcRel => {

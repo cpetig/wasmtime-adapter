@@ -12,7 +12,7 @@ use crate::ir::{
     BlockCall, ExternalName, Inst, InstructionData, MemFlags, Opcode, TrapCode, Value, ValueList,
 };
 use crate::isa::arm32::Arm32Backend;
-use crate::isa::arm32::inst::{ALUOp, CmpOp, Cond, ExtOp, ShiftOp, VfpArgs, encode_rotated_imm};
+use crate::isa::arm32::inst::{ALUOp, CmpOp, Cond, ExtOp, ShiftOp, VfpArgs};
 #[expect(
     unused_imports,
     reason = "used on other backends, used here to suppress warning elsewhere"
@@ -25,6 +25,7 @@ use crate::machinst::{
 };
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use cranelift_assembler_arm32 as asm;
 use regalloc2::PReg;
 
 type BoxedSliceArgPair = Box<[ArgPair]>;
@@ -64,10 +65,17 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
         self.alu_raw(ALUOp::Orr, false, a, b)
     }
 
-    /// Emit `op rd, rn, #imm12` (immediate already rotated-encoded).
-    fn alu_imm_raw(&mut self, op: ALUOp, rn: Reg, imm12: u32) -> Reg {
+    /// Whether `val` is encodable as a data-processing immediate in the
+    /// instruction set being emitted (A32 rotated or T32 modified immediate).
+    fn dp_imm_encodable(&self, val: u32) -> bool {
+        asm::encodable(val, self.backend.mode())
+    }
+
+    /// Emit `op rd, rn, #imm` (the immediate must be encodable).
+    fn alu_imm_raw(&mut self, op: ALUOp, rn: Reg, imm: u32) -> Reg {
+        debug_assert!(self.dp_imm_encodable(imm));
         let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
-        self.lower_ctx.emit(MInst::AluRRImm { op, rd, rn, imm12 });
+        self.lower_ctx.emit(MInst::AluRRImm { op, rd, rn, imm });
         rd.to_reg()
     }
 
@@ -141,7 +149,7 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
         self.lower_ctx.emit(MInst::CmpRImm {
             op: CmpOp::Cmp,
             rn: divisor,
-            imm12: 0,
+            imm: 0,
         });
         self.lower_ctx.emit(MInst::TrapIf {
             cond: Cond::Eq,
@@ -213,10 +221,10 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
     fn gen_constant(&mut self, val: u64) -> Reg {
         let val = val as u32;
         let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
-        let inst = if let Some(imm12) = encode_rotated_imm(val) {
-            MInst::MovRotImm { rd, imm12 }
-        } else if let Some(imm12) = encode_rotated_imm(!val) {
-            MInst::MvnRotImm { rd, imm12 }
+        let inst = if self.dp_imm_encodable(val) {
+            MInst::MovRotImm { rd, imm: val }
+        } else if self.dp_imm_encodable(!val) {
+            MInst::MvnRotImm { rd, imm: !val }
         } else if val >> 16 == 0 {
             MInst::Movw { rd, imm16: val }
         } else {
@@ -229,9 +237,11 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         rd.to_reg()
     }
 
-    /// Succeeds if the low 32 bits of `val` are encodable as a rotated imm12.
-    fn u64_from_rotated_imm12(&mut self, val: u64) -> Option<u32> {
-        encode_rotated_imm(val as u32)
+    /// Succeeds, giving the low 32 bits of `val`, if they are encodable as a
+    /// data-processing immediate in the instruction set being emitted.
+    fn u64_to_dp_imm(&mut self, val: u64) -> Option<u32> {
+        let val = val as u32;
+        self.dp_imm_encodable(val).then_some(val)
     }
 
     /// The high 32 bits of a 64-bit constant.
@@ -412,7 +422,7 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
     /// `fcopysign` for f32: clear the sign bit of `a` and OR in `b`'s sign,
     /// working on the raw bits in GPRs.
     fn gen_copysign_f32(&mut self, a: Reg, b: Reg) -> Reg {
-        let sign_mask = encode_rotated_imm(0x8000_0000).unwrap();
+        let sign_mask = 0x8000_0000;
         let a_bits = self.mov_from_s_raw(a);
         let b_bits = self.mov_from_s_raw(b);
         let sign = self.alu_imm_raw(ALUOp::And, b_bits, sign_mask);
@@ -423,7 +433,7 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
 
     /// `fcopysign` for f64: the sign bit lives in the high word.
     fn gen_copysign_f64(&mut self, a: Reg, b: Reg) -> Reg {
-        let sign_mask = encode_rotated_imm(0x8000_0000).unwrap();
+        let sign_mask = 0x8000_0000;
         let (a_lo, a_hi) = self.mov_from_d_raw(a);
         let (_b_lo, b_hi) = self.mov_from_d_raw(b);
         let sign = self.alu_imm_raw(ALUOp::And, b_hi, sign_mask);
@@ -469,9 +479,9 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         // Overflow occurs only for `INT_MIN / -1`, i.e. when both
         // `x ^ INT_MIN == 0` and `y + 1 == 0`; OR the two together and trap when
         // the result is zero.
-        let int_min = encode_rotated_imm(0x8000_0000).unwrap();
+        let int_min = 0x8000_0000;
         let t1 = self.alu_imm_raw(ALUOp::Eor, x, int_min);
-        let one = encode_rotated_imm(1).unwrap();
+        let one = 1;
         let t2 = self.alu_imm_raw(ALUOp::Add, y, one);
         let _ = self.alu_raw(ALUOp::Orr, true, t1, t2); // orrs (sets Z on overflow)
         self.lower_ctx.emit(MInst::TrapIf {

@@ -1,4 +1,4 @@
-//! arm32 (A32) ISA: binary code emission.
+//! arm32 (A32 and Thumb-2) ISA: binary code emission.
 
 use crate::binemit::Reloc;
 use crate::ir::AtomicRmwOp;
@@ -8,6 +8,7 @@ use asm::dp::DpOp;
 use asm::{DReg, FReg, Gpr, SReg};
 use cranelift_assembler_arm32 as asm;
 use cranelift_control::ControlPlane;
+use smallvec::SmallVec;
 
 /// Information carried along during emission, derived from the shared and ISA
 /// flags.
@@ -16,16 +17,20 @@ pub struct EmitInfo {
     shared_flags: settings::Flags,
     #[expect(dead_code, reason = "may be used once more instructions are added")]
     isa_flags: super::super::settings::Flags,
+    /// The instruction set to emit: A32 or Thumb-2 (T32).
+    mode: asm::Mode,
 }
 
 impl EmitInfo {
     pub(crate) fn new(
         shared_flags: settings::Flags,
         isa_flags: super::super::settings::Flags,
+        mode: asm::Mode,
     ) -> Self {
         Self {
             shared_flags,
             isa_flags,
+            mode,
         }
     }
 }
@@ -94,17 +99,75 @@ impl asm::CodeSink for BufSink<'_, '_> {
     }
 }
 
-/// Encode one A32 instruction into the buffer.
-fn put(sink: &mut MachBuffers<Inst>, inst: impl asm::Encode) {
-    inst.encode(asm::Mode::A32, &mut BufSink(sink));
+/// Encode one instruction into the buffer, in the given instruction set.
+fn put(sink: &mut MachBuffers<Inst>, mode: asm::Mode, inst: impl asm::Encode) {
+    inst.encode(mode, &mut BufSink(sink));
 }
 
-/// The A32 machine word of an instruction.
-fn word_of(inst: impl asm::Encode) -> u32 {
-    let mut sink = asm::WordSink::default();
-    inst.encode(asm::Mode::A32, &mut sink);
-    sink.word
+/// A `CodeSink` collecting the bytes of an instruction.
+#[derive(Default)]
+struct BytesSink(SmallVec<[u8; 4]>);
+
+impl asm::CodeSink for BytesSink {
+    fn put4(&mut self, word: u32) {
+        self.0.extend_from_slice(&word.to_le_bytes());
+    }
+    fn put2(&mut self, half: u16) {
+        self.0.extend_from_slice(&half.to_le_bytes());
+    }
 }
+
+/// The machine code bytes of an instruction in the given instruction set.
+fn bytes_of(mode: asm::Mode, inst: impl asm::Encode) -> SmallVec<[u8; 4]> {
+    let mut sink = BytesSink::default();
+    inst.encode(mode, &mut sink);
+    sink.0
+}
+
+/// Emit the `it` instruction that Thumb-2 needs in front of an instruction
+/// that is executed conditionally. A32 has a condition field in every
+/// instruction, so nothing is needed there.
+fn put_it(sink: &mut MachBuffers<Inst>, mode: asm::Mode, cond: asm::Cond) {
+    if mode == asm::Mode::T32 {
+        put(sink, mode, asm::branch::It::new(cond));
+    }
+}
+
+/// Emit an instruction conditionally. `inst` is given the condition to put in
+/// the instruction itself: `cond` in A32, and `Al` in T32, where the
+/// condition comes from the `it` instruction emitted here.
+fn put_cond<I: asm::Encode>(
+    sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
+    cond: asm::Cond,
+    inst: impl FnOnce(asm::Cond) -> I,
+) {
+    put_it(sink, mode, cond);
+    let inline_cond = match mode {
+        asm::Mode::A32 => cond,
+        asm::Mode::T32 => asm::Cond::Al,
+    };
+    put(sink, mode, inst(inline_cond));
+}
+
+/// The label use of an unconditional branch.
+fn branch_use(mode: asm::Mode) -> LabelUse {
+    match mode {
+        asm::Mode::A32 => LabelUse::Branch26,
+        asm::Mode::T32 => LabelUse::T32Branch24,
+    }
+}
+
+/// The label use of a conditional branch.
+fn cond_branch_use(mode: asm::Mode) -> LabelUse {
+    match mode {
+        asm::Mode::A32 => LabelUse::Branch26,
+        asm::Mode::T32 => LabelUse::T32BranchCond20,
+    }
+}
+
+/// The size of a branch instruction (`B`, `B<cond>` or `BL`).
+const BRANCH_SIZE: u32 = 4;
 
 /// Emit a raw 32-bit data word (a literal or placeholder).
 fn put_u32(sink: &mut MachBuffers<Inst>, word: u32) {
@@ -138,21 +201,20 @@ fn machreg_to_freg(reg: Reg, size: FpuSize) -> FReg {
     }
 }
 
-/// `add`/`sub sp, sp, #imm`.
+/// `add`/`sub sp, sp, #imm`, which may not be encodable (see
+/// `asm::dp::DpImm::can_encode`).
 fn sp_adjust(amount: i32) -> asm::dp::DpImm {
     let (op, mag) = if amount < 0 {
         (ALUOp::Sub, amount.unsigned_abs())
     } else {
         (ALUOp::Add, amount as u32)
     };
-    let imm12 =
-        encode_rotated_imm(mag).expect("arm32 sp adjust not encodable as a single immediate");
     asm::dp::DpImm {
         op: op.to_asm(),
         s: false,
         rd: Gpr::SP,
         rn: Gpr::SP,
-        imm: decode_rotated_imm(imm12),
+        imm: mag,
     }
 }
 
@@ -190,11 +252,12 @@ fn emit_call_epilogue<T>(
 
 /// Moves a call's float arguments from their staging registers into their
 /// AAPCS-VFP registers, in increasing order (see `VfpArgs`).
-fn emit_vfp_pack(sink: &mut MachBuffers<Inst>, vfp: VfpArgs) {
+fn emit_vfp_pack(sink: &mut MachBuffers<Inst>, mode: asm::Mode, vfp: VfpArgs) {
     for m in vfp.moves().iter().filter(|m| !m.is_nop()) {
         let (d, m) = vfp_move_regs(m);
         put(
             sink,
+            mode,
             asm::vfp::Vfp2 {
                 op: asm::vfp::Vfp2Op::Vmov,
                 d,
@@ -206,11 +269,12 @@ fn emit_vfp_pack(sink: &mut MachBuffers<Inst>, vfp: VfpArgs) {
 
 /// Moves a function's incoming float arguments from their AAPCS-VFP registers
 /// into their staging registers, in decreasing order (see `VfpArgs`).
-fn emit_vfp_unpack(sink: &mut MachBuffers<Inst>, vfp: VfpArgs) {
+fn emit_vfp_unpack(sink: &mut MachBuffers<Inst>, mode: asm::Mode, vfp: VfpArgs) {
     for m in vfp.moves().iter().rev().filter(|m| !m.is_nop()) {
         let (d, m) = vfp_move_regs(m);
         put(
             sink,
+            mode,
             asm::vfp::Vfp2 {
                 op: asm::vfp::Vfp2Op::Vmov,
                 d: m,
@@ -235,59 +299,65 @@ impl MachInstEmit for Inst {
 
     fn emit(&self, sink: &mut MachBuffers<Inst>, emit_info: &Self::Info, state: &mut EmitState) {
         let start = sink.cur_offset();
+        let mode = emit_info.mode;
         match self {
             Inst::Nop0 => {}
-            Inst::Nop4 => put(sink, asm::dp::Nop),
-            Inst::Ret => put(sink, asm::branch::Bx { rm: Gpr::LR }),
+            Inst::Nop4 => put(sink, mode, asm::dp::Nop),
+            Inst::Ret => put(sink, mode, asm::branch::Bx { rm: Gpr::LR }),
 
             Inst::MovImm { rd, imm } => {
                 let rd = machreg_to_gpr(rd.to_reg());
                 put(
                     sink,
+                    mode,
                     asm::mov::Movw {
-                        rd: rd,
+                        rd,
                         imm16: (imm & 0xffff) as u32,
                     },
                 );
                 if imm >> 16 != 0 {
                     put(
                         sink,
+                        mode,
                         asm::mov::Movt {
-                            rd: rd,
+                            rd,
                             imm16: (imm >> 16) as u32,
                         },
                     );
                 }
             }
-            Inst::MovRotImm { rd, imm12 } => {
+            Inst::MovRotImm { rd, imm } => {
                 let rd = machreg_to_gpr(rd.to_reg());
                 put(
                     sink,
+                    mode,
                     asm::dp::DpImm {
                         op: asm::dp::DpOp::Mov,
                         s: false,
-                        rd: rd,
+                        rd,
                         rn: Gpr(0),
-                        imm: decode_rotated_imm(*imm12),
+                        imm: *imm,
                     },
                 );
             }
-            Inst::MvnRotImm { rd, imm12 } => {
+            Inst::MvnRotImm { rd, imm } => {
                 let rd = machreg_to_gpr(rd.to_reg());
                 put(
                     sink,
+                    mode,
                     asm::dp::DpImm {
                         op: asm::dp::DpOp::Mvn,
                         s: false,
-                        rd: rd,
+                        rd,
                         rn: Gpr(0),
-                        imm: decode_rotated_imm(*imm12),
+                        imm: *imm,
                     },
                 );
             }
             Inst::Movw { rd, imm16 } => {
                 put(
                     sink,
+                    mode,
                     asm::mov::Movw {
                         rd: machreg_to_gpr(rd.to_reg()),
                         imm16: *imm16,
@@ -297,6 +367,7 @@ impl MachInstEmit for Inst {
             Inst::Movt { rd, imm16 } => {
                 put(
                     sink,
+                    mode,
                     asm::mov::Movt {
                         rd: machreg_to_gpr(rd.to_reg()),
                         imm16: *imm16,
@@ -308,12 +379,13 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: asm::dp::DpOp::Mov,
                         s: false,
-                        rd: rd,
+                        rd,
                         rn: Gpr(0),
-                        rm: rm,
+                        rm,
                         shift: asm::dp::Shift::NONE,
                     },
                 );
@@ -323,12 +395,13 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: asm::dp::DpOp::Mvn,
                         s: false,
-                        rd: rd,
+                        rd,
                         rn: Gpr(0),
-                        rm: rm,
+                        rm,
                         shift: asm::dp::Shift::NONE,
                     },
                 );
@@ -340,27 +413,29 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: op.to_asm(),
                         s: false,
-                        rd: rd,
-                        rn: rn,
-                        rm: rm,
+                        rd,
+                        rn,
+                        rm,
                         shift: asm::dp::Shift::NONE,
                     },
                 );
             }
-            Inst::AluRRImm { op, rd, rn, imm12 } => {
+            Inst::AluRRImm { op, rd, rn, imm } => {
                 let rd = machreg_to_gpr(rd.to_reg());
                 let rn = machreg_to_gpr(*rn);
                 put(
                     sink,
+                    mode,
                     asm::dp::DpImm {
                         op: op.to_asm(),
                         s: false,
-                        rd: rd,
-                        rn: rn,
-                        imm: decode_rotated_imm(*imm12),
+                        rd,
+                        rn,
+                        imm: *imm,
                     },
                 );
             }
@@ -370,12 +445,13 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: op.to_asm(),
                         s: true,
-                        rd: rd,
-                        rn: rn,
-                        rm: rm,
+                        rd,
+                        rn,
+                        rm,
                         shift: asm::dp::Shift::NONE,
                     },
                 );
@@ -385,12 +461,13 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: asm::dp::DpOp::Mov,
                         s: false,
-                        rd: rd,
+                        rd,
                         rn: Gpr(0),
-                        rm: rm,
+                        rm,
                         shift: asm::dp::Shift {
                             kind: op.to_asm(),
                             amount: *amount,
@@ -404,14 +481,15 @@ impl MachInstEmit for Inst {
                 let rs = machreg_to_gpr(*rs);
                 put(
                     sink,
+                    mode,
                     asm::dp::DpRegShiftedReg {
                         op: asm::dp::DpOp::Mov,
                         s: false,
-                        rd: rd,
+                        rd,
                         rn: Gpr(0),
-                        rm: rm,
+                        rm,
                         kind: op.to_asm(),
-                        rs: rs,
+                        rs,
                     },
                 );
             }
@@ -419,14 +497,7 @@ impl MachInstEmit for Inst {
                 let rd = machreg_to_gpr(rd.to_reg());
                 let rn = machreg_to_gpr(*rn);
                 let rm = machreg_to_gpr(*rm);
-                put(
-                    sink,
-                    asm::mul::Mul {
-                        rd: rd,
-                        rn: rn,
-                        rm: rm,
-                    },
-                );
+                put(sink, mode, asm::mul::Mul { rd, rn, rm });
             }
             Inst::Mla { rd, rn, rm, ra } => {
                 let rd = machreg_to_gpr(rd.to_reg());
@@ -435,11 +506,12 @@ impl MachInstEmit for Inst {
                 let ra = machreg_to_gpr(*ra);
                 put(
                     sink,
+                    mode,
                     asm::mul::Mla {
-                        rd: rd,
-                        rn: rn,
-                        rm: rm,
-                        ra: ra,
+                        rd,
+                        rn,
+                        rm,
+                        ra,
                     },
                 );
             }
@@ -455,12 +527,13 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::mul::Mull {
                         signed: false,
-                        rd_lo: rd_lo,
-                        rd_hi: rd_hi,
-                        rn: rn,
-                        rm: rm,
+                        rd_lo,
+                        rd_hi,
+                        rn,
+                        rm,
                     },
                 );
             }
@@ -476,12 +549,13 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::mul::Mull {
                         signed: true,
-                        rd_lo: rd_lo,
-                        rd_hi: rd_hi,
-                        rn: rn,
-                        rm: rm,
+                        rd_lo,
+                        rd_hi,
+                        rn,
+                        rm,
                     },
                 );
             }
@@ -497,12 +571,13 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::mul::Mlal {
                         signed: false,
-                        rd_lo: rd_lo,
-                        rd_hi: rd_hi,
-                        rn: rn,
-                        rm: rm,
+                        rd_lo,
+                        rd_hi,
+                        rn,
+                        rm,
                     },
                 );
             }
@@ -518,12 +593,13 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::mul::Mlal {
                         signed: true,
-                        rd_lo: rd_lo,
-                        rd_hi: rd_hi,
-                        rn: rn,
-                        rm: rm,
+                        rd_lo,
+                        rd_hi,
+                        rn,
+                        rm,
                     },
                 );
             }
@@ -534,11 +610,12 @@ impl MachInstEmit for Inst {
                 let ra = machreg_to_gpr(*ra);
                 put(
                     sink,
+                    mode,
                     asm::mul::Mls {
-                        rd: rd,
-                        rn: rn,
-                        rm: rm,
-                        ra: ra,
+                        rd,
+                        rn,
+                        rm,
+                        ra,
                     },
                 );
             }
@@ -548,11 +625,12 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::div::Div {
                         signed: true,
-                        rd: rd,
-                        rn: rn,
-                        rm: rm,
+                        rd,
+                        rn,
+                        rm,
                     },
                 );
             }
@@ -562,11 +640,12 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::div::Div {
                         signed: false,
-                        rd: rd,
-                        rn: rn,
-                        rm: rm,
+                        rd,
+                        rn,
+                        rm,
                     },
                 );
             }
@@ -575,10 +654,11 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::bits::BitUnary {
                         op: op.to_asm(),
-                        rd: rd,
-                        rm: rm,
+                        rd,
+                        rm,
                     },
                 );
             }
@@ -587,10 +667,11 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::ext::Extend {
                         op: op.to_asm(),
-                        rd: rd,
-                        rm: rm,
+                        rd,
+                        rm,
                     },
                 );
             }
@@ -601,30 +682,29 @@ impl MachInstEmit for Inst {
                 // Default to the "false" value, then conditionally overwrite.
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: asm::dp::DpOp::Mov,
                         s: false,
-                        rd: rd,
+                        rd,
                         rn: Gpr(0),
-                        rm: rm,
+                        rm,
                         shift: asm::dp::Shift::NONE,
                     },
                 );
-                put(
-                    sink,
-                    asm::dp::MovRegCond {
-                        cond: cond.to_asm(),
-                        rd: rd,
-                        rm: rn,
-                    },
-                );
+                put_cond(sink, mode, cond.to_asm(), |cond| asm::dp::MovRegCond {
+                    cond,
+                    rd,
+                    rm: rn,
+                });
             }
             Inst::Bfc { rd, lsb, width } => {
                 let rd = machreg_to_gpr(rd.to_reg());
                 put(
                     sink,
+                    mode,
                     asm::bits::Bfc {
-                        rd: rd,
+                        rd,
                         lsb: *lsb,
                         width: *width,
                     },
@@ -635,9 +715,10 @@ impl MachInstEmit for Inst {
                 let rn = machreg_to_gpr(*rn);
                 put(
                     sink,
+                    mode,
                     asm::bits::Bfi {
-                        rd: rd,
-                        rn: rn,
+                        rd,
+                        rn,
                         lsb: *lsb,
                         width: *width,
                     },
@@ -654,10 +735,11 @@ impl MachInstEmit for Inst {
                 let rn = machreg_to_gpr(*rn);
                 put(
                     sink,
+                    mode,
                     asm::bits::Bfx {
                         op: op.to_asm(),
-                        rd: rd,
-                        rn: rn,
+                        rd,
+                        rn,
                         lsb: *lsb,
                         width: *width,
                     },
@@ -669,6 +751,7 @@ impl MachInstEmit for Inst {
                 let rn = machreg_to_gpr(*rn);
                 put(
                     sink,
+                    mode,
                     asm::sat::Qarith {
                         op: op.to_asm(),
                         rd,
@@ -687,11 +770,12 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::sat::Sat {
                         op: op.to_asm(),
-                        rd: rd,
+                        rd,
                         sat_bits: *sat_bits,
-                        rm: rm,
+                        rm,
                     },
                 );
             }
@@ -701,6 +785,7 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::parallel::ParallelAddSub {
                         op: op.to_asm(),
                         rd,
@@ -715,6 +800,7 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::ext::ExtendAdd {
                         op: op.to_asm(),
                         rd,
@@ -729,11 +815,12 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::dsp::Dsp3 {
                         op: op.to_asm(),
-                        rd: rd,
-                        rn: rn,
-                        rm: rm,
+                        rd,
+                        rn,
+                        rm,
                     },
                 );
             }
@@ -744,12 +831,13 @@ impl MachInstEmit for Inst {
                 let ra = machreg_to_gpr(*ra);
                 put(
                     sink,
+                    mode,
                     asm::dsp::Dsp4 {
                         op: op.to_asm(),
-                        rd: rd,
-                        rn: rn,
-                        rm: rm,
-                        ra: ra,
+                        rd,
+                        rn,
+                        rm,
+                        ra,
                     },
                 );
             }
@@ -766,12 +854,13 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::dsp::DspLong {
                         op: op.to_asm(),
-                        rd_lo: rd_lo,
-                        rd_hi: rd_hi,
-                        rn: rn,
-                        rm: rm,
+                        rd_lo,
+                        rd_hi,
+                        rn,
+                        rm,
                     },
                 );
             }
@@ -779,7 +868,7 @@ impl MachInstEmit for Inst {
                 let rd = machreg_to_gpr(rd.to_reg());
                 let rn = machreg_to_gpr(*rn);
                 let rm = machreg_to_gpr(*rm);
-                put(sink, asm::bits::Sel { rd, rn, rm });
+                put(sink, mode, asm::bits::Sel { rd, rn, rm });
             }
             Inst::Pkh { op, rd, rn, rm } => {
                 let rd = machreg_to_gpr(rd.to_reg());
@@ -787,6 +876,7 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::bits::Pkh {
                         op: op.to_asm(),
                         rd,
@@ -800,34 +890,36 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: asm::dp::DpOp::Mov,
                         s: false,
-                        rd: rd,
+                        rd,
                         rn: Gpr(0),
-                        rm: rm,
+                        rm,
                         shift: asm::dp::Shift::RRX,
                     },
                 );
             }
             Inst::Udf { code } => {
                 sink.add_trap(*code);
-                put(sink, asm::dp::Udf { imm16: 0 });
+                put(sink, mode, asm::dp::Udf { imm16: 0 });
             }
             Inst::TrapIf { cond, code } => {
                 // Branch over the trap when the condition does not hold.
                 let skip = sink.get_label();
                 let cur = sink.cur_offset();
-                sink.use_label_at_offset(cur, skip, LabelUse::Branch26);
+                sink.use_label_at_offset(cur, skip, cond_branch_use(mode));
                 put(
                     sink,
+                    mode,
                     asm::branch::BCond {
                         cond: cond.invert().to_asm(),
                         offset: 0,
                     },
                 );
                 sink.add_trap(*code);
-                put(sink, asm::dp::Udf { imm16: 0 });
+                put(sink, mode, asm::dp::Udf { imm16: 0 });
                 sink.bind_label(skip, state.ctrl_plane_mut());
             }
             Inst::LdmStm {
@@ -839,9 +931,10 @@ impl MachInstEmit for Inst {
                 let rn = machreg_to_gpr(*rn);
                 put(
                     sink,
+                    mode,
                     asm::mem::LdmStm {
                         load: *load,
-                        rn: rn,
+                        rn,
                         writeback: *writeback,
                         reg_list: (*reg_list) as u16,
                     },
@@ -857,11 +950,12 @@ impl MachInstEmit for Inst {
                 let rn = machreg_to_gpr(*rn);
                 put(
                     sink,
+                    mode,
                     asm::sync::LoadEx {
                         acquire: *acquire,
                         size: size.to_asm(),
-                        rt: rt,
-                        rn: rn,
+                        rt,
+                        rn,
                     },
                 );
             }
@@ -877,12 +971,13 @@ impl MachInstEmit for Inst {
                 let rn = machreg_to_gpr(*rn);
                 put(
                     sink,
+                    mode,
                     asm::sync::StoreEx {
                         release: *release,
                         size: size.to_asm(),
-                        rd: rd,
-                        rt: rt,
-                        rn: rn,
+                        rd,
+                        rt,
+                        rn,
                     },
                 );
             }
@@ -891,10 +986,11 @@ impl MachInstEmit for Inst {
                 let rn = machreg_to_gpr(*rn);
                 put(
                     sink,
+                    mode,
                     asm::sync::Lda {
                         size: size.to_asm(),
-                        rt: rt,
-                        rn: rn,
+                        rt,
+                        rn,
                     },
                 );
             }
@@ -903,14 +999,15 @@ impl MachInstEmit for Inst {
                 let rn = machreg_to_gpr(*rn);
                 put(
                     sink,
+                    mode,
                     asm::sync::Stl {
                         size: size.to_asm(),
-                        rt: rt,
-                        rn: rn,
+                        rt,
+                        rn,
                     },
                 );
             }
-            Inst::Barrier { op } => put(sink, asm::sync::Barrier { op: op.to_asm() }),
+            Inst::Barrier { op } => put(sink, mode, asm::sync::Barrier { op: op.to_asm() }),
             Inst::AtomicRmw {
                 op,
                 size,
@@ -921,6 +1018,7 @@ impl MachInstEmit for Inst {
                 tmp2,
             } => emit_atomic_rmw(
                 sink,
+                mode,
                 state,
                 *op,
                 *size,
@@ -939,6 +1037,7 @@ impl MachInstEmit for Inst {
                 tmp,
             } => emit_atomic_cas(
                 sink,
+                mode,
                 state,
                 *size,
                 machreg_to_gpr(rd.to_reg()),
@@ -959,6 +1058,7 @@ impl MachInstEmit for Inst {
                 tmp_res,
             } => emit_atomic_rmw64(
                 sink,
+                mode,
                 state,
                 *op,
                 machreg_to_gpr(rd_lo.to_reg()),
@@ -981,6 +1081,7 @@ impl MachInstEmit for Inst {
                 tmp_res,
             } => emit_atomic_cas64(
                 sink,
+                mode,
                 state,
                 machreg_to_gpr(rd_lo.to_reg()),
                 machreg_to_gpr(rd_hi.to_reg()),
@@ -998,6 +1099,7 @@ impl MachInstEmit for Inst {
                 // ldaexd rd_lo, rd_hi, [addr]; clrex
                 put(
                     sink,
+                    mode,
                     asm::sync::LoadEx {
                         acquire: true,
                         size: asm::sync::Size::DWord,
@@ -1007,6 +1109,7 @@ impl MachInstEmit for Inst {
                 );
                 put(
                     sink,
+                    mode,
                     asm::sync::Barrier {
                         op: asm::sync::BarrierOp::Clrex,
                     },
@@ -1021,6 +1124,7 @@ impl MachInstEmit for Inst {
                 tmp_res,
             } => emit_atomic_store64(
                 sink,
+                mode,
                 state,
                 machreg_to_gpr(*addr),
                 machreg_to_gpr(*src_lo),
@@ -1039,6 +1143,7 @@ impl MachInstEmit for Inst {
             } => {
                 put(
                     sink,
+                    mode,
                     asm::vfp::Vfp3 {
                         op: op.to_asm(),
                         d: machreg_to_freg(rd.to_reg(), *size),
@@ -1050,6 +1155,7 @@ impl MachInstEmit for Inst {
             Inst::FpuRR { op, size, rd, rm } => {
                 put(
                     sink,
+                    mode,
                     asm::vfp::Vfp2 {
                         op: op.to_asm(),
                         d: machreg_to_freg(rd.to_reg(), *size),
@@ -1059,46 +1165,47 @@ impl MachInstEmit for Inst {
             }
             Inst::FpuLoad { size, rd, mem } => {
                 let d = machreg_to_freg(rd.to_reg(), *size);
-                let (rn, offset) = resolve_fpu_amode(mem, state);
-                put(sink, asm::vfp::Vldr { d, rn, offset });
+                let (rn, offset) = resolve_fpu_amode(sink, mode, mem, state);
+                put(sink, mode, asm::vfp::Vldr { d, rn, offset });
             }
             Inst::FpuStore { size, rt, mem } => {
                 let d = machreg_to_freg(*rt, *size);
-                let (rn, offset) = resolve_fpu_amode(mem, state);
-                put(sink, asm::vfp::Vstr { d, rn, offset });
+                let (rn, offset) = resolve_fpu_amode(sink, mode, mem, state);
+                put(sink, mode, asm::vfp::Vstr { d, rn, offset });
             }
             Inst::MovToFpu32 { rd, rt } => {
                 let sn = machreg_to_sreg(rd.to_reg());
                 let rt = machreg_to_gpr(*rt);
-                put(sink, asm::vfp::VmovToS { sn, rt });
+                put(sink, mode, asm::vfp::VmovToS { sn, rt });
             }
             Inst::MovToFpu64 { rd, rt_lo, rt_hi } => {
                 let dm = machreg_to_dreg(rd.to_reg());
                 let rt = machreg_to_gpr(*rt_lo);
                 let rt2 = machreg_to_gpr(*rt_hi);
-                put(sink, asm::vfp::VmovToD { dm, rt, rt2 });
+                put(sink, mode, asm::vfp::VmovToD { dm, rt, rt2 });
             }
             Inst::MovFromFpu32 { rt, rm } => {
                 let rt = machreg_to_gpr(rt.to_reg());
                 let sn = machreg_to_sreg(*rm);
-                put(sink, asm::vfp::VmovFromS { rt, sn });
+                put(sink, mode, asm::vfp::VmovFromS { rt, sn });
             }
             Inst::MovFromFpu64 { rt_lo, rt_hi, rm } => {
                 let rt = machreg_to_gpr(rt_lo.to_reg());
                 let rt2 = machreg_to_gpr(rt_hi.to_reg());
                 let dm = machreg_to_dreg(*rm);
-                put(sink, asm::vfp::VmovFromD { rt, rt2, dm });
+                put(sink, mode, asm::vfp::VmovFromD { rt, rt2, dm });
             }
             Inst::VcmpMrs { size, rn, rm } => {
                 let d = machreg_to_freg(*rn, *size);
                 let m = machreg_to_freg(*rm, *size);
-                put(sink, asm::vfp::Vcmp { d, m });
-                put(sink, asm::vfp::VmrsApsr);
+                put(sink, mode, asm::vfp::Vcmp { d, m });
+                put(sink, mode, asm::vfp::VmrsApsr);
             }
             Inst::VcvtFF { to_f64, rd, rm } => {
                 if *to_f64 {
                     put(
                         sink,
+                        mode,
                         asm::vfp::VcvtF32ToF64 {
                             d: machreg_to_dreg(rd.to_reg()),
                             m: machreg_to_sreg(*rm),
@@ -1107,6 +1214,7 @@ impl MachInstEmit for Inst {
                 } else {
                     put(
                         sink,
+                        mode,
                         asm::vfp::VcvtF64ToF32 {
                             d: machreg_to_sreg(rd.to_reg()),
                             m: machreg_to_dreg(*rm),
@@ -1122,6 +1230,7 @@ impl MachInstEmit for Inst {
             } => {
                 put(
                     sink,
+                    mode,
                     asm::vfp::VcvtToInt {
                         signed: *signed,
                         d: machreg_to_sreg(rd.to_reg()),
@@ -1137,6 +1246,7 @@ impl MachInstEmit for Inst {
             } => {
                 put(
                     sink,
+                    mode,
                     asm::vfp::VcvtFromInt {
                         signed: *signed,
                         d: machreg_to_freg(rd.to_reg(), *size),
@@ -1151,20 +1261,18 @@ impl MachInstEmit for Inst {
                 // Default to `if_false`, then conditionally overwrite.
                 put(
                     sink,
+                    mode,
                     asm::vfp::Vfp2 {
                         op: asm::vfp::Vfp2Op::Vmov,
                         d: FReg::D(rd),
                         m: FReg::D(rm),
                     },
                 );
-                put(
-                    sink,
-                    asm::vfp::VmovF64Cond {
-                        cond: cond.to_asm(),
-                        d: rd,
-                        m: rn,
-                    },
-                );
+                put_cond(sink, mode, cond.to_asm(), |cond| asm::vfp::VmovF64Cond {
+                    cond,
+                    d: rd,
+                    m: rn,
+                });
             }
             Inst::FpuMinMax {
                 max,
@@ -1175,6 +1283,7 @@ impl MachInstEmit for Inst {
             } => {
                 put(
                     sink,
+                    mode,
                     asm::vfp::VminmaxNm {
                         max: *max,
                         d: machreg_to_freg(rd.to_reg(), *size),
@@ -1188,82 +1297,149 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: op.to_asm(),
                         s: true,
                         rd: Gpr(0),
-                        rn: rn,
-                        rm: rm,
+                        rn,
+                        rm,
                         shift: asm::dp::Shift::NONE,
                     },
                 );
             }
-            Inst::CmpRImm { op, rn, imm12 } => {
+            Inst::CmpRImm { op, rn, imm } => {
                 let rn = machreg_to_gpr(*rn);
                 put(
                     sink,
+                    mode,
                     asm::dp::DpImm {
                         op: op.to_asm(),
                         s: true,
                         rd: Gpr(0),
-                        rn: rn,
-                        imm: decode_rotated_imm(*imm12),
+                        rn,
+                        imm: *imm,
                     },
                 );
             }
 
-            Inst::AdjustSp { amount } => put(sink, sp_adjust(*amount)),
+            Inst::AdjustSp { amount } => {
+                let inst = sp_adjust(*amount);
+                if inst.can_encode(mode) {
+                    put(sink, mode, inst);
+                } else {
+                    // A big frame: add the amount via the scratch register.
+                    let value = inst.imm;
+                    put(
+                        sink,
+                        mode,
+                        asm::mov::Movw {
+                            rd: ADDR_SCRATCH,
+                            imm16: value & 0xffff,
+                        },
+                    );
+                    if value >> 16 != 0 {
+                        put(
+                            sink,
+                            mode,
+                            asm::mov::Movt {
+                                rd: ADDR_SCRATCH,
+                                imm16: value >> 16,
+                            },
+                        );
+                    }
+                    put(
+                        sink,
+                        mode,
+                        asm::dp::DpReg {
+                            op: inst.op,
+                            s: false,
+                            rd: Gpr::SP,
+                            rn: Gpr::SP,
+                            rm: ADDR_SCRATCH,
+                            shift: asm::dp::Shift::NONE,
+                        },
+                    );
+                }
+            }
 
             Inst::Load { rt, mem, kind } => {
                 let rt = machreg_to_gpr(rt.to_reg());
-                emit_load_store(sink, rt, mem, state, LoadStore::Load(*kind));
+                emit_load_store(sink, mode, rt, mem, state, LoadStore::Load(*kind));
             }
             Inst::Store { rt, mem, kind } => {
                 let rt = machreg_to_gpr(*rt);
-                emit_load_store(sink, rt, mem, state, LoadStore::Store(*kind));
+                emit_load_store(sink, mode, rt, mem, state, LoadStore::Store(*kind));
             }
 
             Inst::Push { reg_list } => put(
                 sink,
+                mode,
                 asm::mem::Push {
                     reg_list: (*reg_list) as u16,
                 },
             ),
             Inst::Pop { reg_list } => put(
                 sink,
+                mode,
                 asm::mem::Pop {
                     reg_list: (*reg_list) as u16,
                 },
             ),
 
             Inst::Call { info, vfp } => {
-                emit_vfp_pack(sink, *vfp);
-                sink.add_reloc(Reloc::Arm32Call, &info.dest, 0);
-                put(sink, asm::branch::Bl { offset: 0 });
+                emit_vfp_pack(sink, mode, *vfp);
+                let reloc = match mode {
+                    asm::Mode::A32 => Reloc::Arm32Call,
+                    asm::Mode::T32 => Reloc::Arm32ThumbCall,
+                };
+                sink.add_reloc(reloc, &info.dest, 0);
+                put(sink, mode, asm::branch::Bl { offset: 0 });
                 emit_call_epilogue(sink, emit_info, state, info);
             }
             Inst::CallInd { info, vfp } => {
-                emit_vfp_pack(sink, *vfp);
+                emit_vfp_pack(sink, mode, *vfp);
                 let rm = machreg_to_gpr(info.dest);
-                put(sink, asm::branch::Blx { rm: rm });
+                put(sink, mode, asm::branch::Blx { rm });
                 emit_call_epilogue(sink, emit_info, state, info);
             }
             Inst::LoadExtName { rd, name, offset } => {
                 let rd = machreg_to_gpr(rd.to_reg());
-                // `ldr rd, [pc]` reads `pc` as this instruction's address + 8,
-                // i.e. the inline literal placed two slots ahead.
-                put(
-                    sink,
-                    asm::mem::LdrImm {
-                        byte: false,
-                        rt: rd,
-                        rn: Gpr::PC,
-                        offset: 0,
-                    },
-                );
-                // `b .+8` branches over the literal (its `pc` is already the
-                // instruction just past the `.word`, so the offset is 0).
-                put(sink, asm::branch::B { offset: 0 });
+                match mode {
+                    asm::Mode::A32 => {
+                        // `ldr rd, [pc]` reads `pc` as this instruction's
+                        // address + 8, i.e. the inline literal placed two
+                        // slots ahead.
+                        put(
+                            sink,
+                            mode,
+                            asm::mem::LdrImm {
+                                byte: false,
+                                rt: rd,
+                                rn: Gpr::PC,
+                                offset: 0,
+                            },
+                        );
+                        // `b .+8` branches over the literal (its `pc` is
+                        // already the instruction just past the `.word`, so
+                        // the offset is 0).
+                        put(sink, mode, asm::branch::B { offset: 0 });
+                    }
+                    asm::Mode::T32 => {
+                        // The base of a T32 `ldr` (literal) is `Align(pc, 4)`
+                        // with `pc` = this instruction's address + 4: make
+                        // the `ldr` 4-byte aligned (functions are) so the
+                        // literal two wide instructions ahead is at a
+                        // known offset.
+                        if sink.cur_offset() % 4 == 2 {
+                            asm::CodeSink::put2(&mut BufSink(sink), 0xbf00); // nop
+                        }
+                        // ldr.w rd, [pc, #4]: the literal is after the `b.w`.
+                        put(sink, mode, asm::mem::LdrLit { rt: rd, offset: 4 });
+                        // b.w .+8 over the literal (pc = address + 4).
+                        put(sink, mode, asm::branch::B { offset: 4 });
+                    }
+                }
                 // The literal: the symbol's absolute address plus `offset`,
                 // supplied by the linker via an `Abs4` (32-bit absolute) reloc.
                 sink.add_reloc(Reloc::Abs4, name.as_ref(), *offset);
@@ -1272,10 +1448,10 @@ impl MachInstEmit for Inst {
 
             Inst::Jump { dest } => {
                 let cur = sink.cur_offset();
-                sink.use_label_at_offset(cur, *dest, LabelUse::Branch26);
+                sink.use_label_at_offset(cur, *dest, branch_use(mode));
                 let cur = sink.cur_offset();
-                sink.add_uncond_branch(cur, cur + 4, *dest);
-                put(sink, asm::branch::B { offset: 0 });
+                sink.add_uncond_branch(cur, cur + BRANCH_SIZE, *dest);
+                put(sink, mode, asm::branch::B { offset: 0 });
             }
             Inst::BrTable {
                 index,
@@ -1287,21 +1463,20 @@ impl MachInstEmit for Inst {
                 let n = entries.len() as u32;
 
                 // Bounds check: branch to the default block if `index >=u n`.
-                if let Some(imm12) = encode_rotated_imm(n) {
-                    put(
-                        sink,
-                        asm::dp::DpImm {
-                            op: CmpOp::Cmp.to_asm(),
-                            s: true,
-                            rd: Gpr(0),
-                            rn: index,
-                            imm: decode_rotated_imm(imm12),
-                        },
-                    );
+                let cmp_imm = asm::dp::DpImm {
+                    op: CmpOp::Cmp.to_asm(),
+                    s: true,
+                    rd: Gpr(0),
+                    rn: index,
+                    imm: n,
+                };
+                if asm::encodable(n, mode) {
+                    put(sink, mode, cmp_imm);
                 } else {
                     let tmp = machreg_to_gpr(tmp.to_reg());
                     put(
                         sink,
+                        mode,
                         asm::mov::Movw {
                             rd: tmp,
                             imm16: n & 0xffff,
@@ -1310,6 +1485,7 @@ impl MachInstEmit for Inst {
                     if n >> 16 != 0 {
                         put(
                             sink,
+                            mode,
                             asm::mov::Movt {
                                 rd: tmp,
                                 imm16: n >> 16,
@@ -1318,6 +1494,7 @@ impl MachInstEmit for Inst {
                     }
                     put(
                         sink,
+                        mode,
                         asm::dp::DpReg {
                             op: CmpOp::Cmp.to_asm(),
                             s: true,
@@ -1329,36 +1506,64 @@ impl MachInstEmit for Inst {
                     );
                 }
                 let cur = sink.cur_offset();
-                sink.use_label_at_offset(cur, *default, LabelUse::Branch26);
+                sink.use_label_at_offset(cur, *default, cond_branch_use(mode));
                 put(
                     sink,
+                    mode,
                     asm::branch::BCond {
                         cond: Cond::Hs.to_asm(),
                         offset: 0,
                     },
                 );
 
-                // Jump into the inline table: `pc` reads as this instruction's
-                // address + 8, so the table begins one slot after the filler.
-                put(
-                    sink,
-                    asm::dp::DpReg {
-                        op: DpOp::Add,
-                        s: false,
-                        rd: Gpr::PC,
-                        rn: Gpr::PC,
-                        rm: index,
-                        shift: asm::dp::Shift {
-                            kind: asm::dp::ShiftKind::Lsl,
-                            amount: 2,
-                        },
-                    },
-                ); // add pc, pc, index, lsl #2
-                put(sink, asm::dp::Nop); // nop (filler)
-                for target in entries {
-                    let cur = sink.cur_offset();
-                    sink.use_label_at_offset(cur, *target, LabelUse::Branch26);
-                    put(sink, asm::branch::B { offset: 0 });
+                match mode {
+                    asm::Mode::A32 => {
+                        // Jump into the inline table: `pc` reads as this
+                        // instruction's address + 8, so the table begins one
+                        // slot after the filler.
+                        put(
+                            sink,
+                            mode,
+                            asm::dp::DpReg {
+                                op: DpOp::Add,
+                                s: false,
+                                rd: Gpr::PC,
+                                rn: Gpr::PC,
+                                rm: index,
+                                shift: asm::dp::Shift {
+                                    kind: asm::dp::ShiftKind::Lsl,
+                                    amount: 2,
+                                },
+                            },
+                        ); // add pc, pc, index, lsl #2
+                        put(sink, mode, asm::dp::Nop); // nop (filler)
+                        for target in entries {
+                            let cur = sink.cur_offset();
+                            sink.use_label_at_offset(cur, *target, LabelUse::Branch26);
+                            put(sink, mode, asm::branch::B { offset: 0 });
+                        }
+                    }
+                    asm::Mode::T32 => {
+                        // `tbh [pc, index, lsl #1]` reads a halfword from the
+                        // table right after it and branches forward by that
+                        // many halfwords from the table start (= this
+                        // instruction's address + 4). The offsets only reach
+                        // forward, so each entry leads to a `b.w` stub placed
+                        // after the table, which can go anywhere.
+                        put(sink, mode, asm::branch::TableBranch::tbh(Gpr::PC, index));
+                        for i in 0..n {
+                            // Skip the rest of the table (n halfwords), then
+                            // `i` stubs of two halfwords each.
+                            let entry = u16::try_from(n + 2 * i)
+                                .expect("arm32: br_table too large for a Thumb tbh table");
+                            asm::CodeSink::put2(&mut BufSink(sink), entry);
+                        }
+                        for target in entries {
+                            let cur = sink.cur_offset();
+                            sink.use_label_at_offset(cur, *target, LabelUse::T32Branch24);
+                            put(sink, mode, asm::branch::B { offset: 0 });
+                        }
+                    }
                 }
             }
             Inst::CondBr {
@@ -1367,17 +1572,20 @@ impl MachInstEmit for Inst {
                 not_taken,
             } => {
                 // Conditional branch to `taken`.
-                let inverted = word_of(asm::branch::BCond {
-                    cond: cond.invert().to_asm(),
-                    offset: 0,
-                })
-                .to_le_bytes();
+                let inverted = bytes_of(
+                    mode,
+                    asm::branch::BCond {
+                        cond: cond.invert().to_asm(),
+                        offset: 0,
+                    },
+                );
                 let cur = sink.cur_offset();
-                sink.use_label_at_offset(cur, *taken, LabelUse::Branch26);
+                sink.use_label_at_offset(cur, *taken, cond_branch_use(mode));
                 let cur = sink.cur_offset();
-                sink.add_cond_branch(cur, cur + 4, *taken, &inverted);
+                sink.add_cond_branch(cur, cur + BRANCH_SIZE, *taken, &inverted);
                 put(
                     sink,
+                    mode,
                     asm::branch::BCond {
                         cond: cond.to_asm(),
                         offset: 0,
@@ -1385,17 +1593,17 @@ impl MachInstEmit for Inst {
                 );
                 // Unconditional branch to `not_taken`.
                 let cur = sink.cur_offset();
-                sink.use_label_at_offset(cur, *not_taken, LabelUse::Branch26);
+                sink.use_label_at_offset(cur, *not_taken, branch_use(mode));
                 let cur = sink.cur_offset();
-                sink.add_uncond_branch(cur, cur + 4, *not_taken);
-                put(sink, asm::branch::B { offset: 0 });
+                sink.add_uncond_branch(cur, cur + BRANCH_SIZE, *not_taken);
+                put(sink, mode, asm::branch::B { offset: 0 });
             }
 
             Inst::Args { .. } => {
                 // Move the incoming float arguments from their AAPCS-VFP
                 // registers into the staging registers the register allocator
                 // expects them in (see `VfpArgs`).
-                emit_vfp_unpack(sink, state.vfp_args);
+                emit_vfp_unpack(sink, mode, state.vfp_args);
             }
             Inst::Rets { .. } => {
                 // Pseudo-instruction: no machine code.
@@ -1429,11 +1637,72 @@ impl MachInstEmit for Inst {
     }
 }
 
+/// The scratch register for materializing out-of-range address offsets. It is
+/// never allocated (`ip`, r12).
+const ADDR_SCRATCH: Gpr = Gpr(12);
+
+/// If `offset` does not fit the addressing mode (as decided by `encodable`),
+/// compute `base + offset` into the scratch register and return it with a zero
+/// offset, else return `base` and `offset` unchanged.
+fn legalize_offset(
+    sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
+    base: Gpr,
+    offset: i32,
+    encodable: impl FnOnce(i32) -> bool,
+) -> (Gpr, i32) {
+    if encodable(offset) {
+        return (base, offset);
+    }
+    let value = offset as u32;
+    put(
+        sink,
+        mode,
+        asm::mov::Movw {
+            rd: ADDR_SCRATCH,
+            imm16: value & 0xffff,
+        },
+    );
+    if value >> 16 != 0 {
+        put(
+            sink,
+            mode,
+            asm::mov::Movt {
+                rd: ADDR_SCRATCH,
+                imm16: value >> 16,
+            },
+        );
+    }
+    put(
+        sink,
+        mode,
+        asm::dp::DpReg {
+            op: DpOp::Add,
+            s: false,
+            rd: ADDR_SCRATCH,
+            rn: base,
+            rm: ADDR_SCRATCH,
+            shift: asm::dp::Shift::NONE,
+        },
+    );
+    (ADDR_SCRATCH, 0)
+}
+
 /// Resolve an `AMode` for a VFP access, which only supports an immediate
-/// offset. Returns the base GPR encoding and the byte offset.
-fn resolve_fpu_amode(mem: &AMode, state: &EmitState) -> (Gpr, i32) {
+/// offset (a multiple of 4 below 1024). Returns the base GPR and the byte
+/// offset, after legalizing the offset if needed.
+fn resolve_fpu_amode(
+    sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
+    mem: &AMode,
+    state: &EmitState,
+) -> (Gpr, i32) {
     match mem.resolve(state) {
-        ResolvedAMode::Imm { base, offset } => (machreg_to_gpr(base), offset),
+        ResolvedAMode::Imm { base, offset } => {
+            legalize_offset(sink, mode, machreg_to_gpr(base), offset, |offset| {
+                offset % 4 == 0 && offset.unsigned_abs() < 1024
+            })
+        }
         ResolvedAMode::Reg { .. } => {
             unimplemented!("arm32: register-offset VFP addressing is not supported")
         }
@@ -1448,6 +1717,7 @@ fn resolve_fpu_amode(mem: &AMode, state: &EmitState) -> (Gpr, i32) {
 /// The min/max comparisons do extend both inputs to the access width.
 fn emit_atomic_rmw(
     sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
     state: &mut EmitState,
     op: AtomicRmwOp,
     size: AtomicSize,
@@ -1461,6 +1731,7 @@ fn emit_atomic_rmw(
     sink.bind_label(loop_lbl, state.ctrl_plane_mut());
     put(
         sink,
+        mode,
         asm::sync::LoadEx {
             acquire: true,
             size: size.to_asm(),
@@ -1473,6 +1744,7 @@ fn emit_atomic_rmw(
     let alu = |sink: &mut MachBuffers<Inst>, op: ALUOp| {
         put(
             sink,
+            mode,
             asm::dp::DpReg {
                 op: op.to_asm(),
                 s: false,
@@ -1493,6 +1765,7 @@ fn emit_atomic_rmw(
             alu(sink, ALUOp::And);
             put(
                 sink,
+                mode,
                 asm::dp::DpReg {
                     op: asm::dp::DpOp::Mvn,
                     s: false,
@@ -1506,6 +1779,7 @@ fn emit_atomic_rmw(
         AtomicRmwOp::Xchg => {
             put(
                 sink,
+                mode,
                 asm::dp::DpReg {
                     op: asm::dp::DpOp::Mov,
                     s: false,
@@ -1530,6 +1804,7 @@ fn emit_atomic_rmw(
                 let ext = size.extend_op(signed).to_asm();
                 put(
                     sink,
+                    mode,
                     asm::ext::Extend {
                         op: ext,
                         rd: tmp1,
@@ -1538,6 +1813,7 @@ fn emit_atomic_rmw(
                 ); // ext tmp1, rd
                 put(
                     sink,
+                    mode,
                     asm::ext::Extend {
                         op: ext,
                         rd: tmp2,
@@ -1546,6 +1822,7 @@ fn emit_atomic_rmw(
                 ); // ext tmp2, operand
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: CmpOp::Cmp.to_asm(),
                         s: true,
@@ -1557,6 +1834,7 @@ fn emit_atomic_rmw(
                 );
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: asm::dp::DpOp::Mov,
                         s: false,
@@ -1566,18 +1844,16 @@ fn emit_atomic_rmw(
                         shift: asm::dp::Shift::NONE,
                     },
                 ); // mov tmp1, operand
-                put(
-                    sink,
-                    asm::dp::MovRegCond {
-                        cond: cond.to_asm(),
-                        rd: tmp1,
-                        rm: rd,
-                    },
-                ); // tmp1 = rd if cond
+                put_cond(sink, mode, cond.to_asm(), |cond| asm::dp::MovRegCond {
+                    cond,
+                    rd: tmp1,
+                    rm: rd,
+                }); // tmp1 = rd if cond
             } else {
                 // tmp1 = operand; cmp rd, operand; tmp1 = rd if `cond`.
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: asm::dp::DpOp::Mov,
                         s: false,
@@ -1589,6 +1865,7 @@ fn emit_atomic_rmw(
                 );
                 put(
                     sink,
+                    mode,
                     asm::dp::DpReg {
                         op: CmpOp::Cmp.to_asm(),
                         s: true,
@@ -1598,20 +1875,18 @@ fn emit_atomic_rmw(
                         shift: asm::dp::Shift::NONE,
                     },
                 );
-                put(
-                    sink,
-                    asm::dp::MovRegCond {
-                        cond: cond.to_asm(),
-                        rd: tmp1,
-                        rm: rd,
-                    },
-                );
+                put_cond(sink, mode, cond.to_asm(), |cond| asm::dp::MovRegCond {
+                    cond,
+                    rd: tmp1,
+                    rm: rd,
+                });
             }
         }
     }
 
     put(
         sink,
+        mode,
         asm::sync::StoreEx {
             release: true,
             size: size.to_asm(),
@@ -1622,6 +1897,7 @@ fn emit_atomic_rmw(
     ); // stlex{,b,h} tmp2, tmp1, [addr]
     put(
         sink,
+        mode,
         asm::dp::DpImm {
             op: CmpOp::Cmp.to_asm(),
             s: true,
@@ -1631,9 +1907,10 @@ fn emit_atomic_rmw(
         },
     ); // cmp tmp2, #0
     let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
+    sink.use_label_at_offset(cur, loop_lbl, cond_branch_use(mode));
     put(
         sink,
+        mode,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
             offset: 0,
@@ -1644,6 +1921,7 @@ fn emit_atomic_rmw(
 /// Emit the LDAEX/compare/STLEX retry loop for an atomic compare-and-swap.
 fn emit_atomic_cas(
     sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
     state: &mut EmitState,
     size: AtomicSize,
     rd: Gpr,
@@ -1657,6 +1935,7 @@ fn emit_atomic_cas(
     sink.bind_label(loop_lbl, state.ctrl_plane_mut());
     put(
         sink,
+        mode,
         asm::sync::LoadEx {
             acquire: true,
             size: size.to_asm(),
@@ -1670,6 +1949,7 @@ fn emit_atomic_cas(
         let ext = size.extend_op(false).to_asm();
         put(
             sink,
+            mode,
             asm::ext::Extend {
                 op: ext,
                 rd: tmp,
@@ -1678,6 +1958,7 @@ fn emit_atomic_cas(
         ); // uxt tmp, expected
         put(
             sink,
+            mode,
             asm::dp::DpReg {
                 op: CmpOp::Cmp.to_asm(),
                 s: true,
@@ -1690,6 +1971,7 @@ fn emit_atomic_cas(
     } else {
         put(
             sink,
+            mode,
             asm::dp::DpReg {
                 op: CmpOp::Cmp.to_asm(),
                 s: true,
@@ -1701,9 +1983,10 @@ fn emit_atomic_cas(
         ); // cmp rd, expected
     }
     let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, done_lbl, LabelUse::Branch26);
+    sink.use_label_at_offset(cur, done_lbl, cond_branch_use(mode));
     put(
         sink,
+        mode,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
             offset: 0,
@@ -1711,6 +1994,7 @@ fn emit_atomic_cas(
     ); // bne done
     put(
         sink,
+        mode,
         asm::sync::StoreEx {
             release: true,
             size: size.to_asm(),
@@ -1721,6 +2005,7 @@ fn emit_atomic_cas(
     ); // stlex{,b,h} tmp, new, [addr]
     put(
         sink,
+        mode,
         asm::dp::DpImm {
             op: CmpOp::Cmp.to_asm(),
             s: true,
@@ -1730,9 +2015,10 @@ fn emit_atomic_cas(
         },
     ); // cmp tmp, #0
     let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
+    sink.use_label_at_offset(cur, loop_lbl, cond_branch_use(mode));
     put(
         sink,
+        mode,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
             offset: 0,
@@ -1746,6 +2032,7 @@ fn emit_atomic_cas(
 /// (nl, nh) before the paired store-exclusive.
 fn emit_atomic_rmw64(
     sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
     state: &mut EmitState,
     op: AtomicRmwOp,
     rd_lo: Gpr,
@@ -1765,6 +2052,7 @@ fn emit_atomic_rmw64(
     sink.bind_label(loop_lbl, state.ctrl_plane_mut());
     put(
         sink,
+        mode,
         asm::sync::LoadEx {
             acquire: true,
             size: asm::sync::Size::DWord,
@@ -1777,6 +2065,7 @@ fn emit_atomic_rmw64(
     let dp = |sink: &mut MachBuffers<Inst>, op: DpOp, s: bool, rd: Gpr, rn: Gpr, rm: Gpr| {
         put(
             sink,
+            mode,
             asm::dp::DpReg {
                 op,
                 s,
@@ -1832,27 +2121,38 @@ fn emit_atomic_rmw64(
             dp(sink, ALUOp::Sbc.to_asm(), true, nh, rd_hi, op_hi); // sbcs nh, rd_hi, op_hi
             dp(sink, MOV, false, nl, Gpr(0), op_lo); // nl = operand (default)
             dp(sink, MOV, false, nh, Gpr(0), op_hi);
+            // nl = rd_lo if cond; nh = rd_hi if cond
+            if mode == asm::Mode::T32 {
+                put(sink, mode, asm::branch::It::itt(cond.to_asm()));
+            }
+            let cond_in_inst = match mode {
+                asm::Mode::A32 => cond.to_asm(),
+                asm::Mode::T32 => asm::Cond::Al,
+            };
             put(
                 sink,
+                mode,
                 asm::dp::MovRegCond {
-                    cond: cond.to_asm(),
+                    cond: cond_in_inst,
                     rd: nl,
                     rm: rd_lo,
                 },
-            ); // nl = rd_lo if cond
+            );
             put(
                 sink,
+                mode,
                 asm::dp::MovRegCond {
-                    cond: cond.to_asm(),
+                    cond: cond_in_inst,
                     rd: nh,
                     rm: rd_hi,
                 },
-            ); // nh = rd_hi if cond
+            );
         }
     }
 
     put(
         sink,
+        mode,
         asm::sync::StoreEx {
             release: true,
             size: asm::sync::Size::DWord,
@@ -1863,6 +2163,7 @@ fn emit_atomic_rmw64(
     ); // stlexd res, nl,nh,[addr]
     put(
         sink,
+        mode,
         asm::dp::DpImm {
             op: CmpOp::Cmp.to_asm(),
             s: true,
@@ -1872,9 +2173,10 @@ fn emit_atomic_rmw64(
         },
     ); // cmp res, #0
     let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
+    sink.use_label_at_offset(cur, loop_lbl, cond_branch_use(mode));
     put(
         sink,
+        mode,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
             offset: 0,
@@ -1885,6 +2187,7 @@ fn emit_atomic_rmw64(
 /// Emit the LDAEXD/compare/STLEXD retry loop for a 64-bit compare-and-swap.
 fn emit_atomic_cas64(
     sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
     state: &mut EmitState,
     rd_lo: Gpr,
     rd_hi: Gpr,
@@ -1902,6 +2205,7 @@ fn emit_atomic_cas64(
     sink.bind_label(loop_lbl, state.ctrl_plane_mut());
     put(
         sink,
+        mode,
         asm::sync::LoadEx {
             acquire: true,
             size: asm::sync::Size::DWord,
@@ -1912,6 +2216,7 @@ fn emit_atomic_cas64(
     // Both halves must match `expected`.
     put(
         sink,
+        mode,
         asm::dp::DpReg {
             op: CmpOp::Cmp.to_asm(),
             s: true,
@@ -1922,9 +2227,10 @@ fn emit_atomic_cas64(
         },
     ); // cmp rd_lo, exp_lo
     let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, done_lbl, LabelUse::Branch26);
+    sink.use_label_at_offset(cur, done_lbl, cond_branch_use(mode));
     put(
         sink,
+        mode,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
             offset: 0,
@@ -1932,6 +2238,7 @@ fn emit_atomic_cas64(
     ); // bne done
     put(
         sink,
+        mode,
         asm::dp::DpReg {
             op: CmpOp::Cmp.to_asm(),
             s: true,
@@ -1942,9 +2249,10 @@ fn emit_atomic_cas64(
         },
     ); // cmp rd_hi, exp_hi
     let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, done_lbl, LabelUse::Branch26);
+    sink.use_label_at_offset(cur, done_lbl, cond_branch_use(mode));
     put(
         sink,
+        mode,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
             offset: 0,
@@ -1952,6 +2260,7 @@ fn emit_atomic_cas64(
     ); // bne done
     put(
         sink,
+        mode,
         asm::sync::StoreEx {
             release: true,
             size: asm::sync::Size::DWord,
@@ -1962,6 +2271,7 @@ fn emit_atomic_cas64(
     ); // stlexd res,new_lo,new_hi
     put(
         sink,
+        mode,
         asm::dp::DpImm {
             op: CmpOp::Cmp.to_asm(),
             s: true,
@@ -1971,9 +2281,10 @@ fn emit_atomic_cas64(
         },
     ); // cmp res, #0
     let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
+    sink.use_label_at_offset(cur, loop_lbl, cond_branch_use(mode));
     put(
         sink,
+        mode,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
             offset: 0,
@@ -1986,6 +2297,7 @@ fn emit_atomic_cas64(
 /// required to arm the exclusive monitor; its result is discarded.
 fn emit_atomic_store64(
     sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
     state: &mut EmitState,
     addr: Gpr,
     src_lo: Gpr,
@@ -2004,6 +2316,7 @@ fn emit_atomic_store64(
     sink.bind_label(loop_lbl, state.ctrl_plane_mut());
     put(
         sink,
+        mode,
         asm::sync::LoadEx {
             acquire: true,
             size: asm::sync::Size::DWord,
@@ -2013,6 +2326,7 @@ fn emit_atomic_store64(
     ); // ldaexd scratch,[addr]
     put(
         sink,
+        mode,
         asm::sync::StoreEx {
             release: true,
             size: asm::sync::Size::DWord,
@@ -2023,6 +2337,7 @@ fn emit_atomic_store64(
     ); // stlexd res, src,[addr]
     put(
         sink,
+        mode,
         asm::dp::DpImm {
             op: CmpOp::Cmp.to_asm(),
             s: true,
@@ -2032,9 +2347,10 @@ fn emit_atomic_store64(
         },
     ); // cmp res, #0
     let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
+    sink.use_label_at_offset(cur, loop_lbl, cond_branch_use(mode));
     put(
         sink,
+        mode,
         asm::branch::BCond {
             cond: Cond::Ne.to_asm(),
             offset: 0,
@@ -2049,6 +2365,7 @@ enum LoadStore {
 
 fn emit_load_store(
     sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
     rt: Gpr,
     mem: &AMode,
     state: &EmitState,
@@ -2057,11 +2374,26 @@ fn emit_load_store(
     use asm::mem::{HalfImm, HalfOp, LdrImm, LdrReg, StrImm, StrReg};
     match mem.resolve(state) {
         ResolvedAMode::Imm { base, offset } => {
-            let rn = machreg_to_gpr(base);
+            // Sub-word signed loads and halfword accesses have a narrower
+            // offset range than word and byte ones.
+            let wide = matches!(
+                op,
+                LoadStore::Load(LoadKind::Word | LoadKind::UByte)
+                    | LoadStore::Store(StoreKind::Word | StoreKind::Byte)
+            );
+            let (rn, offset) =
+                legalize_offset(sink, mode, machreg_to_gpr(base), offset, |offset| {
+                    if wide {
+                        asm::mem::ldr_offset_encodable(offset, mode)
+                    } else {
+                        asm::mem::half_offset_encodable(offset, mode)
+                    }
+                });
             let half = |op| HalfImm { op, rt, rn, offset };
             match op {
                 LoadStore::Load(LoadKind::Word) => put(
                     sink,
+                    mode,
                     LdrImm {
                         byte: false,
                         rt,
@@ -2071,6 +2403,7 @@ fn emit_load_store(
                 ),
                 LoadStore::Load(LoadKind::UByte) => put(
                     sink,
+                    mode,
                     LdrImm {
                         byte: true,
                         rt,
@@ -2078,11 +2411,12 @@ fn emit_load_store(
                         offset,
                     },
                 ),
-                LoadStore::Load(LoadKind::SByte) => put(sink, half(HalfOp::Ldrsb)),
-                LoadStore::Load(LoadKind::UHalf) => put(sink, half(HalfOp::Ldrh)),
-                LoadStore::Load(LoadKind::SHalf) => put(sink, half(HalfOp::Ldrsh)),
+                LoadStore::Load(LoadKind::SByte) => put(sink, mode, half(HalfOp::Ldrsb)),
+                LoadStore::Load(LoadKind::UHalf) => put(sink, mode, half(HalfOp::Ldrh)),
+                LoadStore::Load(LoadKind::SHalf) => put(sink, mode, half(HalfOp::Ldrsh)),
                 LoadStore::Store(StoreKind::Word) => put(
                     sink,
+                    mode,
                     StrImm {
                         byte: false,
                         rt,
@@ -2092,6 +2426,7 @@ fn emit_load_store(
                 ),
                 LoadStore::Store(StoreKind::Byte) => put(
                     sink,
+                    mode,
                     StrImm {
                         byte: true,
                         rt,
@@ -2099,7 +2434,7 @@ fn emit_load_store(
                         offset,
                     },
                 ),
-                LoadStore::Store(StoreKind::Half) => put(sink, half(HalfOp::Strh)),
+                LoadStore::Store(StoreKind::Half) => put(sink, mode, half(HalfOp::Strh)),
             }
         }
         ResolvedAMode::Reg { base, index } => {
@@ -2108,6 +2443,7 @@ fn emit_load_store(
             match op {
                 LoadStore::Load(LoadKind::Word) => put(
                     sink,
+                    mode,
                     LdrReg {
                         byte: false,
                         rt,
@@ -2117,6 +2453,7 @@ fn emit_load_store(
                 ),
                 LoadStore::Load(LoadKind::UByte) => put(
                     sink,
+                    mode,
                     LdrReg {
                         byte: true,
                         rt,
@@ -2126,6 +2463,7 @@ fn emit_load_store(
                 ),
                 LoadStore::Store(StoreKind::Word) => put(
                     sink,
+                    mode,
                     StrReg {
                         byte: false,
                         rt,
@@ -2135,6 +2473,7 @@ fn emit_load_store(
                 ),
                 LoadStore::Store(StoreKind::Byte) => put(
                     sink,
+                    mode,
                     StrReg {
                         byte: true,
                         rt,

@@ -11,7 +11,9 @@ use crate::{CodegenError, CodegenResult};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt::Write;
+use cranelift_assembler_arm32 as asm;
 use regalloc2::RegClass;
+use smallvec::SmallVec;
 
 pub mod args;
 pub use self::args::*;
@@ -596,11 +598,11 @@ impl Inst {
                     alloc::format!("movw {rd}, #{}; movt {rd}, #{}", imm & 0xffff, imm >> 16)
                 }
             }
-            Inst::MovRotImm { rd, imm12 } => {
-                alloc::format!("mov {}, #{}", r(rd.to_reg()), decode_rotated_imm(*imm12))
+            Inst::MovRotImm { rd, imm } => {
+                alloc::format!("mov {}, #{}", r(rd.to_reg()), *imm)
             }
-            Inst::MvnRotImm { rd, imm12 } => {
-                alloc::format!("mvn {}, #{}", r(rd.to_reg()), decode_rotated_imm(*imm12))
+            Inst::MvnRotImm { rd, imm } => {
+                alloc::format!("mvn {}, #{}", r(rd.to_reg()), *imm)
             }
             Inst::Movw { rd, imm16 } => alloc::format!("movw {}, #{}", r(rd.to_reg()), imm16),
             Inst::Movt { rd, imm16 } => alloc::format!("movt {}, #{}", r(rd.to_reg()), imm16),
@@ -613,14 +615,8 @@ impl Inst {
             Inst::AluRRR { op, rd, rn, rm } => {
                 alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))
             }
-            Inst::AluRRImm { op, rd, rn, imm12 } => {
-                alloc::format!(
-                    "{} {}, {}, #{}",
-                    op.name(),
-                    r(rd.to_reg()),
-                    r(*rn),
-                    decode_rotated_imm(*imm12)
-                )
+            Inst::AluRRImm { op, rd, rn, imm } => {
+                alloc::format!("{} {}, {}, #{}", op.name(), r(rd.to_reg()), r(*rn), *imm)
             }
             Inst::AluRRRFlags { op, rd, rn, rm } => {
                 alloc::format!("{}s {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))
@@ -1015,8 +1011,8 @@ impl Inst {
             Inst::CmpRR { op, rn, rm } => {
                 alloc::format!("{} {}, {}", op.name(), r(*rn), r(*rm))
             }
-            Inst::CmpRImm { op, rn, imm12 } => {
-                alloc::format!("{} {}, #{}", op.name(), r(*rn), decode_rotated_imm(*imm12))
+            Inst::CmpRImm { op, rn, imm } => {
+                alloc::format!("{} {}, #{}", op.name(), r(*rn), *imm)
             }
             Inst::AdjustSp { amount } => {
                 if *amount < 0 {
@@ -1098,6 +1094,29 @@ pub enum LabelUse {
     /// instructions. The stored immediate is the offset in units of 4 bytes,
     /// relative to the branch instruction's address plus 8.
     Branch26,
+    /// The 25-bit signed PC-relative offset of the Thumb-2 `B.W` (encoding T4)
+    /// and `BL` (T1) instructions, in units of 2 bytes, relative to the
+    /// instruction's address plus 4 (+/-16 MiB). Only the offset fields are
+    /// patched, so it serves both opcodes.
+    T32Branch24,
+    /// The 21-bit signed PC-relative offset of the Thumb-2 `B<cond>.W`
+    /// (encoding T3), in units of 2 bytes, relative to the instruction's
+    /// address plus 4 (+/-1 MiB). There are no veneers: a conditional branch
+    /// over more than 1 MiB of code is an error.
+    T32BranchCond20,
+}
+
+/// A `CodeSink` collecting halfwords.
+#[derive(Default)]
+struct HalfwordSink(SmallVec<[u16; 2]>);
+
+impl asm::CodeSink for HalfwordSink {
+    fn put4(&mut self, _word: u32) {
+        unreachable!("not a Thumb instruction")
+    }
+    fn put2(&mut self, half: u16) {
+        self.0.push(half);
+    }
 }
 
 impl MachInstLabelUse for LabelUse {
@@ -1107,12 +1126,18 @@ impl MachInstLabelUse for LabelUse {
         match self {
             // 24-bit signed immediate, scaled by 4.
             LabelUse::Branch26 => ((1 << 23) - 1) * 4,
+            // 25-bit signed offset, relative to the address plus 4.
+            LabelUse::T32Branch24 => (1 << 24) - 2 - 4,
+            // 21-bit signed offset, relative to the address plus 4.
+            LabelUse::T32BranchCond20 => (1 << 20) - 2 - 4,
         }
     }
 
     fn max_neg_range(self) -> CodeOffset {
         match self {
             LabelUse::Branch26 => (1 << 23) * 4,
+            LabelUse::T32Branch24 => (1 << 24) - 4,
+            LabelUse::T32BranchCond20 => (1 << 20) - 4,
         }
     }
 
@@ -1131,6 +1156,35 @@ impl MachInstLabelUse for LabelUse {
                 let insn = u32::from_le_bytes(buffer[0..4].try_into().unwrap());
                 let insn = (insn & 0xff00_0000) | imm24;
                 buffer[0..4].copy_from_slice(&insn.to_le_bytes());
+            }
+            LabelUse::T32Branch24 | LabelUse::T32BranchCond20 => {
+                // The Thumb PC reads as the instruction address plus 4.
+                let offset = label_offset as i64 - (use_offset as i64 + 4);
+                let offset = i32::try_from(offset).unwrap();
+                // Encode the offset with the crate and merge the offset
+                // fields into the existing instruction, keeping its opcode
+                // (and, for `B<cond>`, its condition).
+                let mut sink = HalfwordSink::default();
+                let (hw1_keep, hw2_keep) = if self == LabelUse::T32Branch24 {
+                    asm::branch::B { offset }.encode(asm::Mode::T32, &mut sink);
+                    (0xf800, 0xd000)
+                } else {
+                    asm::branch::BCond {
+                        cond: asm::Cond::Eq,
+                        offset,
+                    }
+                    .encode(asm::Mode::T32, &mut sink);
+                    (0xfbc0, 0xd000)
+                };
+                let [new1, new2] = sink.0[..] else {
+                    unreachable!("a wide Thumb branch is two halfwords")
+                };
+                let old1 = u16::from_le_bytes(buffer[0..2].try_into().unwrap());
+                let old2 = u16::from_le_bytes(buffer[2..4].try_into().unwrap());
+                let hw1 = (old1 & hw1_keep) | (new1 & !hw1_keep);
+                let hw2 = (old2 & hw2_keep) | (new2 & !hw2_keep);
+                buffer[0..2].copy_from_slice(&hw1.to_le_bytes());
+                buffer[2..4].copy_from_slice(&hw2.to_le_bytes());
             }
         }
     }
@@ -1158,6 +1212,7 @@ impl MachInstLabelUse for LabelUse {
     fn from_reloc(reloc: Reloc, _addend: Addend) -> Option<LabelUse> {
         match reloc {
             Reloc::Arm32Call => Some(LabelUse::Branch26),
+            Reloc::Arm32ThumbCall => Some(LabelUse::T32Branch24),
             _ => None,
         }
     }

@@ -1,0 +1,41 @@
+test run
+target armv7 has_idiv thumb_mode
+
+;; Function addresses of Thumb code have bit 0 set (interworking), and calls
+;; through them, between Thumb functions, work.
+function %callee(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 10
+    v2 = iadd v0, v1
+    return v2
+}
+
+;; The prologue of a function that calls leaves the code at a 2 mod 4 offset,
+;; where the address literal of `func_addr` needs padding to be loaded.
+function %call_ind(i32) -> i32 {
+    fn0 = colocated %callee(i32) -> i32
+block0(v0: i32):
+    v1 = func_addr.i32 fn0
+    v2 = call_indirect.i32 sig0, v1(v0)
+    return v2
+}
+; run: %call_ind(10) == 20
+
+function %thumb_bit() -> i32 {
+    fn0 = colocated %callee(i32) -> i32
+block0:
+    v0 = func_addr.i32 fn0
+    v1 = iconst.i32 1
+    v2 = band v0, v1
+    return v2
+}
+; run: %thumb_bit() == 1
+
+function %call_direct(i32) -> i32 {
+    fn0 = colocated %callee(i32) -> i32
+block0(v0: i32):
+    v1 = call fn0(v0)
+    v2 = call fn0(v1)
+    return v2
+}
+; run: %call_direct(1) == 21

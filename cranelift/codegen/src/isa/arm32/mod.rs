@@ -17,6 +17,7 @@ use crate::settings::{self as shared_settings, Flags};
 use alloc::string::String;
 use alloc::{boxed::Box, vec::Vec};
 use core::fmt;
+use cranelift_assembler_arm32 as asm;
 use cranelift_control::ControlPlane;
 use target_lexicon::{Architecture, Triple};
 
@@ -32,6 +33,9 @@ pub struct Arm32Backend {
     triple: Triple,
     flags: shared_settings::Flags,
     isa_flags: arm32_settings::Flags,
+    /// The instruction set being emitted: Thumb-2 if the `thumb_mode` flag is
+    /// set or the triple is a `thumb*` one, else A32.
+    mode: asm::Mode,
 }
 
 impl Arm32Backend {
@@ -41,11 +45,23 @@ impl Arm32Backend {
         flags: shared_settings::Flags,
         isa_flags: arm32_settings::Flags,
     ) -> Arm32Backend {
+        let thumb = isa_flags.thumb_mode()
+            || matches!(triple.architecture, Architecture::Arm(arm) if arm.is_thumb());
         Arm32Backend {
             triple,
             flags,
             isa_flags,
+            mode: if thumb {
+                asm::Mode::T32
+            } else {
+                asm::Mode::A32
+            },
         }
+    }
+
+    /// The instruction set this backend emits.
+    pub(crate) fn mode(&self) -> asm::Mode {
+        self.mode
     }
 
     /// Lower to VCode, register-allocate, compute block layout and finalize
@@ -58,7 +74,7 @@ impl Arm32Backend {
         regalloc_ctx: &mut regalloc2::Ctx,
         ctrl_plane: &mut ControlPlane,
     ) -> CodegenResult<VCode<inst::Inst>> {
-        let emit_info = EmitInfo::new(self.flags.clone(), self.isa_flags.clone());
+        let emit_info = EmitInfo::new(self.flags.clone(), self.isa_flags.clone(), self.mode);
         let sigs = SigSet::new::<abi::Arm32MachineDeps>(func, &self.flags)?;
         let abi = abi::Arm32Callee::new(func, self, &self.isa_flags, &sigs)?;
         compile::compile::<Arm32Backend>(
@@ -148,6 +164,10 @@ impl TargetIsa for Arm32Backend {
         inst::Inst::function_alignment()
     }
 
+    fn function_addresses_have_thumb_bit(&self) -> bool {
+        self.mode == asm::Mode::T32
+    }
+
     fn page_size_align_log2(&self) -> u8 {
         debug_assert_eq!(1 << 12, 0x1000);
         12
@@ -156,10 +176,11 @@ impl TargetIsa for Arm32Backend {
     #[cfg(feature = "disas")]
     fn to_capstone(&self) -> Result<capstone::Capstone, capstone::Error> {
         use capstone::prelude::*;
-        let mut cs = Capstone::new()
-            .arm()
-            .mode(arch::arm::ArchMode::Arm)
-            .build()?;
+        let mode = match self.mode {
+            asm::Mode::A32 => arch::arm::ArchMode::Arm,
+            asm::Mode::T32 => arch::arm::ArchMode::Thumb,
+        };
+        let mut cs = Capstone::new().arm().mode(mode).build()?;
         cs.set_skipdata(true)?;
         Ok(cs)
     }

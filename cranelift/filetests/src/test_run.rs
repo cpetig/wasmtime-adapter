@@ -133,6 +133,12 @@ fn is_isa_compatible(
             continue;
         }
 
+        // The Arm32 feature `thumb_mode` is supported on all 32-bit Arm hosts:
+        // Linux on ARMv7 runs Thumb-2 code alongside A32 (interworking).
+        if req_value.name == "thumb_mode" && matches!(host_arch, Architecture::Arm(_)) {
+            continue;
+        }
+
         return Err(format!(
             "skipped {}: host does not support ISA flag {}",
             file_path, req_value.name

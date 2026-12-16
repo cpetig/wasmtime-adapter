@@ -115,9 +115,8 @@ pub fn lookup(triple: Triple) -> Result<Builder, LookupError> {
             isa_builder!(x64, (feature = "x86"), triple)
         }
         Architecture::Aarch64 { .. } => isa_builder!(aarch64, (feature = "arm64"), triple),
-        // The arm32 backend only emits A32 encodings, so Thumb-only targets are
-        // not supported.
-        Architecture::Arm(arm) if !arm.is_thumb() => {
+        // Thumb triples select the `thumb_mode` of the arm32 backend.
+        Architecture::Arm(_) => {
             isa_builder!(arm32, (feature = "arm32"), triple)
         }
         Architecture::S390x { .. } => isa_builder!(s390x, (feature = "s390x"), triple),
@@ -367,6 +366,16 @@ pub trait TargetIsa: fmt::Display + Send + Sync {
     /// Returns the minimum function alignment and the preferred function
     /// alignment, for performance, required by this ISA.
     fn function_alignment(&self) -> FunctionAlignment;
+
+    /// Whether the address of a function must have bit 0 set to be called.
+    ///
+    /// This is the case for Thumb code on 32-bit Arm, where an address with
+    /// bit 0 set selects the Thumb instruction set when branching to it
+    /// (interworking). Loaders and JITs must set the bit on the addresses of
+    /// functions they hand out or use as relocation targets.
+    fn function_addresses_have_thumb_bit(&self) -> bool {
+        false
+    }
 
     /// The log2 of the target's page size and alignment.
     ///

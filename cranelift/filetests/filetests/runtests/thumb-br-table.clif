@@ -1,0 +1,375 @@
+test run
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
+
+;; `br_table`s whose targets include blocks that jump backwards (a loop) and a
+;; target far from the table, to exercise the branch stubs of the Thumb-2
+;; `tbh` table sequence.
+
+;; A loop in which each iteration dispatches through a `br_table` on the low
+;; bits of the counter: index 0 adds 1, 1 adds 10, 2 adds 100, and anything else
+;; (the default) adds 1000.
+function %loop_br_table(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 0
+    jump block1(v0, v1)
+
+block1(v2: i32, v3: i32):
+    v4 = iconst.i32 3
+    v5 = band v2, v4
+    br_table v5, block5, [block2, block3, block4]
+
+block2:
+    v6 = iconst.i32 1
+    v7 = iadd v3, v6
+    jump block6(v7)
+
+block3:
+    v8 = iconst.i32 10
+    v9 = iadd v3, v8
+    jump block6(v9)
+
+block4:
+    v10 = iconst.i32 100
+    v11 = iadd v3, v10
+    jump block6(v11)
+
+block5:
+    v12 = iconst.i32 1000
+    v13 = iadd v3, v12
+    jump block6(v13)
+
+block6(v14: i32):
+    v15 = iconst.i32 1
+    v16 = isub v2, v15
+    brif v16, block1(v16, v14), block7
+
+block7:
+    return v14
+}
+; run: %loop_br_table(1) == 10
+; run: %loop_br_table(2) == 110
+; run: %loop_br_table(3) == 1110
+; run: %loop_br_table(4) == 1111
+; run: %loop_br_table(8) == 2222
+
+;; block2 is well over a kilobyte of code away from the table.
+function %far_br_table(i32) -> i32 {
+block0(v0: i32):
+    br_table v0, block3, [block1, block2]
+
+block1:
+    v1 = iconst.i32 7
+    return v1
+
+block2:
+    v100 = iadd v0, v0
+    v101 = iadd v100, v0
+    v102 = iadd v101, v0
+    v103 = iadd v102, v0
+    v104 = iadd v103, v0
+    v105 = iadd v104, v0
+    v106 = iadd v105, v0
+    v107 = iadd v106, v0
+    v108 = iadd v107, v0
+    v109 = iadd v108, v0
+    v110 = iadd v109, v0
+    v111 = iadd v110, v0
+    v112 = iadd v111, v0
+    v113 = iadd v112, v0
+    v114 = iadd v113, v0
+    v115 = iadd v114, v0
+    v116 = iadd v115, v0
+    v117 = iadd v116, v0
+    v118 = iadd v117, v0
+    v119 = iadd v118, v0
+    v120 = iadd v119, v0
+    v121 = iadd v120, v0
+    v122 = iadd v121, v0
+    v123 = iadd v122, v0
+    v124 = iadd v123, v0
+    v125 = iadd v124, v0
+    v126 = iadd v125, v0
+    v127 = iadd v126, v0
+    v128 = iadd v127, v0
+    v129 = iadd v128, v0
+    v130 = iadd v129, v0
+    v131 = iadd v130, v0
+    v132 = iadd v131, v0
+    v133 = iadd v132, v0
+    v134 = iadd v133, v0
+    v135 = iadd v134, v0
+    v136 = iadd v135, v0
+    v137 = iadd v136, v0
+    v138 = iadd v137, v0
+    v139 = iadd v138, v0
+    v140 = iadd v139, v0
+    v141 = iadd v140, v0
+    v142 = iadd v141, v0
+    v143 = iadd v142, v0
+    v144 = iadd v143, v0
+    v145 = iadd v144, v0
+    v146 = iadd v145, v0
+    v147 = iadd v146, v0
+    v148 = iadd v147, v0
+    v149 = iadd v148, v0
+    v150 = iadd v149, v0
+    v151 = iadd v150, v0
+    v152 = iadd v151, v0
+    v153 = iadd v152, v0
+    v154 = iadd v153, v0
+    v155 = iadd v154, v0
+    v156 = iadd v155, v0
+    v157 = iadd v156, v0
+    v158 = iadd v157, v0
+    v159 = iadd v158, v0
+    v160 = iadd v159, v0
+    v161 = iadd v160, v0
+    v162 = iadd v161, v0
+    v163 = iadd v162, v0
+    v164 = iadd v163, v0
+    v165 = iadd v164, v0
+    v166 = iadd v165, v0
+    v167 = iadd v166, v0
+    v168 = iadd v167, v0
+    v169 = iadd v168, v0
+    v170 = iadd v169, v0
+    v171 = iadd v170, v0
+    v172 = iadd v171, v0
+    v173 = iadd v172, v0
+    v174 = iadd v173, v0
+    v175 = iadd v174, v0
+    v176 = iadd v175, v0
+    v177 = iadd v176, v0
+    v178 = iadd v177, v0
+    v179 = iadd v178, v0
+    v180 = iadd v179, v0
+    v181 = iadd v180, v0
+    v182 = iadd v181, v0
+    v183 = iadd v182, v0
+    v184 = iadd v183, v0
+    v185 = iadd v184, v0
+    v186 = iadd v185, v0
+    v187 = iadd v186, v0
+    v188 = iadd v187, v0
+    v189 = iadd v188, v0
+    v190 = iadd v189, v0
+    v191 = iadd v190, v0
+    v192 = iadd v191, v0
+    v193 = iadd v192, v0
+    v194 = iadd v193, v0
+    v195 = iadd v194, v0
+    v196 = iadd v195, v0
+    v197 = iadd v196, v0
+    v198 = iadd v197, v0
+    v199 = iadd v198, v0
+    v200 = iadd v199, v0
+    v201 = iadd v200, v0
+    v202 = iadd v201, v0
+    v203 = iadd v202, v0
+    v204 = iadd v203, v0
+    v205 = iadd v204, v0
+    v206 = iadd v205, v0
+    v207 = iadd v206, v0
+    v208 = iadd v207, v0
+    v209 = iadd v208, v0
+    v210 = iadd v209, v0
+    v211 = iadd v210, v0
+    v212 = iadd v211, v0
+    v213 = iadd v212, v0
+    v214 = iadd v213, v0
+    v215 = iadd v214, v0
+    v216 = iadd v215, v0
+    v217 = iadd v216, v0
+    v218 = iadd v217, v0
+    v219 = iadd v218, v0
+    v220 = iadd v219, v0
+    v221 = iadd v220, v0
+    v222 = iadd v221, v0
+    v223 = iadd v222, v0
+    v224 = iadd v223, v0
+    v225 = iadd v224, v0
+    v226 = iadd v225, v0
+    v227 = iadd v226, v0
+    v228 = iadd v227, v0
+    v229 = iadd v228, v0
+    v230 = iadd v229, v0
+    v231 = iadd v230, v0
+    v232 = iadd v231, v0
+    v233 = iadd v232, v0
+    v234 = iadd v233, v0
+    v235 = iadd v234, v0
+    v236 = iadd v235, v0
+    v237 = iadd v236, v0
+    v238 = iadd v237, v0
+    v239 = iadd v238, v0
+    v240 = iadd v239, v0
+    v241 = iadd v240, v0
+    v242 = iadd v241, v0
+    v243 = iadd v242, v0
+    v244 = iadd v243, v0
+    v245 = iadd v244, v0
+    v246 = iadd v245, v0
+    v247 = iadd v246, v0
+    v248 = iadd v247, v0
+    v249 = iadd v248, v0
+    v250 = iadd v249, v0
+    v251 = iadd v250, v0
+    v252 = iadd v251, v0
+    v253 = iadd v252, v0
+    v254 = iadd v253, v0
+    v255 = iadd v254, v0
+    v256 = iadd v255, v0
+    v257 = iadd v256, v0
+    v258 = iadd v257, v0
+    v259 = iadd v258, v0
+    v260 = iadd v259, v0
+    v261 = iadd v260, v0
+    v262 = iadd v261, v0
+    v263 = iadd v262, v0
+    v264 = iadd v263, v0
+    v265 = iadd v264, v0
+    v266 = iadd v265, v0
+    v267 = iadd v266, v0
+    v268 = iadd v267, v0
+    v269 = iadd v268, v0
+    v270 = iadd v269, v0
+    v271 = iadd v270, v0
+    v272 = iadd v271, v0
+    v273 = iadd v272, v0
+    v274 = iadd v273, v0
+    v275 = iadd v274, v0
+    v276 = iadd v275, v0
+    v277 = iadd v276, v0
+    v278 = iadd v277, v0
+    v279 = iadd v278, v0
+    v280 = iadd v279, v0
+    v281 = iadd v280, v0
+    v282 = iadd v281, v0
+    v283 = iadd v282, v0
+    v284 = iadd v283, v0
+    v285 = iadd v284, v0
+    v286 = iadd v285, v0
+    v287 = iadd v286, v0
+    v288 = iadd v287, v0
+    v289 = iadd v288, v0
+    v290 = iadd v289, v0
+    v291 = iadd v290, v0
+    v292 = iadd v291, v0
+    v293 = iadd v292, v0
+    v294 = iadd v293, v0
+    v295 = iadd v294, v0
+    v296 = iadd v295, v0
+    v297 = iadd v296, v0
+    v298 = iadd v297, v0
+    v299 = iadd v298, v0
+    v300 = iadd v299, v0
+    v301 = iadd v300, v0
+    v302 = iadd v301, v0
+    v303 = iadd v302, v0
+    v304 = iadd v303, v0
+    v305 = iadd v304, v0
+    v306 = iadd v305, v0
+    v307 = iadd v306, v0
+    v308 = iadd v307, v0
+    v309 = iadd v308, v0
+    v310 = iadd v309, v0
+    v311 = iadd v310, v0
+    v312 = iadd v311, v0
+    v313 = iadd v312, v0
+    v314 = iadd v313, v0
+    v315 = iadd v314, v0
+    v316 = iadd v315, v0
+    v317 = iadd v316, v0
+    v318 = iadd v317, v0
+    v319 = iadd v318, v0
+    v320 = iadd v319, v0
+    v321 = iadd v320, v0
+    v322 = iadd v321, v0
+    v323 = iadd v322, v0
+    v324 = iadd v323, v0
+    v325 = iadd v324, v0
+    v326 = iadd v325, v0
+    v327 = iadd v326, v0
+    v328 = iadd v327, v0
+    v329 = iadd v328, v0
+    v330 = iadd v329, v0
+    v331 = iadd v330, v0
+    v332 = iadd v331, v0
+    v333 = iadd v332, v0
+    v334 = iadd v333, v0
+    v335 = iadd v334, v0
+    v336 = iadd v335, v0
+    v337 = iadd v336, v0
+    v338 = iadd v337, v0
+    v339 = iadd v338, v0
+    v340 = iadd v339, v0
+    v341 = iadd v340, v0
+    v342 = iadd v341, v0
+    v343 = iadd v342, v0
+    v344 = iadd v343, v0
+    v345 = iadd v344, v0
+    v346 = iadd v345, v0
+    v347 = iadd v346, v0
+    v348 = iadd v347, v0
+    v349 = iadd v348, v0
+    v350 = iadd v349, v0
+    v351 = iadd v350, v0
+    v352 = iadd v351, v0
+    v353 = iadd v352, v0
+    v354 = iadd v353, v0
+    v355 = iadd v354, v0
+    v356 = iadd v355, v0
+    v357 = iadd v356, v0
+    v358 = iadd v357, v0
+    v359 = iadd v358, v0
+    v360 = iadd v359, v0
+    v361 = iadd v360, v0
+    v362 = iadd v361, v0
+    v363 = iadd v362, v0
+    v364 = iadd v363, v0
+    v365 = iadd v364, v0
+    v366 = iadd v365, v0
+    v367 = iadd v366, v0
+    v368 = iadd v367, v0
+    v369 = iadd v368, v0
+    v370 = iadd v369, v0
+    v371 = iadd v370, v0
+    v372 = iadd v371, v0
+    v373 = iadd v372, v0
+    v374 = iadd v373, v0
+    v375 = iadd v374, v0
+    v376 = iadd v375, v0
+    v377 = iadd v376, v0
+    v378 = iadd v377, v0
+    v379 = iadd v378, v0
+    v380 = iadd v379, v0
+    v381 = iadd v380, v0
+    v382 = iadd v381, v0
+    v383 = iadd v382, v0
+    v384 = iadd v383, v0
+    v385 = iadd v384, v0
+    v386 = iadd v385, v0
+    v387 = iadd v386, v0
+    v388 = iadd v387, v0
+    v389 = iadd v388, v0
+    v390 = iadd v389, v0
+    v391 = iadd v390, v0
+    v392 = iadd v391, v0
+    v393 = iadd v392, v0
+    v394 = iadd v393, v0
+    v395 = iadd v394, v0
+    v396 = iadd v395, v0
+    v397 = iadd v396, v0
+    v398 = iadd v397, v0
+    v399 = iadd v398, v0
+    return v399
+
+block3:
+    v2 = iconst.i32 99
+    return v2
+}
+; run: %far_br_table(0) == 7
+; run: %far_br_table(1) == 301
+; run: %far_br_table(2) == 99
+; run: %far_br_table(77) == 99

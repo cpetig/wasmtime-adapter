@@ -1,6 +1,7 @@
 test run
 target x86_64
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ;; Cranelift -> C: `fmaf` (on 32-bit Arm hard-float: arguments in s0, s1, s2).
 function %call_fmaf(f32, f32, f32) -> f32 {

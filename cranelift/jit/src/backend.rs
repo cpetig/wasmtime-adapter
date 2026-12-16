@@ -227,7 +227,8 @@ impl JITModule {
     /// Get the address that the given [`ModuleRelocTarget`] would resolve to.
     ///
     /// For locally defined functions and data objects this is equivalent to
-    /// [`Self::get_finalized_function`] cq [`Self::get_finalized_data`], while
+    /// [`Self::get_finalized_function`] cq [`Self::get_finalized_data`] (so for
+    /// Thumb code the address of a function has bit 0 set), while
     /// for external functions and data objects this will iterate through the
     /// registered symbol lookup functions until one matches.
     pub fn get_address(&self, name: &ModuleRelocTarget) -> *const u8 {
@@ -236,7 +237,7 @@ impl JITModule {
                 let (name, linkage) = if ModuleDeclarations::is_function(name) {
                     let func_id = FuncId::from_name(name);
                     match &self.compiled_functions[func_id] {
-                        Some(compiled) => return compiled.ptr(),
+                        Some(compiled) => return self.function_address(compiled.ptr()),
                         None => {
                             let decl = self.declarations.get_function_decl(func_id);
                             (&decl.name, decl.linkage)
@@ -270,7 +271,10 @@ impl JITModule {
             }
             ModuleRelocTarget::FunctionOffset(func_id, offset) => {
                 match &self.compiled_functions[*func_id] {
-                    Some(compiled) => return compiled.ptr().wrapping_add(*offset as usize),
+                    Some(compiled) => {
+                        return self
+                            .function_address(compiled.ptr().wrapping_add(*offset as usize));
+                    }
                     None => todo!(),
                 }
             }
@@ -280,6 +284,9 @@ impl JITModule {
 
     /// Returns the address of a finalized function.
     ///
+    /// For Thumb code on 32-bit Arm this is the address with bit 0 set, as
+    /// needed to call (or branch to) it; clear the bit to get at the code.
+    ///
     /// The pointer remains valid until either [`JITModule::free_memory`] is called or in the future
     /// some way of deallocating this individual function is used.
     pub fn get_finalized_function(&self, func_id: FuncId) -> *const u8 {
@@ -288,9 +295,22 @@ impl JITModule {
             !self.functions_to_finalize.iter().any(|x| *x == func_id),
             "function not yet finalized"
         );
-        info.as_ref()
-            .expect("function must be compiled before it can be finalized")
-            .ptr()
+        self.function_address(
+            info.as_ref()
+                .expect("function must be compiled before it can be finalized")
+                .ptr(),
+        )
+    }
+
+    /// Turns the start of a function's code into the address to call it at: on
+    /// targets where branching to an address with bit 0 set selects the Thumb
+    /// instruction set, that bit is set.
+    fn function_address(&self, code: *const u8) -> *const u8 {
+        if self.isa.function_addresses_have_thumb_bit() {
+            code.map_addr(|addr| addr | 1)
+        } else {
+            code
+        }
     }
 
     /// Returns the address and size of a finalized data object.

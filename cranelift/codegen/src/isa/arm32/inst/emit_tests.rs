@@ -11,7 +11,7 @@ fn encode(inst: Inst) -> Vec<u8> {
     b.set("enable_verifier", "false").unwrap();
     let flags = settings::Flags::new(b);
     let isa_flags = arm32_settings::Flags::new(&flags, &arm32_settings::builder());
-    let emit_info = EmitInfo::new(flags, isa_flags);
+    let emit_info = EmitInfo::new(flags, isa_flags, cranelift_assembler_arm32::Mode::A32);
 
     let mut buffer = MachBuffer::new();
     let mut state = EmitState::default();
@@ -29,10 +29,6 @@ fn u32_le(inst: Inst) -> u32 {
     let bytes = encode(inst);
     assert_eq!(bytes.len(), 4, "expected a single 4-byte instruction");
     u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
-}
-
-fn rot(v: u32) -> u32 {
-    encode_rotated_imm(v).unwrap()
 }
 
 #[test]
@@ -63,14 +59,14 @@ fn data_movement() {
     assert_eq!(
         u32_le(Inst::MovRotImm {
             rd: writable_xreg(0),
-            imm12: rot(255),
+            imm: 255,
         }),
         0xe3a0_00ff // mov r0, #255
     );
     assert_eq!(
         u32_le(Inst::MvnRotImm {
             rd: writable_xreg(0),
-            imm12: rot(0),
+            imm: 0,
         }),
         0xe3e0_0000 // mvn r0, #0
     );
@@ -92,7 +88,7 @@ fn arithmetic() {
             op: ALUOp::Add,
             rd: writable_xreg(0),
             rn: xreg(1),
-            imm12: rot(1),
+            imm: 1,
         }),
         0xe281_0001 // add r0, r1, #1
     );
@@ -110,7 +106,7 @@ fn arithmetic() {
             op: ALUOp::Rsb,
             rd: writable_xreg(0),
             rn: xreg(1),
-            imm12: rot(0),
+            imm: 0,
         }),
         0xe261_0000 // rsb r0, r1, #0
     );
@@ -835,7 +831,7 @@ fn compares() {
         u32_le(Inst::CmpRImm {
             op: CmpOp::Cmp,
             rn: xreg(0),
-            imm12: rot(0),
+            imm: 0,
         }),
         0xe350_0000 // cmp r0, #0
     );

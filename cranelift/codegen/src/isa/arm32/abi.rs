@@ -525,6 +525,9 @@ impl ABIMachineSpec for Arm32MachineDeps {
 }
 
 /// Register-list mask for `{fp, lr}` (r11 and r14), as used by push/pop.
+// TODO: AAPCS for Thumb uses r7 as the frame pointer. Following it needs the
+// ISA flags in `get_machine_env` (r7 would have to leave the allocatable set
+// in Thumb mode); until then Thumb mode keeps r11 like A32 does.
 const FP_LR_REG_LIST: u32 = (1 << 11) | (1 << 14);
 
 /// Convert a `StackAMode` (a nominal stack reference) into an `AMode` that is
