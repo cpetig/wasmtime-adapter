@@ -220,22 +220,56 @@ impl ABIMachineSpec for Arm32MachineDeps {
 
     fn gen_add_imm(
         _call_conv: isa::CallConv,
-        _into_reg: Writable<Reg>,
-        _from_reg: Reg,
-        _imm: u32,
+        into_reg: Writable<Reg>,
+        from_reg: Reg,
+        imm: u32,
     ) -> SmallInstVec<Inst> {
-        unimplemented!("arm32: gen_add_imm not yet implemented")
+        // The stack-limit register (`ip`) is both source and destination here
+        // and there is no second scratch register, so the addend is split into
+        // byte-sized pieces: each is encodable as an immediate in both A32 and
+        // T32.
+        let mut insts = smallvec![];
+        let mut from = from_reg;
+        for k in 0..4 {
+            let chunk = imm & (0xff << (8 * k));
+            if chunk != 0 {
+                insts.push(Inst::AluRRImm {
+                    op: ALUOp::Add,
+                    rd: into_reg,
+                    rn: from,
+                    imm: chunk,
+                });
+                from = into_reg.to_reg();
+            }
+        }
+        if insts.is_empty() && from_reg != into_reg.to_reg() {
+            insts.push(Inst::gen_move(into_reg, from_reg, I32));
+        }
+        insts
     }
 
-    fn gen_stack_lower_bound_trap(_limit_reg: Reg) -> SmallInstVec<Inst> {
-        unimplemented!("arm32: stack-limit checks not yet implemented")
+    fn gen_stack_lower_bound_trap(limit_reg: Reg) -> SmallInstVec<Inst> {
+        smallvec![
+            Inst::CmpRR {
+                op: CmpOp::Cmp,
+                rn: stack_reg(),
+                rm: limit_reg,
+            },
+            Inst::TrapIf {
+                cond: Cond::Lo,
+                code: ir::TrapCode::STACK_OVERFLOW,
+            },
+        ]
     }
 
     fn gen_stack_lower_bound_jump(
-        _limit_reg: Reg,
-        _handler: &ir::ExternalName,
+        limit_reg: Reg,
+        handler: &ir::ExternalName,
     ) -> SmallInstVec<Inst> {
-        unimplemented!("arm32: stack-limit handler jump not yet implemented")
+        smallvec![Inst::StackLimitJump {
+            limit: limit_reg,
+            handler: Box::new(handler.clone()),
+        }]
     }
 
     fn gen_get_stack_addr(mem: StackAMode, into_reg: Writable<Reg>) -> Inst {
@@ -318,7 +352,7 @@ impl ABIMachineSpec for Arm32MachineDeps {
     }
 
     fn gen_epilogue_frame_restore(
-        _call_conv: isa::CallConv,
+        call_conv: isa::CallConv,
         _flags: &settings::Flags,
         _isa_flags: &Arm32Flags,
         frame_layout: &FrameLayout,
@@ -329,6 +363,13 @@ impl ABIMachineSpec for Arm32MachineDeps {
             insts.push(Inst::Pop {
                 reg_list: FP_LR_REG_LIST,
             });
+        }
+        // The `tail` convention has the callee pop its incoming stack
+        // arguments (including the space `return_call`s grew them by).
+        if call_conv == isa::CallConv::Tail && frame_layout.tail_args_size > 0 {
+            insts.extend(Self::gen_sp_reg_adjust(
+                frame_layout.tail_args_size.try_into().unwrap(),
+            ));
         }
         insts
     }
@@ -360,6 +401,39 @@ impl ABIMachineSpec for Arm32MachineDeps {
         frame_layout: &FrameLayout,
     ) -> SmallVec<[Inst; 16]> {
         let mut insts = smallvec![];
+
+        // When a `return_call` in this function needs more stack arguments
+        // than we were called with, grow the incoming argument area downwards
+        // and move the saved fp/lr (and fp itself) down below it.
+        let incoming_args_diff = frame_layout.tail_args_size - frame_layout.incoming_args_size;
+        if incoming_args_diff > 0 {
+            insts.extend(Self::gen_sp_reg_adjust(-(incoming_args_diff as i32)));
+            if frame_layout.setup_area_size > 0 {
+                let old_fp = Writable::from_reg(spilltmp_reg());
+                insts.push(Inst::Load {
+                    rt: old_fp,
+                    mem: AMode::SPOffset {
+                        offset: i64::from(incoming_args_diff),
+                    },
+                    kind: LoadKind::Word,
+                });
+                insts.push(Inst::Store {
+                    rt: old_fp.to_reg(),
+                    mem: AMode::SPOffset { offset: 0 },
+                    kind: StoreKind::Word,
+                });
+                insts.push(Inst::Store {
+                    rt: link_reg(),
+                    mem: AMode::SPOffset { offset: 4 },
+                    kind: StoreKind::Word,
+                });
+                insts.push(Inst::MovReg {
+                    rd: writable_fp_reg(),
+                    rm: stack_reg(),
+                });
+            }
+        }
+
         let stack_size = frame_layout.clobber_size
             + frame_layout.fixed_frame_storage_size
             + frame_layout.outgoing_args_size;
@@ -465,9 +539,15 @@ impl ABIMachineSpec for Arm32MachineDeps {
 
     fn get_regs_clobbered_by_call(
         _call_conv_of_callee: isa::CallConv,
-        _is_exception: bool,
+        is_exception: bool,
     ) -> PRegSet {
-        DEFAULT_CLOBBERS
+        if is_exception {
+            // Wasmtime's unwinder restores only sp, fp and pc when it resumes
+            // at an exception handler, so no register survives a `try_call`.
+            ALL_CLOBBERS
+        } else {
+            DEFAULT_CLOBBERS
+        }
     }
 
     fn compute_frame_layout(
@@ -495,6 +575,7 @@ impl ABIMachineSpec for Arm32MachineDeps {
         let setup_area_size = if flags.preserve_frame_pointers()
             || function_calls != FunctionCalls::None
             || incoming_args_size > 0
+            || tail_args_size > incoming_args_size
             || clobber_size > 0
             || fixed_frame_storage_size > 0
         {
@@ -522,8 +603,14 @@ impl ABIMachineSpec for Arm32MachineDeps {
         writable_xreg(12)
     }
 
-    fn exception_payload_regs(_call_conv: isa::CallConv) -> &'static [Reg] {
-        &[]
+    fn exception_payload_regs(call_conv: isa::CallConv) -> &'static [Reg] {
+        const PAYLOAD_REGS: &[Reg] = &[xreg(0), xreg(1)];
+        match call_conv {
+            isa::CallConv::SystemV | isa::CallConv::Tail | isa::CallConv::PreserveAll => {
+                PAYLOAD_REGS
+            }
+            _ => &[],
+        }
     }
 }
 
@@ -579,6 +666,38 @@ const DEFAULT_CLOBBERS: PRegSet = PRegSet::empty()
     .with(pdreg(5))
     .with(pdreg(6))
     .with(pdreg(7));
+
+/// All registers a `try_call` may clobber: everything but `fp`, `sp`, `lr` and
+/// `pc` (the unwinder restores `sp`, `fp` and `pc` only).
+const ALL_CLOBBERS: PRegSet = PRegSet::empty()
+    .with(preg(0))
+    .with(preg(1))
+    .with(preg(2))
+    .with(preg(3))
+    .with(preg(4))
+    .with(preg(5))
+    .with(preg(6))
+    .with(preg(7))
+    .with(preg(8))
+    .with(preg(9))
+    .with(preg(10))
+    .with(preg(12))
+    .with(pdreg(0))
+    .with(pdreg(1))
+    .with(pdreg(2))
+    .with(pdreg(3))
+    .with(pdreg(4))
+    .with(pdreg(5))
+    .with(pdreg(6))
+    .with(pdreg(7))
+    .with(pdreg(8))
+    .with(pdreg(9))
+    .with(pdreg(10))
+    .with(pdreg(11))
+    .with(pdreg(12))
+    .with(pdreg(13))
+    .with(pdreg(14))
+    .with(pdreg(15));
 
 fn compute_clobber_size(clobbers: &[Writable<RealReg>]) -> u32 {
     let mut size = 0;

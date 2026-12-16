@@ -203,6 +203,8 @@
 
 (type BoxCallInfo (primitive BoxCallInfo))
 (type BoxCallIndInfo (primitive BoxCallIndInfo))
+(type BoxReturnCallInfo (primitive BoxReturnCallInfo))
+(type BoxReturnCallIndInfo (primitive BoxReturnCallIndInfo))
 ;; How a call's float arguments map to AAPCS-VFP registers (see `VfpArgs`).
 (type VfpArgs (primitive VfpArgs))
 (type VecMachLabel extern (enum))
@@ -416,6 +418,21 @@
     (Call (info BoxCallInfo) (vfp VfpArgs))
     ;; An indirect call (`blx rm`).
     (CallInd (info BoxCallIndInfo) (vfp VfpArgs))
+
+    ;; A direct tail call (`return_call`): restore the frame, then `b`.
+    (ReturnCall (info BoxReturnCallInfo) (vfp VfpArgs))
+    ;; An indirect tail call (`return_call_indirect`): restore the frame, then
+    ;; `bx rm`.
+    (ReturnCallInd (info BoxReturnCallIndInfo) (vfp VfpArgs))
+
+    ;; The stack-limit check of a function that tail-calls a handler on
+    ;; overflow: `cmp sp, limit; bhs 1f; b handler; 1:`.
+    (StackLimitJump (limit Reg) (handler BoxExternalName))
+
+    ;; Compute the address of a label (an exception handler) into `dst`, as a
+    ;; position-independent `movw; movt; add dst, dst, pc`. In Thumb mode the
+    ;; result has bit 0 set so that it can be jumped to with `bx`.
+    (LabelAddress (dst WritableReg) (label MachLabel))
 
     ;; Load the absolute address of an external symbol into `rd` via an
     ;; inline literal: `ldr rd, [pc]; b .+8; .word <name+offset>` where the
@@ -1213,6 +1230,27 @@
 
 (decl gen_call_ind_info (Sig Reg CallArgList CallRetList OptionTryCallInfo) BoxCallIndInfo)
 (extern constructor gen_call_ind_info gen_call_ind_info)
+
+(decl gen_return_call_info (Sig ExternalName CallArgList) BoxReturnCallInfo)
+(extern constructor gen_return_call_info gen_return_call_info)
+
+(decl gen_return_call_ind_info (Sig Reg CallArgList) BoxReturnCallIndInfo)
+(extern constructor gen_return_call_ind_info gen_return_call_ind_info)
+
+(decl return_call_impl (BoxReturnCallInfo VfpArgs) SideEffectNoResult)
+(rule (return_call_impl info vfp)
+  (SideEffectNoResult.Inst (MInst.ReturnCall info vfp)))
+
+(decl return_call_ind_impl (BoxReturnCallIndInfo VfpArgs) SideEffectNoResult)
+(rule (return_call_ind_impl info vfp)
+  (SideEffectNoResult.Inst (MInst.ReturnCallInd info vfp)))
+
+;; The address of a label, computed into a fresh register.
+(decl label_address (MachLabel) Reg)
+(rule (label_address label)
+  (let ((dst WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.LabelAddress dst label))))
+    dst))
 
 (decl call_impl (BoxCallInfo VfpArgs) SideEffectNoResult)
 (rule (call_impl info vfp)

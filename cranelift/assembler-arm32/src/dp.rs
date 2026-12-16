@@ -368,6 +368,39 @@ impl Nop {
 }
 impl_encode!(Nop, a1, t2);
 
+/// `add rd, rd, pc` -- ADD (register) with the program counter as the second
+/// operand. In A32 this is encoding A1 (`pc` reads as this instruction's
+/// address + 8); in T32 it is the 16-bit encoding T2 (`pc` reads as the address
+/// + 4), as the 32-bit form is unpredictable with `pc` operands.
+#[derive(Clone, Copy, Debug)]
+pub struct AddPc {
+    /// The destination (and first operand) register; not `pc`.
+    pub rd: Gpr,
+}
+
+impl AddPc {
+    /// ARM ARM encoding A1.
+    fn a1(&self) -> u32 {
+        DpReg {
+            op: DpOp::Add,
+            s: false,
+            rd: self.rd,
+            rn: self.rd,
+            rm: Gpr::PC,
+            shift: Shift::NONE,
+        }
+        .a1()
+    }
+}
+impl AddPc {
+    /// ARMv6T2+ / ARMv7-M encoding T2 (16-bit).
+    fn t2(&self) -> Thumb {
+        let rd = self.rd.bits();
+        Thumb::Narrow(0x4400 | ((rd >> 3) << 7) as u16 | (15 << 3) | (rd & 7) as u16)
+    }
+}
+impl_encode!(AddPc, a1, t2);
+
 /// `udf #imm16` -- permanently undefined (UDF, ARM ARM encoding A1).
 #[derive(Clone, Copy, Debug)]
 pub struct Udf {

@@ -1,0 +1,309 @@
+test compile precise-output
+target armv7 has_idiv thumb_mode
+
+function %f0(i32) -> i32, f32, f64 {
+    sig0 = (i32) -> f32 tail
+    fn0 = colocated %g(i32) -> f32 tail
+
+    block0(v1: i32):
+        v2 = f64const 0x1.0
+        try_call fn0(v1), sig0, block1(ret0, v2), [ default: block2(exn0) ]
+
+    block1(v3: f32, v4: f64):
+        v5 = iconst.i32 1
+        return v5, v3, v4
+
+    block2(v6: i32):
+        v10 = iconst.i32 1
+        v8 = iadd v6, v10
+        v9 = f32const 0x0.0
+        return v8, v9, v2
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #104
+;   str r4, [sp, #100]
+;   str r5, [sp, #96]
+;   str r6, [sp, #92]
+;   str r7, [sp, #88]
+;   str r8, [sp, #84]
+;   str r9, [sp, #80]
+;   str r10, [sp, #76]
+;   vstr d8, [sp, #64]
+;   vstr d9, [sp, #56]
+;   vstr d10, [sp, #48]
+;   vstr d11, [sp, #40]
+;   vstr d12, [sp, #32]
+;   vstr d13, [sp, #24]
+;   vstr d14, [sp, #16]
+;   vstr d15, [sp, #8]
+; block0:
+;   mov r1, #0
+;   movw r2, #0; movt r2, #16368
+;   vmov d1, r1, r2
+;   vstr d1, [slot, #0]
+;   bl %g; b MachLabel(1); catch [default: MachLabel(2)]
+; block1:
+;   mov r0, #1
+;   vldr d1, [slot, #0]
+;   ldr r4, [sp, #100]
+;   ldr r5, [sp, #96]
+;   ldr r6, [sp, #92]
+;   ldr r7, [sp, #88]
+;   ldr r8, [sp, #84]
+;   ldr r9, [sp, #80]
+;   ldr r10, [sp, #76]
+;   vldr d8, [sp, #64]
+;   vldr d9, [sp, #56]
+;   vldr d10, [sp, #48]
+;   vldr d11, [sp, #40]
+;   vldr d12, [sp, #32]
+;   vldr d13, [sp, #24]
+;   vldr d14, [sp, #16]
+;   vldr d15, [sp, #8]
+;   add sp, sp, #104
+;   pop {fp, lr}
+;   bx lr
+; block2:
+;   vldr d1, [slot, #0]
+;   add r0, r0, #1
+;   mov r1, #0
+;   vmov d0, r1
+;   ldr r4, [sp, #100]
+;   ldr r5, [sp, #96]
+;   ldr r6, [sp, #92]
+;   ldr r7, [sp, #88]
+;   ldr r8, [sp, #84]
+;   ldr r9, [sp, #80]
+;   ldr r10, [sp, #76]
+;   vldr d8, [sp, #64]
+;   vldr d9, [sp, #56]
+;   vldr d10, [sp, #48]
+;   vldr d11, [sp, #40]
+;   vldr d12, [sp, #32]
+;   vldr d13, [sp, #24]
+;   vldr d14, [sp, #16]
+;   vldr d15, [sp, #8]
+;   add sp, sp, #104
+;   pop {fp, lr}
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub.w sp, sp, #0x68
+;   str.w r4, [sp, #0x64]
+;   str.w r5, [sp, #0x60]
+;   str.w r6, [sp, #0x5c]
+;   str.w r7, [sp, #0x58]
+;   str.w r8, [sp, #0x54]
+;   str.w sb, [sp, #0x50]
+;   str.w sl, [sp, #0x4c]
+;   vstr d8, [sp, #0x40]
+;   vstr d9, [sp, #0x38]
+;   vstr d10, [sp, #0x30]
+;   vstr d11, [sp, #0x28]
+;   vstr d12, [sp, #0x20]
+;   vstr d13, [sp, #0x18]
+;   vstr d14, [sp, #0x10]
+;   vstr d15, [sp, #8]
+; block1: ; offset 0x46
+;   mov.w r1, #0
+;   movw r2, #0
+;   movt r2, #0x3ff0
+;   vmov d1, r1, r2
+;   vstr d1, [sp]
+;   bl #0x5e ; reloc_external Call %g 0
+; block2: ; offset 0x5e
+;   mov.w r0, #1
+;   vldr d1, [sp]
+;   ldr.w r4, [sp, #0x64]
+;   ldr.w r5, [sp, #0x60]
+;   ldr.w r6, [sp, #0x5c]
+;   ldr.w r7, [sp, #0x58]
+;   ldr.w r8, [sp, #0x54]
+;   ldr.w sb, [sp, #0x50]
+;   ldr.w sl, [sp, #0x4c]
+;   vldr d8, [sp, #0x40]
+;   vldr d9, [sp, #0x38]
+;   vldr d10, [sp, #0x30]
+;   vldr d11, [sp, #0x28]
+;   vldr d12, [sp, #0x20]
+;   vldr d13, [sp, #0x18]
+;   vldr d14, [sp, #0x10]
+;   vldr d15, [sp, #8]
+;   add.w sp, sp, #0x68
+;   pop.w {fp, lr}
+;   bx lr
+; block3: ; offset 0xac
+;   vldr d1, [sp]
+;   add.w r0, r0, #1
+;   mov.w r1, #0
+;   vmov s0, r1
+;   ldr.w r4, [sp, #0x64]
+;   ldr.w r5, [sp, #0x60]
+;   ldr.w r6, [sp, #0x5c]
+;   ldr.w r7, [sp, #0x58]
+;   ldr.w r8, [sp, #0x54]
+;   ldr.w sb, [sp, #0x50]
+;   ldr.w sl, [sp, #0x4c]
+;   vldr d8, [sp, #0x40]
+;   vldr d9, [sp, #0x38]
+;   vldr d10, [sp, #0x30]
+;   vldr d11, [sp, #0x28]
+;   vldr d12, [sp, #0x20]
+;   vldr d13, [sp, #0x18]
+;   vldr d14, [sp, #0x10]
+;   vldr d15, [sp, #8]
+;   add.w sp, sp, #0x68
+;   pop.w {fp, lr}
+;   bx lr
+
+function %f1(i32) -> i32 {
+    sig0 = (i32) -> i32 tail
+    fn0 = %g(i32) -> i32 tail
+
+    block0(v1: i32):
+        v10 = func_addr.i32 fn0
+        try_call_indirect v10(v1), sig0, block1(ret0), [ tag0: block2(exn0, exn1) ]
+
+    block1(v3: i32):
+        return v3
+
+    block2(v6: i32, v7: i32):
+        v8 = iadd v6, v7
+        return v8
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #96
+;   str r4, [sp, #92]
+;   str r5, [sp, #88]
+;   str r6, [sp, #84]
+;   str r7, [sp, #80]
+;   str r8, [sp, #76]
+;   str r9, [sp, #72]
+;   str r10, [sp, #68]
+;   vstr d8, [sp, #56]
+;   vstr d9, [sp, #48]
+;   vstr d10, [sp, #40]
+;   vstr d11, [sp, #32]
+;   vstr d12, [sp, #24]
+;   vstr d13, [sp, #16]
+;   vstr d14, [sp, #8]
+;   vstr d15, [sp, #0]
+; block0:
+;   load_ext_name r1, TestCase(%g) + 0
+;   blx r1; b MachLabel(1); catch [tag0: MachLabel(2)]
+; block1:
+;   ldr r4, [sp, #92]
+;   ldr r5, [sp, #88]
+;   ldr r6, [sp, #84]
+;   ldr r7, [sp, #80]
+;   ldr r8, [sp, #76]
+;   ldr r9, [sp, #72]
+;   ldr r10, [sp, #68]
+;   vldr d8, [sp, #56]
+;   vldr d9, [sp, #48]
+;   vldr d10, [sp, #40]
+;   vldr d11, [sp, #32]
+;   vldr d12, [sp, #24]
+;   vldr d13, [sp, #16]
+;   vldr d14, [sp, #8]
+;   vldr d15, [sp, #0]
+;   add sp, sp, #96
+;   pop {fp, lr}
+;   bx lr
+; block2:
+;   add r0, r0, r1
+;   ldr r4, [sp, #92]
+;   ldr r5, [sp, #88]
+;   ldr r6, [sp, #84]
+;   ldr r7, [sp, #80]
+;   ldr r8, [sp, #76]
+;   ldr r9, [sp, #72]
+;   ldr r10, [sp, #68]
+;   vldr d8, [sp, #56]
+;   vldr d9, [sp, #48]
+;   vldr d10, [sp, #40]
+;   vldr d11, [sp, #32]
+;   vldr d12, [sp, #24]
+;   vldr d13, [sp, #16]
+;   vldr d14, [sp, #8]
+;   vldr d15, [sp, #0]
+;   add sp, sp, #96
+;   pop {fp, lr}
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub.w sp, sp, #0x60
+;   str.w r4, [sp, #0x5c]
+;   str.w r5, [sp, #0x58]
+;   str.w r6, [sp, #0x54]
+;   str.w r7, [sp, #0x50]
+;   str.w r8, [sp, #0x4c]
+;   str.w sb, [sp, #0x48]
+;   str.w sl, [sp, #0x44]
+;   vstr d8, [sp, #0x38]
+;   vstr d9, [sp, #0x30]
+;   vstr d10, [sp, #0x28]
+;   vstr d11, [sp, #0x20]
+;   vstr d12, [sp, #0x18]
+;   vstr d13, [sp, #0x10]
+;   vstr d14, [sp, #8]
+;   vstr d15, [sp]
+; block1: ; offset 0x46
+;   nop
+;   ldr.w r1, [pc, #4]
+;   b.w #0x54
+;   movs r0, r0 ; reloc_external Abs4 %g 0
+;   movs r0, r0
+;   blx r1
+; block2: ; offset 0x56
+;   ldr.w r4, [sp, #0x5c]
+;   ldr.w r5, [sp, #0x58]
+;   ldr.w r6, [sp, #0x54]
+;   ldr.w r7, [sp, #0x50]
+;   ldr.w r8, [sp, #0x4c]
+;   ldr.w sb, [sp, #0x48]
+;   ldr.w sl, [sp, #0x44]
+;   vldr d8, [sp, #0x38]
+;   vldr d9, [sp, #0x30]
+;   vldr d10, [sp, #0x28]
+;   vldr d11, [sp, #0x20]
+;   vldr d12, [sp, #0x18]
+;   vldr d13, [sp, #0x10]
+;   vldr d14, [sp, #8]
+;   vldr d15, [sp]
+;   add.w sp, sp, #0x60
+;   pop.w {fp, lr}
+;   bx lr
+; block3: ; offset 0x9c
+;   add.w r0, r0, r1
+;   ldr.w r4, [sp, #0x5c]
+;   ldr.w r5, [sp, #0x58]
+;   ldr.w r6, [sp, #0x54]
+;   ldr.w r7, [sp, #0x50]
+;   ldr.w r8, [sp, #0x4c]
+;   ldr.w sb, [sp, #0x48]
+;   ldr.w sl, [sp, #0x44]
+;   vldr d8, [sp, #0x38]
+;   vldr d9, [sp, #0x30]
+;   vldr d10, [sp, #0x28]
+;   vldr d11, [sp, #0x20]
+;   vldr d12, [sp, #0x18]
+;   vldr d13, [sp, #0x10]
+;   vldr d14, [sp, #8]
+;   vldr d15, [sp]
+;   add.w sp, sp, #0x60
+;   pop.w {fp, lr}
+;   bx lr
+

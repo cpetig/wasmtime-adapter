@@ -12,7 +12,7 @@ use crate::ir::{
     BlockCall, ExternalName, Inst, InstructionData, MemFlags, Opcode, TrapCode, Value, ValueList,
 };
 use crate::isa::arm32::Arm32Backend;
-use crate::isa::arm32::inst::{ALUOp, CmpOp, Cond, ExtOp, ShiftOp, VfpArgs};
+use crate::isa::arm32::inst::{ALUOp, CmpOp, Cond, ExtOp, ReturnCallInfo, ShiftOp, VfpArgs};
 #[expect(
     unused_imports,
     reason = "used on other backends, used here to suppress warning elsewhere"
@@ -33,6 +33,8 @@ type BoxedSliceRetPair = Box<[RetPair]>;
 type VecMachLabel = Vec<MachLabel>;
 type BoxCallInfo = Box<CallInfo<ExternalName>>;
 type BoxCallIndInfo = Box<CallInfo<Reg>>;
+type BoxReturnCallInfo = Box<ReturnCallInfo<ExternalName>>;
+type BoxReturnCallIndInfo = Box<ReturnCallInfo<Reg>>;
 
 /// The ISLE lowering context for arm32.
 pub(crate) struct Arm32IsleContext<'a, 'b, I, B>
@@ -199,6 +201,44 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             self.lower_ctx
                 .gen_call_info(sig, dest, uses, defs, try_call_info, patchable),
         )
+    }
+
+    fn gen_return_call_info(
+        &mut self,
+        sig: Sig,
+        dest: ExternalName,
+        uses: CallArgList,
+    ) -> BoxReturnCallInfo {
+        let new_stack_arg_size = self.lower_ctx.sigs()[sig].sized_stack_arg_space();
+        self.lower_ctx
+            .abi_mut()
+            .accumulate_tail_args_size(new_stack_arg_size);
+        let call_conv = self.lower_ctx.abi().call_conv();
+        Box::new(ReturnCallInfo {
+            dest,
+            uses,
+            new_stack_arg_size,
+            call_conv,
+        })
+    }
+
+    fn gen_return_call_ind_info(
+        &mut self,
+        sig: Sig,
+        dest: Reg,
+        uses: CallArgList,
+    ) -> BoxReturnCallIndInfo {
+        let new_stack_arg_size = self.lower_ctx.sigs()[sig].sized_stack_arg_space();
+        self.lower_ctx
+            .abi_mut()
+            .accumulate_tail_args_size(new_stack_arg_size);
+        let call_conv = self.lower_ctx.abi().call_conv();
+        Box::new(ReturnCallInfo {
+            dest,
+            uses,
+            new_stack_arg_size,
+            call_conv,
+        })
     }
 
     fn vfp_args_for_sig_ref(&mut self, sig_ref: SigRef) -> VfpArgs {

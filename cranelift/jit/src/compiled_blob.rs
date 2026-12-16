@@ -158,7 +158,7 @@ impl CompiledBlob {
         &self,
         get_address: impl Fn(&ModuleRelocTarget) -> *const u8,
     ) {
-        use std::ptr::write_unaligned;
+        use std::ptr::{read_unaligned, write_unaligned};
 
         let mut next_veneer_idx = 0;
         let mut next_got_idx = 0;
@@ -538,12 +538,17 @@ impl CompiledBlob {
                         }
                     };
                     // Encode the offset the way `B.W`/`BL` do: `S:I1:I2:imm10:imm11`
-                    // with `J1 = !(I1 ^ S)` and `J2 = !(I2 ^ S)`.
+                    // with `J1 = !(I1 ^ S)` and `J2 = !(I2 ^ S)`. The two
+                    // instructions only differ in bit 14 of the second
+                    // halfword (set for `bl`), which is kept as emitted:
+                    // a tail call is a plain `b.w`.
                     let o = offset as u32;
                     let (s, i1, i2) = ((o >> 24) & 1, (o >> 23) & 1, (o >> 22) & 1);
                     let (j1, j2) = ((i1 ^ s) ^ 1, (i2 ^ s) ^ 1);
+                    let is_bl = unsafe { read_unaligned(at.byte_add(2).cast::<u16>()) } & 0x4000;
                     let hw1 = 0xf000 | (s << 10) | ((o >> 12) & 0x3ff);
-                    let hw2 = 0xd000 | (j1 << 13) | (j2 << 11) | ((o >> 1) & 0x7ff);
+                    let hw2 =
+                        0x9000 | u32::from(is_bl) | (j1 << 13) | (j2 << 11) | ((o >> 1) & 0x7ff);
                     unsafe {
                         write_unaligned(at.cast::<u16>(), hw1 as u16);
                         write_unaligned(at.byte_add(2).cast::<u16>(), hw2 as u16);

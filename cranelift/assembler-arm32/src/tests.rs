@@ -107,6 +107,7 @@ encodable!(
     DpRegShiftedReg,
     MovRegCond,
     Nop,
+    AddPc,
     Udf,
     Movw,
     Movt,
@@ -433,6 +434,8 @@ fn branches() {
         "bhs #0x1008",
     );
     check(Bx { rm: Gpr::LR }, "bx lr");
+    check(AddPc { rd: r(12) }, "add ip, ip, pc");
+    check(AddPc { rd: r(0) }, "add r0, r0, pc");
     check(Blx { rm: r(4) }, "blx r4");
 }
 
@@ -1583,6 +1586,9 @@ fn t32_branches() {
     }
     ct(Bx { rm: Gpr::LR }, "bx lr");
     ct(Bx { rm: r(12) }, "bx ip");
+    ct(AddPc { rd: r(12) }, "add ip, pc");
+    ct(AddPc { rd: r(0) }, "add r0, pc");
+    ct(AddPc { rd: r(9) }, "add sb, pc");
     ct(Blx { rm: r(4) }, "blx r4");
     ct(Blx { rm: r(12) }, "blx ip");
     for (it, name) in [

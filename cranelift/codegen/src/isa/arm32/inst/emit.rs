@@ -13,7 +13,6 @@ use smallvec::SmallVec;
 /// Information carried along during emission, derived from the shared and ISA
 /// flags.
 pub struct EmitInfo {
-    #[expect(dead_code, reason = "may be used once more instructions are added")]
     shared_flags: settings::Flags,
     #[expect(dead_code, reason = "may be used once more instructions are added")]
     isa_flags: super::super::settings::Flags,
@@ -219,7 +218,8 @@ fn sp_adjust(amount: i32) -> asm::dp::DpImm {
 }
 
 /// Common post-call sequence: record the safepoint/call site, pop callee stack
-/// args, and load any stack-carried return values.
+/// args, load any stack-carried return values, and for a `try_call` jump to
+/// the normal-return continuation.
 fn emit_call_epilogue<T>(
     sink: &mut MachBuffers<Inst>,
     emit_info: &EmitInfo,
@@ -233,7 +233,14 @@ fn emit_call_epilogue<T>(
         let offset = sink.cur_offset();
         state.stack_maps.push(sink, &state.frame_layout, offset, s);
     }
-    sink.add_call_site();
+    if let Some(try_call) = info.try_call_info.as_ref() {
+        sink.add_try_call_site(
+            Some(state.frame_layout.sp_to_fp()),
+            try_call.exception_handlers(&state.frame_layout),
+        );
+    } else {
+        sink.add_call_site();
+    }
     state.post_call_debug_tag_offset = Some(sink.cur_offset());
 
     let callee_pop_size = i32::try_from(info.callee_pop_size).unwrap();
@@ -248,6 +255,122 @@ fn emit_call_epilogue<T>(
         |inst| inst.emit(sink, emit_info, state),
         |_needed_space| None,
     );
+
+    // A `try_call` is a block terminator: continue at its normal-return block.
+    if let Some(try_call) = info.try_call_info.as_ref() {
+        Inst::Jump {
+            dest: try_call.continuation,
+        }
+        .emit(sink, emit_info, state);
+    }
+}
+
+/// `add sp, sp, #amount` using no scratch register (so that `ip` may hold a
+/// live value): an amount that is not a single encodable immediate is split
+/// into byte-sized pieces, each of which is.
+fn emit_sp_add_without_scratch(sink: &mut MachBuffers<Inst>, mode: asm::Mode, amount: u32) {
+    let add = |imm| asm::dp::DpImm {
+        op: DpOp::Add,
+        s: false,
+        rd: Gpr::SP,
+        rn: Gpr::SP,
+        imm,
+    };
+    if add(amount).can_encode(mode) {
+        put(sink, mode, add(amount));
+        return;
+    }
+    for k in 0..4 {
+        let chunk = amount & (0xff << (8 * k));
+        if chunk != 0 {
+            put(sink, mode, add(chunk));
+        }
+    }
+}
+
+/// The common sequence of `return_call` and `return_call_indirect`: restore
+/// the callee-saved registers, `fp` and `lr`, and free this frame (except for
+/// the caller's incoming stack arguments, resized to the callee's), leaving
+/// the stack as the tail-callee expects it. Returns the register holding the
+/// indirect target, if any.
+fn emit_return_call_common_sequence<T>(
+    sink: &mut MachBuffers<Inst>,
+    emit_info: &EmitInfo,
+    state: &mut EmitState,
+    info: &ReturnCallInfo<T>,
+    vfp: VfpArgs,
+    dest: Option<Reg>,
+) -> Option<Gpr> {
+    use crate::isa::arm32::abi::Arm32MachineDeps;
+    use crate::machinst::ABIMachineSpec;
+    let mode = emit_info.mode;
+
+    emit_vfp_pack(sink, mode, vfp);
+
+    let setup_area_size = state.frame_layout().setup_area_size;
+    let restores = Arm32MachineDeps::gen_clobber_restore(
+        info.call_conv,
+        &emit_info.shared_flags,
+        state.frame_layout(),
+    );
+    // The restores may use `ip` as a scratch register, and `fp`/`lr` are
+    // reloaded last, so the target waits in `lr` (or in `ip` right away when
+    // there is nothing to restore).
+    let mut target = None;
+    if let Some(dest) = dest {
+        let holder = if setup_area_size > 0 && !restores.is_empty() {
+            Gpr::LR
+        } else {
+            ADDR_SCRATCH
+        };
+        put(
+            sink,
+            mode,
+            asm::dp::DpReg {
+                op: DpOp::Mov,
+                s: false,
+                rd: holder,
+                rn: Gpr(0),
+                rm: machreg_to_gpr(dest),
+                shift: asm::dp::Shift::NONE,
+            },
+        );
+        target = Some(holder);
+    }
+
+    for inst in restores {
+        inst.emit(sink, emit_info, state);
+    }
+
+    if setup_area_size > 0 {
+        if target == Some(Gpr::LR) {
+            put(
+                sink,
+                mode,
+                asm::dp::DpReg {
+                    op: DpOp::Mov,
+                    s: false,
+                    rd: ADDR_SCRATCH,
+                    rn: Gpr(0),
+                    rm: Gpr::LR,
+                    shift: asm::dp::Shift::NONE,
+                },
+            );
+            target = Some(ADDR_SCRATCH);
+        }
+        // `pop {fp, lr}`
+        Inst::Pop {
+            reg_list: (1 << 11) | (1 << 14),
+        }
+        .emit(sink, emit_info, state);
+    }
+
+    // Adjust SP to account for the possible over-allocation in the prologue.
+    let incoming_args_diff = state.frame_layout().tail_args_size - info.new_stack_arg_size;
+    if incoming_args_diff > 0 {
+        emit_sp_add_without_scratch(sink, mode, incoming_args_diff);
+    }
+    target
 }
 
 /// Moves a call's float arguments from their staging registers into their
@@ -1408,6 +1531,75 @@ impl MachInstEmit for Inst {
                 },
             ),
 
+            Inst::ReturnCall { info, vfp } => {
+                emit_return_call_common_sequence(sink, emit_info, state, info, *vfp, None);
+                // A plain branch (with the call's relocation) to the callee.
+                let reloc = match mode {
+                    asm::Mode::A32 => Reloc::Arm32Call,
+                    asm::Mode::T32 => Reloc::Arm32ThumbCall,
+                };
+                sink.add_reloc(reloc, &info.dest, 0);
+                put(sink, mode, asm::branch::B { offset: 0 });
+                sink.add_call_site();
+            }
+            Inst::ReturnCallInd { info, vfp } => {
+                let target = emit_return_call_common_sequence(
+                    sink,
+                    emit_info,
+                    state,
+                    info,
+                    *vfp,
+                    Some(info.dest),
+                )
+                .expect("an indirect tail call has a target");
+                put(sink, mode, asm::branch::Bx { rm: target });
+                sink.add_call_site();
+            }
+            Inst::StackLimitJump { limit, handler } => {
+                // cmp sp, limit ; bhs 1f ; b handler ; 1:
+                put(
+                    sink,
+                    mode,
+                    asm::dp::DpReg {
+                        op: DpOp::Cmp,
+                        s: true,
+                        rd: Gpr(0),
+                        rn: Gpr::SP,
+                        rm: machreg_to_gpr(*limit),
+                        shift: asm::dp::Shift::NONE,
+                    },
+                );
+                let ok = sink.get_label();
+                let cur = sink.cur_offset();
+                sink.use_label_at_offset(cur, ok, cond_branch_use(mode));
+                put(
+                    sink,
+                    mode,
+                    asm::branch::BCond {
+                        cond: Cond::Hs.to_asm(),
+                        offset: 0,
+                    },
+                );
+                let reloc = match mode {
+                    asm::Mode::A32 => Reloc::Arm32Call,
+                    asm::Mode::T32 => Reloc::Arm32ThumbCall,
+                };
+                sink.add_reloc(reloc, &**handler, 0);
+                put(sink, mode, asm::branch::B { offset: 0 });
+                sink.bind_label(ok, state.ctrl_plane_mut());
+            }
+            Inst::LabelAddress { dst, label } => {
+                let rd = machreg_to_gpr(dst.to_reg());
+                let cur = sink.cur_offset();
+                let kind = match mode {
+                    asm::Mode::A32 => LabelUse::A32LabelAddress,
+                    asm::Mode::T32 => LabelUse::T32LabelAddress,
+                };
+                sink.use_label_at_offset(cur, *label, kind);
+                put(sink, mode, asm::mov::Movw { rd, imm16: 0 });
+                put(sink, mode, asm::mov::Movt { rd, imm16: 0 });
+                put(sink, mode, asm::dp::AddPc { rd });
+            }
             Inst::Call { info, vfp } => {
                 emit_vfp_pack(sink, mode, *vfp);
                 let reloc = match mode {
@@ -1639,6 +1831,10 @@ impl MachInstEmit for Inst {
                 | Inst::Args { .. }
                 | Inst::Call { .. }
                 | Inst::CallInd { .. }
+                | Inst::ReturnCall { .. }
+                | Inst::ReturnCallInd { .. }
+                | Inst::LabelAddress { .. }
+                | Inst::StackLimitJump { .. }
                 | Inst::AtomicRmw { .. }
                 | Inst::AtomicCas { .. }
                 | Inst::AtomicRmw64 { .. }

@@ -626,7 +626,8 @@ fn make_trampoline(name: UserFuncName, signature: &ir::Signature, isa: &dyn Targ
     target_arch = "x86_64",
     target_arch = "aarch64",
     target_arch = "s390x",
-    target_arch = "riscv64"
+    target_arch = "riscv64",
+    target_arch = "arm"
 ))]
 extern "C-unwind" fn __cranelift_throw(
     entry_fp: usize,
@@ -638,6 +639,12 @@ extern "C-unwind" fn __cranelift_throw(
 ) -> ! {
     let compiled_test_file = unsafe { &*COMPILED_TEST_FILE.get() };
     let unwind_host = wasmtime_unwinder::UnwindHost;
+    let thumb_bit = compiled_test_file
+        .module
+        .as_ref()
+        .unwrap()
+        .isa()
+        .function_addresses_have_thumb_bit();
     let frame_handler = |frame: &wasmtime_unwinder::Frame| -> Option<(usize, usize)> {
         let (base, table) = compiled_test_file
             .module
@@ -662,6 +669,12 @@ extern "C-unwind" fn __cranelift_throw(
                 let handler_pc = base
                     .checked_add(usize::try_from(handler.handler_offset).unwrap())
                     .expect("Handler address computation overflowed");
+                // Thumb code is entered through an address with bit 0 set.
+                let handler_pc = if thumb_bit {
+                    handler_pc | 1
+                } else {
+                    handler_pc
+                };
                 (handler_pc, handler_sp)
             })
     };
@@ -685,7 +698,8 @@ extern "C-unwind" fn __cranelift_throw(
     target_arch = "x86_64",
     target_arch = "aarch64",
     target_arch = "s390x",
-    target_arch = "riscv64"
+    target_arch = "riscv64",
+    target_arch = "arm"
 )))]
 extern "C-unwind" fn __cranelift_throw(
     _entry_fp: usize,
