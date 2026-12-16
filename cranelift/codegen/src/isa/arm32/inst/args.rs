@@ -2,6 +2,7 @@
 
 use crate::isa::arm32::inst::*;
 use crate::machinst::{OperandVisitor, Reg};
+use cranelift_assembler_arm32 as asm;
 
 pub use crate::isa::arm32::lower::isle::generated_code::{
     ALUOp, AMode, AtomicSize, BarrierOp, BfxOp, BitOp, CmpOp, Cond, DspMul3Op, DspMul4Op,
@@ -21,18 +22,6 @@ impl AtomicSize {
         }
     }
 
-    /// The size field (bits 22:21) of an A32 exclusive/acquire-release
-    /// instruction encoding.
-    pub(crate) fn enc_bits(self) -> u32 {
-        let sz = match self {
-            AtomicSize::Word => 0b00,
-            AtomicSize::DWord => 0b01,
-            AtomicSize::Byte => 0b10,
-            AtomicSize::Half => 0b11,
-        };
-        sz << 21
-    }
-
     /// True for a sub-word (byte or halfword) access.
     pub(crate) fn is_subword(self) -> bool {
         matches!(self, AtomicSize::Byte | AtomicSize::Half)
@@ -47,6 +36,16 @@ impl AtomicSize {
             (AtomicSize::Half, false) => ExtOp::Uxth,
             (AtomicSize::Half, true) => ExtOp::Sxth,
             _ => unreachable!("extend_op is only valid for sub-word sizes"),
+        }
+    }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::sync::Size {
+        match self {
+            AtomicSize::Byte => asm::sync::Size::Byte,
+            AtomicSize::Half => asm::sync::Size::Half,
+            AtomicSize::Word => asm::sync::Size::Word,
+            AtomicSize::DWord => asm::sync::Size::DWord,
         }
     }
 }
@@ -132,21 +131,6 @@ impl AMode {
 }
 
 impl ALUOp {
-    /// The 4-bit data-processing opcode for this operation.
-    pub(crate) fn opcode(self) -> u32 {
-        match self {
-            ALUOp::And => 0b0000,
-            ALUOp::Eor => 0b0001,
-            ALUOp::Sub => 0b0010,
-            ALUOp::Rsb => 0b0011,
-            ALUOp::Add => 0b0100,
-            ALUOp::Adc => 0b0101,
-            ALUOp::Sbc => 0b0110,
-            ALUOp::Orr => 0b1100,
-            ALUOp::Bic => 0b1110,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             ALUOp::And => "and",
@@ -160,19 +144,24 @@ impl ALUOp {
             ALUOp::Bic => "bic",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::dp::DpOp {
+        match self {
+            ALUOp::And => asm::dp::DpOp::And,
+            ALUOp::Eor => asm::dp::DpOp::Eor,
+            ALUOp::Sub => asm::dp::DpOp::Sub,
+            ALUOp::Rsb => asm::dp::DpOp::Rsb,
+            ALUOp::Add => asm::dp::DpOp::Add,
+            ALUOp::Adc => asm::dp::DpOp::Adc,
+            ALUOp::Sbc => asm::dp::DpOp::Sbc,
+            ALUOp::Orr => asm::dp::DpOp::Orr,
+            ALUOp::Bic => asm::dp::DpOp::Bic,
+        }
+    }
 }
 
 impl CmpOp {
-    /// The 4-bit data-processing opcode (with the S bit set separately).
-    pub(crate) fn opcode(self) -> u32 {
-        match self {
-            CmpOp::Tst => 0b1000,
-            CmpOp::Teq => 0b1001,
-            CmpOp::Cmp => 0b1010,
-            CmpOp::Cmn => 0b1011,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             CmpOp::Tst => "tst",
@@ -181,20 +170,19 @@ impl CmpOp {
             CmpOp::Cmn => "cmn",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::dp::DpOp {
+        match self {
+            CmpOp::Tst => asm::dp::DpOp::Tst,
+            CmpOp::Teq => asm::dp::DpOp::Teq,
+            CmpOp::Cmp => asm::dp::DpOp::Cmp,
+            CmpOp::Cmn => asm::dp::DpOp::Cmn,
+        }
+    }
 }
 
 impl BitOp {
-    /// The full instruction word for `op rd, rm`, with `rd`/`rm` zeroed.
-    pub(crate) fn template(self) -> u32 {
-        match self {
-            BitOp::Clz => 0x016f_0f10,
-            BitOp::Rev => 0x06bf_0f30,
-            BitOp::Rev16 => 0x06bf_0fb0,
-            BitOp::Rbit => 0x06ff_0f30,
-            BitOp::Revsh => 0x06ff_0fb0,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             BitOp::Clz => "clz",
@@ -204,19 +192,20 @@ impl BitOp {
             BitOp::Revsh => "revsh",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::bits::BitOp {
+        match self {
+            BitOp::Clz => asm::bits::BitOp::Clz,
+            BitOp::Rev => asm::bits::BitOp::Rev,
+            BitOp::Rev16 => asm::bits::BitOp::Rev16,
+            BitOp::Rbit => asm::bits::BitOp::Rbit,
+            BitOp::Revsh => asm::bits::BitOp::Revsh,
+        }
+    }
 }
 
 impl QAluOp {
-    /// The instruction word for `op rd, rm, rn`, with the registers zeroed.
-    pub(crate) fn template(self) -> u32 {
-        match self {
-            QAluOp::Qadd => 0x0100_0050,
-            QAluOp::Qsub => 0x0120_0050,
-            QAluOp::Qdadd => 0x0140_0050,
-            QAluOp::Qdsub => 0x0160_0050,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             QAluOp::Qadd => "qadd",
@@ -225,24 +214,19 @@ impl QAluOp {
             QAluOp::Qdsub => "qdsub",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::sat::QOp {
+        match self {
+            QAluOp::Qadd => asm::sat::QOp::Qadd,
+            QAluOp::Qsub => asm::sat::QOp::Qsub,
+            QAluOp::Qdadd => asm::sat::QOp::Qdadd,
+            QAluOp::Qdsub => asm::sat::QOp::Qdsub,
+        }
+    }
 }
 
 impl SatOp {
-    /// The instruction word for `op rd, #sat, rm` (no shift), registers zeroed.
-    pub(crate) fn template(self) -> u32 {
-        match self {
-            SatOp::Ssat => 0x06a0_0010,
-            SatOp::Usat => 0x06e0_0010,
-            SatOp::Ssat16 => 0x06a0_0f30,
-            SatOp::Usat16 => 0x06e0_0f30,
-        }
-    }
-
-    /// Signed operations encode `sat_bits - 1`; unsigned encode `sat_bits`.
-    pub(crate) fn is_signed(self) -> bool {
-        matches!(self, SatOp::Ssat | SatOp::Ssat16)
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             SatOp::Ssat => "ssat",
@@ -251,93 +235,53 @@ impl SatOp {
             SatOp::Usat16 => "usat16",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::sat::SatOp {
+        match self {
+            SatOp::Ssat => asm::sat::SatOp::Ssat,
+            SatOp::Usat => asm::sat::SatOp::Usat,
+            SatOp::Ssat16 => asm::sat::SatOp::Ssat16,
+            SatOp::Usat16 => asm::sat::SatOp::Usat16,
+        }
+    }
 }
 
 impl BfxOp {
-    pub(crate) fn template(self) -> u32 {
-        match self {
-            BfxOp::Sbfx => 0x07a0_0050,
-            BfxOp::Ubfx => 0x07e0_0050,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             BfxOp::Sbfx => "sbfx",
             BfxOp::Ubfx => "ubfx",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::bits::BfxOp {
+        match self {
+            BfxOp::Sbfx => asm::bits::BfxOp::Sbfx,
+            BfxOp::Ubfx => asm::bits::BfxOp::Ubfx,
+        }
+    }
 }
 
 impl PkhOp {
-    pub(crate) fn template(self) -> u32 {
-        match self {
-            PkhOp::Pkhbt => 0x0680_0010,
-            PkhOp::Pkhtb => 0x0680_0050,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             PkhOp::Pkhbt => "pkhbt",
             PkhOp::Pkhtb => "pkhtb",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::bits::PkhOp {
+        match self {
+            PkhOp::Pkhbt => asm::bits::PkhOp::Pkhbt,
+            PkhOp::Pkhtb => asm::bits::PkhOp::Pkhtb,
+        }
+    }
 }
 
 impl ParAluOp {
-    /// The `(op1, op2)` fields of the parallel add/subtract encoding: `op1`
-    /// (bits 22:20) selects the prefix (signedness/saturation) and `op2` (bits
-    /// 7:5) selects the operation.
-    fn parts(self) -> (u32, u32) {
-        // Prefixes: S=1, Q=2, SH=3, U=5, UQ=6, UH=7.
-        // Ops: ADD16=0, ASX=1, SAX=2, SUB16=3, ADD8=4, SUB8=7.
-        match self {
-            ParAluOp::Sadd16 => (1, 0),
-            ParAluOp::Sasx => (1, 1),
-            ParAluOp::Ssax => (1, 2),
-            ParAluOp::Ssub16 => (1, 3),
-            ParAluOp::Sadd8 => (1, 4),
-            ParAluOp::Ssub8 => (1, 7),
-            ParAluOp::Qadd16 => (2, 0),
-            ParAluOp::Qasx => (2, 1),
-            ParAluOp::Qsax => (2, 2),
-            ParAluOp::Qsub16 => (2, 3),
-            ParAluOp::Qadd8 => (2, 4),
-            ParAluOp::Qsub8 => (2, 7),
-            ParAluOp::Shadd16 => (3, 0),
-            ParAluOp::Shasx => (3, 1),
-            ParAluOp::Shsax => (3, 2),
-            ParAluOp::Shsub16 => (3, 3),
-            ParAluOp::Shadd8 => (3, 4),
-            ParAluOp::Shsub8 => (3, 7),
-            ParAluOp::Uadd16 => (5, 0),
-            ParAluOp::Uasx => (5, 1),
-            ParAluOp::Usax => (5, 2),
-            ParAluOp::Usub16 => (5, 3),
-            ParAluOp::Uadd8 => (5, 4),
-            ParAluOp::Usub8 => (5, 7),
-            ParAluOp::Uqadd16 => (6, 0),
-            ParAluOp::Uqasx => (6, 1),
-            ParAluOp::Uqsax => (6, 2),
-            ParAluOp::Uqsub16 => (6, 3),
-            ParAluOp::Uqadd8 => (6, 4),
-            ParAluOp::Uqsub8 => (6, 7),
-            ParAluOp::Uhadd16 => (7, 0),
-            ParAluOp::Uhasx => (7, 1),
-            ParAluOp::Uhsax => (7, 2),
-            ParAluOp::Uhsub16 => (7, 3),
-            ParAluOp::Uhadd8 => (7, 4),
-            ParAluOp::Uhsub8 => (7, 7),
-        }
-    }
-
-    /// The instruction word for `op rd, rn, rm`, with the registers zeroed.
-    pub(crate) fn template(self) -> u32 {
-        let (op1, op2) = self.parts();
-        0x0600_0000 | (op1 << 20) | 0x0000_0f00 | (op2 << 5) | 0x10
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             ParAluOp::Sadd8 => "sadd8",
@@ -378,22 +322,51 @@ impl ParAluOp {
             ParAluOp::Uhsax => "uhsax",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::parallel::ParOp {
+        match self {
+            ParAluOp::Sadd16 => asm::parallel::ParOp::Sadd16,
+            ParAluOp::Sasx => asm::parallel::ParOp::Sasx,
+            ParAluOp::Ssax => asm::parallel::ParOp::Ssax,
+            ParAluOp::Ssub16 => asm::parallel::ParOp::Ssub16,
+            ParAluOp::Sadd8 => asm::parallel::ParOp::Sadd8,
+            ParAluOp::Ssub8 => asm::parallel::ParOp::Ssub8,
+            ParAluOp::Qadd16 => asm::parallel::ParOp::Qadd16,
+            ParAluOp::Qasx => asm::parallel::ParOp::Qasx,
+            ParAluOp::Qsax => asm::parallel::ParOp::Qsax,
+            ParAluOp::Qsub16 => asm::parallel::ParOp::Qsub16,
+            ParAluOp::Qadd8 => asm::parallel::ParOp::Qadd8,
+            ParAluOp::Qsub8 => asm::parallel::ParOp::Qsub8,
+            ParAluOp::Shadd16 => asm::parallel::ParOp::Shadd16,
+            ParAluOp::Shasx => asm::parallel::ParOp::Shasx,
+            ParAluOp::Shsax => asm::parallel::ParOp::Shsax,
+            ParAluOp::Shsub16 => asm::parallel::ParOp::Shsub16,
+            ParAluOp::Shadd8 => asm::parallel::ParOp::Shadd8,
+            ParAluOp::Shsub8 => asm::parallel::ParOp::Shsub8,
+            ParAluOp::Uadd16 => asm::parallel::ParOp::Uadd16,
+            ParAluOp::Uasx => asm::parallel::ParOp::Uasx,
+            ParAluOp::Usax => asm::parallel::ParOp::Usax,
+            ParAluOp::Usub16 => asm::parallel::ParOp::Usub16,
+            ParAluOp::Uadd8 => asm::parallel::ParOp::Uadd8,
+            ParAluOp::Usub8 => asm::parallel::ParOp::Usub8,
+            ParAluOp::Uqadd16 => asm::parallel::ParOp::Uqadd16,
+            ParAluOp::Uqasx => asm::parallel::ParOp::Uqasx,
+            ParAluOp::Uqsax => asm::parallel::ParOp::Uqsax,
+            ParAluOp::Uqsub16 => asm::parallel::ParOp::Uqsub16,
+            ParAluOp::Uqadd8 => asm::parallel::ParOp::Uqadd8,
+            ParAluOp::Uqsub8 => asm::parallel::ParOp::Uqsub8,
+            ParAluOp::Uhadd16 => asm::parallel::ParOp::Uhadd16,
+            ParAluOp::Uhasx => asm::parallel::ParOp::Uhasx,
+            ParAluOp::Uhsax => asm::parallel::ParOp::Uhsax,
+            ParAluOp::Uhsub16 => asm::parallel::ParOp::Uhsub16,
+            ParAluOp::Uhadd8 => asm::parallel::ParOp::Uhadd8,
+            ParAluOp::Uhsub8 => asm::parallel::ParOp::Uhsub8,
+        }
+    }
 }
 
 impl ExtOp {
-    /// The full instruction word for `op rd, rm` (rotation 0), with `rd`/`rm`
-    /// zeroed.
-    pub(crate) fn template(self) -> u32 {
-        match self {
-            ExtOp::Sxtb => 0x06af_0070,
-            ExtOp::Sxth => 0x06bf_0070,
-            ExtOp::Uxtb => 0x06ef_0070,
-            ExtOp::Uxth => 0x06ff_0070,
-            ExtOp::Sxtb16 => 0x068f_0070,
-            ExtOp::Uxtb16 => 0x06cf_0070,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             ExtOp::Sxtb => "sxtb",
@@ -404,21 +377,21 @@ impl ExtOp {
             ExtOp::Uxtb16 => "uxtb16",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::ext::ExtOp {
+        match self {
+            ExtOp::Sxtb => asm::ext::ExtOp::Sxtb,
+            ExtOp::Sxth => asm::ext::ExtOp::Sxth,
+            ExtOp::Uxtb => asm::ext::ExtOp::Uxtb,
+            ExtOp::Uxth => asm::ext::ExtOp::Uxth,
+            ExtOp::Sxtb16 => asm::ext::ExtOp::Sxtb16,
+            ExtOp::Uxtb16 => asm::ext::ExtOp::Uxtb16,
+        }
+    }
 }
 
 impl ExtAddOp {
-    /// The instruction word for `op rd, rn, rm` (rotation 0), registers zeroed.
-    pub(crate) fn template(self) -> u32 {
-        match self {
-            ExtAddOp::Sxtab => 0x06a0_0070,
-            ExtAddOp::Sxtah => 0x06b0_0070,
-            ExtAddOp::Sxtab16 => 0x0680_0070,
-            ExtAddOp::Uxtab => 0x06e0_0070,
-            ExtAddOp::Uxtah => 0x06f0_0070,
-            ExtAddOp::Uxtab16 => 0x06c0_0070,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             ExtAddOp::Sxtab => "sxtab",
@@ -429,25 +402,21 @@ impl ExtAddOp {
             ExtAddOp::Uxtab16 => "uxtab16",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::ext::ExtAddOp {
+        match self {
+            ExtAddOp::Sxtab => asm::ext::ExtAddOp::Sxtab,
+            ExtAddOp::Sxtah => asm::ext::ExtAddOp::Sxtah,
+            ExtAddOp::Sxtab16 => asm::ext::ExtAddOp::Sxtab16,
+            ExtAddOp::Uxtab => asm::ext::ExtAddOp::Uxtab,
+            ExtAddOp::Uxtah => asm::ext::ExtAddOp::Uxtah,
+            ExtAddOp::Uxtab16 => asm::ext::ExtAddOp::Uxtab16,
+        }
+    }
 }
 
 impl DspMul3Op {
-    /// The instruction word for `op rd, rn, rm`, with `rd`(19:16), `rm`(11:8),
-    /// `rn`(3:0) zeroed. The half-select (M/N) and pre-select bits are baked in.
-    pub(crate) fn template(self) -> u32 {
-        match self {
-            DspMul3Op::Smulbb => 0x0160_0080,
-            DspMul3Op::Smulbt => 0x0160_00c0,
-            DspMul3Op::Smultb => 0x0160_00a0,
-            DspMul3Op::Smultt => 0x0160_00e0,
-            DspMul3Op::Smulwb => 0x0120_00a0,
-            DspMul3Op::Smulwt => 0x0120_00e0,
-            DspMul3Op::Smmul => 0x0750_f010,
-            DspMul3Op::Smuad => 0x0700_f010,
-            DspMul3Op::Smusd => 0x0700_f050,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             DspMul3Op::Smulbb => "smulbb",
@@ -461,26 +430,24 @@ impl DspMul3Op {
             DspMul3Op::Smusd => "smusd",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::dsp::Dsp3Op {
+        match self {
+            DspMul3Op::Smulbb => asm::dsp::Dsp3Op::Smulbb,
+            DspMul3Op::Smulbt => asm::dsp::Dsp3Op::Smulbt,
+            DspMul3Op::Smultb => asm::dsp::Dsp3Op::Smultb,
+            DspMul3Op::Smultt => asm::dsp::Dsp3Op::Smultt,
+            DspMul3Op::Smulwb => asm::dsp::Dsp3Op::Smulwb,
+            DspMul3Op::Smulwt => asm::dsp::Dsp3Op::Smulwt,
+            DspMul3Op::Smmul => asm::dsp::Dsp3Op::Smmul,
+            DspMul3Op::Smuad => asm::dsp::Dsp3Op::Smuad,
+            DspMul3Op::Smusd => asm::dsp::Dsp3Op::Smusd,
+        }
+    }
 }
 
 impl DspMul4Op {
-    /// The instruction word for `op rd, rn, rm, ra`, with `rd`(19:16),
-    /// `ra`(15:12), `rm`(11:8), `rn`(3:0) zeroed.
-    pub(crate) fn template(self) -> u32 {
-        match self {
-            DspMul4Op::Smlabb => 0x0100_0080,
-            DspMul4Op::Smlabt => 0x0100_00c0,
-            DspMul4Op::Smlatb => 0x0100_00a0,
-            DspMul4Op::Smlatt => 0x0100_00e0,
-            DspMul4Op::Smlawb => 0x0120_0080,
-            DspMul4Op::Smlawt => 0x0120_00c0,
-            DspMul4Op::Smmla => 0x0750_0010,
-            DspMul4Op::Smmls => 0x0750_00d0,
-            DspMul4Op::Smlad => 0x0700_0010,
-            DspMul4Op::Smlsd => 0x0700_0050,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             DspMul4Op::Smlabb => "smlabb",
@@ -495,23 +462,25 @@ impl DspMul4Op {
             DspMul4Op::Smlsd => "smlsd",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::dsp::Dsp4Op {
+        match self {
+            DspMul4Op::Smlabb => asm::dsp::Dsp4Op::Smlabb,
+            DspMul4Op::Smlabt => asm::dsp::Dsp4Op::Smlabt,
+            DspMul4Op::Smlatb => asm::dsp::Dsp4Op::Smlatb,
+            DspMul4Op::Smlatt => asm::dsp::Dsp4Op::Smlatt,
+            DspMul4Op::Smlawb => asm::dsp::Dsp4Op::Smlawb,
+            DspMul4Op::Smlawt => asm::dsp::Dsp4Op::Smlawt,
+            DspMul4Op::Smmla => asm::dsp::Dsp4Op::Smmla,
+            DspMul4Op::Smmls => asm::dsp::Dsp4Op::Smmls,
+            DspMul4Op::Smlad => asm::dsp::Dsp4Op::Smlad,
+            DspMul4Op::Smlsd => asm::dsp::Dsp4Op::Smlsd,
+        }
+    }
 }
 
 impl DspMulLOp {
-    /// The instruction word for `op rd_lo, rd_hi, rn, rm`, with `rd_hi`(19:16),
-    /// `rd_lo`(15:12), `rm`(11:8), `rn`(3:0) zeroed.
-    pub(crate) fn template(self) -> u32 {
-        match self {
-            DspMulLOp::Smlalbb => 0x0140_0080,
-            DspMulLOp::Smlalbt => 0x0140_00c0,
-            DspMulLOp::Smlaltb => 0x0140_00a0,
-            DspMulLOp::Smlaltt => 0x0140_00e0,
-            DspMulLOp::Smlald => 0x0740_0010,
-            DspMulLOp::Smlsld => 0x0740_0050,
-            DspMulLOp::Umaal => 0x0040_0090,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             DspMulLOp::Smlalbb => "smlalbb",
@@ -523,19 +492,22 @@ impl DspMulLOp {
             DspMulLOp::Umaal => "umaal",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::dsp::DspLongOp {
+        match self {
+            DspMulLOp::Smlalbb => asm::dsp::DspLongOp::Smlalbb,
+            DspMulLOp::Smlalbt => asm::dsp::DspLongOp::Smlalbt,
+            DspMulLOp::Smlaltb => asm::dsp::DspLongOp::Smlaltb,
+            DspMulLOp::Smlaltt => asm::dsp::DspLongOp::Smlaltt,
+            DspMulLOp::Smlald => asm::dsp::DspLongOp::Smlald,
+            DspMulLOp::Smlsld => asm::dsp::DspLongOp::Smlsld,
+            DspMulLOp::Umaal => asm::dsp::DspLongOp::Umaal,
+        }
+    }
 }
 
 impl BarrierOp {
-    /// The full (unconditional) instruction word, with the system option (SY).
-    pub(crate) fn encoding(self) -> u32 {
-        match self {
-            BarrierOp::Dmb => 0xf57f_f05f,
-            BarrierOp::Dsb => 0xf57f_f04f,
-            BarrierOp::Isb => 0xf57f_f06f,
-            BarrierOp::Clrex => 0xf57f_f01f,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             BarrierOp::Dmb => "dmb sy",
@@ -544,19 +516,19 @@ impl BarrierOp {
             BarrierOp::Clrex => "clrex",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::sync::BarrierOp {
+        match self {
+            BarrierOp::Dmb => asm::sync::BarrierOp::Dmb,
+            BarrierOp::Dsb => asm::sync::BarrierOp::Dsb,
+            BarrierOp::Isb => asm::sync::BarrierOp::Isb,
+            BarrierOp::Clrex => asm::sync::BarrierOp::Clrex,
+        }
+    }
 }
 
 impl ShiftOp {
-    /// The 2-bit shift-type field used in a shifted operand2.
-    pub(crate) fn bits(self) -> u32 {
-        match self {
-            ShiftOp::Lsl => 0b00,
-            ShiftOp::Lsr => 0b01,
-            ShiftOp::Asr => 0b10,
-            ShiftOp::Ror => 0b11,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             ShiftOp::Lsl => "lsl",
@@ -565,29 +537,19 @@ impl ShiftOp {
             ShiftOp::Ror => "ror",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::dp::ShiftKind {
+        match self {
+            ShiftOp::Lsl => asm::dp::ShiftKind::Lsl,
+            ShiftOp::Lsr => asm::dp::ShiftKind::Lsr,
+            ShiftOp::Asr => asm::dp::ShiftKind::Asr,
+            ShiftOp::Ror => asm::dp::ShiftKind::Ror,
+        }
+    }
 }
 
 impl Cond {
-    /// The 4-bit condition-code field.
-    pub(crate) fn bits(self) -> u32 {
-        match self {
-            Cond::Eq => 0b0000,
-            Cond::Ne => 0b0001,
-            Cond::Hs => 0b0010,
-            Cond::Lo => 0b0011,
-            Cond::Mi => 0b0100,
-            Cond::Pl => 0b0101,
-            Cond::Vs => 0b0110,
-            Cond::Vc => 0b0111,
-            Cond::Hi => 0b1000,
-            Cond::Ls => 0b1001,
-            Cond::Ge => 0b1010,
-            Cond::Lt => 0b1011,
-            Cond::Gt => 0b1100,
-            Cond::Le => 0b1101,
-        }
-    }
-
     /// The condition that is true exactly when `self` is false.
     pub(crate) fn invert(self) -> Cond {
         match self {
@@ -626,6 +588,26 @@ impl Cond {
             Cond::Le => "le",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::Cond {
+        match self {
+            Cond::Eq => asm::Cond::Eq,
+            Cond::Ne => asm::Cond::Ne,
+            Cond::Hs => asm::Cond::Hs,
+            Cond::Lo => asm::Cond::Lo,
+            Cond::Mi => asm::Cond::Mi,
+            Cond::Pl => asm::Cond::Pl,
+            Cond::Vs => asm::Cond::Vs,
+            Cond::Vc => asm::Cond::Vc,
+            Cond::Hi => asm::Cond::Hi,
+            Cond::Ls => asm::Cond::Ls,
+            Cond::Ge => asm::Cond::Ge,
+            Cond::Lt => asm::Cond::Lt,
+            Cond::Gt => asm::Cond::Gt,
+            Cond::Le => asm::Cond::Le,
+        }
+    }
 }
 
 impl LoadKind {
@@ -651,14 +633,6 @@ impl StoreKind {
 }
 
 impl FpuSize {
-    /// The size bit (bit 8) that distinguishes F64 (set) from F32 (clear).
-    pub(crate) fn size_bit(self) -> u32 {
-        match self {
-            FpuSize::F32 => 0,
-            FpuSize::F64 => 0x100,
-        }
-    }
-
     pub(crate) fn suffix(self) -> &'static str {
         match self {
             FpuSize::F32 => "f32",
@@ -668,16 +642,6 @@ impl FpuSize {
 }
 
 impl FpuOp3 {
-    /// The F32 base word (`vadd.f32 s0, s0, s0`); F64 adds the size bit.
-    pub(crate) fn base(self) -> u32 {
-        match self {
-            FpuOp3::Vadd => 0xee30_0a00,
-            FpuOp3::Vsub => 0xee30_0a40,
-            FpuOp3::Vmul => 0xee20_0a00,
-            FpuOp3::Vdiv => 0xee80_0a00,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             FpuOp3::Vadd => "vadd",
@@ -686,19 +650,19 @@ impl FpuOp3 {
             FpuOp3::Vdiv => "vdiv",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::vfp::Vfp3Op {
+        match self {
+            FpuOp3::Vadd => asm::vfp::Vfp3Op::Vadd,
+            FpuOp3::Vsub => asm::vfp::Vfp3Op::Vsub,
+            FpuOp3::Vmul => asm::vfp::Vfp3Op::Vmul,
+            FpuOp3::Vdiv => asm::vfp::Vfp3Op::Vdiv,
+        }
+    }
 }
 
 impl FpuOp2 {
-    /// The F32 base word; F64 adds the size bit.
-    pub(crate) fn base(self) -> u32 {
-        match self {
-            FpuOp2::Vmov => 0xeeb0_0a40,
-            FpuOp2::Vneg => 0xeeb1_0a40,
-            FpuOp2::Vabs => 0xeeb0_0ac0,
-            FpuOp2::Vsqrt => 0xeeb1_0ac0,
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             FpuOp2::Vmov => "vmov",
@@ -707,30 +671,27 @@ impl FpuOp2 {
             FpuOp2::Vsqrt => "vsqrt",
         }
     }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::vfp::Vfp2Op {
+        match self {
+            FpuOp2::Vmov => asm::vfp::Vfp2Op::Vmov,
+            FpuOp2::Vneg => asm::vfp::Vfp2Op::Vneg,
+            FpuOp2::Vabs => asm::vfp::Vfp2Op::Vabs,
+            FpuOp2::Vsqrt => asm::vfp::Vfp2Op::Vsqrt,
+        }
+    }
 }
 
 /// Decode a 12-bit rotated data-processing immediate back to its value, for
 /// pretty-printing.
 pub fn decode_rotated_imm(enc: u32) -> u32 {
-    let rot = (enc >> 8) & 0xf;
-    let imm8 = enc & 0xff;
-    imm8.rotate_right(2 * rot)
+    asm::decode_modified_imm(enc)
 }
 
 /// Encode `val` as an A32 data-processing immediate: an 8-bit value rotated
 /// right by an even amount. Returns the 12-bit encoded operand (`rot << 8 |
 /// imm8`) if representable.
 pub fn encode_rotated_imm(val: u32) -> Option<u32> {
-    if val <= 0xff {
-        return Some(val);
-    }
-    for rot in 1..16u32 {
-        // The immediate is `imm8` rotated right by `2 * rot`; to recover imm8 we
-        // rotate `val` left by the same amount.
-        let rotated = val.rotate_left(2 * rot);
-        if rotated <= 0xff {
-            return Some((rot << 8) | rotated);
-        }
-    }
-    None
+    asm::encode_modified_imm(val)
 }
