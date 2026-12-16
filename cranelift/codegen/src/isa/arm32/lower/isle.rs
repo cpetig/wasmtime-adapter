@@ -14,9 +14,14 @@ use crate::ir::{
 use crate::isa::arm32::Arm32Backend;
 use crate::isa::arm32::inst::{ALUOp, CmpOp, Cond, ExtOp, ShiftOp, encode_rotated_imm};
 use crate::machinst::isle::*;
+#[expect(
+    unused_imports,
+    reason = "used on other backends, used here to suppress warning elsewhere"
+)]
+use crate::machinst::isle::UnwindInst as _;
 use crate::machinst::{
     ArgPair, CallArgList, CallInfo, CallRetList, InstOutput, Lower, MachInst, MachLabel, RetPair,
-    Sig, TryCallInfo, VCodeConstant, VCodeConstantData, VCodeInst,
+    TryCallInfo, VCodeConstant, VCodeConstantData, VCodeInst,
 };
 use alloc::boxed::Box;
 use alloc::vec::Vec;
