@@ -2,6 +2,8 @@ test interpret
 test run
 target pulley32
 target pulley32be
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ;; Tests a fpromote+load combo which some backends may optimize
 function %fpromote_load(i64, f32) -> f64 {

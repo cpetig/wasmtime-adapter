@@ -238,8 +238,11 @@ impl ABIMachineSpec for Arm32MachineDeps {
         unimplemented!("arm32: stack-limit handler jump not yet implemented")
     }
 
-    fn gen_get_stack_addr(_mem: StackAMode, _into_reg: Writable<Reg>) -> Inst {
-        unimplemented!("arm32: stack-address computation not yet implemented")
+    fn gen_get_stack_addr(mem: StackAMode, into_reg: Writable<Reg>) -> Inst {
+        Inst::LoadAddr {
+            rd: into_reg,
+            mem: amode_from_stack(mem),
+        }
     }
 
     fn gen_load_base_offset(

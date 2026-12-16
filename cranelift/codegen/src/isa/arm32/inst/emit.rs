@@ -504,16 +504,7 @@ impl MachInstEmit for Inst {
                 let rn = machreg_to_gpr(*rn);
                 let rm = machreg_to_gpr(*rm);
                 let ra = machreg_to_gpr(*ra);
-                put(
-                    sink,
-                    mode,
-                    asm::mul::Mla {
-                        rd,
-                        rn,
-                        rm,
-                        ra,
-                    },
-                );
+                put(sink, mode, asm::mul::Mla { rd, rn, rm, ra });
             }
             Inst::Umull {
                 rd_lo,
@@ -608,16 +599,7 @@ impl MachInstEmit for Inst {
                 let rn = machreg_to_gpr(*rn);
                 let rm = machreg_to_gpr(*rm);
                 let ra = machreg_to_gpr(*ra);
-                put(
-                    sink,
-                    mode,
-                    asm::mul::Mls {
-                        rd,
-                        rn,
-                        rm,
-                        ra,
-                    },
-                );
+                put(sink, mode, asm::mul::Mls { rd, rn, rm, ra });
             }
             Inst::SDiv { rd, rn, rm } => {
                 let rd = machreg_to_gpr(rd.to_reg());
@@ -1370,6 +1352,45 @@ impl MachInstEmit for Inst {
             Inst::Store { rt, mem, kind } => {
                 let rt = machreg_to_gpr(*rt);
                 emit_load_store(sink, mode, rt, mem, state, LoadStore::Store(*kind));
+            }
+
+            Inst::LoadAddr { rd, mem } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                match mem.resolve(state) {
+                    ResolvedAMode::Imm { base, offset } => {
+                        let add = |base, offset: i32| {
+                            let (op, mag) = if offset < 0 {
+                                (ALUOp::Sub, offset.unsigned_abs())
+                            } else {
+                                (ALUOp::Add, offset as u32)
+                            };
+                            asm::dp::DpImm {
+                                op: op.to_asm(),
+                                s: false,
+                                rd,
+                                rn: base,
+                                imm: mag,
+                            }
+                        };
+                        let (rn, offset) =
+                            legalize_offset(sink, mode, machreg_to_gpr(base), offset, |offset| {
+                                add(Gpr(0), offset).can_encode(mode)
+                            });
+                        put(sink, mode, add(rn, offset));
+                    }
+                    ResolvedAMode::Reg { base, index } => put(
+                        sink,
+                        mode,
+                        asm::dp::DpReg {
+                            op: DpOp::Add,
+                            s: false,
+                            rd,
+                            rn: machreg_to_gpr(base),
+                            rm: machreg_to_gpr(index),
+                            shift: asm::dp::Shift::NONE,
+                        },
+                    ),
+                }
             }
 
             Inst::Push { reg_list } => put(

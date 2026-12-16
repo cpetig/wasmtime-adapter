@@ -9,6 +9,8 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %ireduce_i16_i8(i16) -> i8 {
 block0(v0: i16):

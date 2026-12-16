@@ -60,6 +60,13 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
         rd.to_reg()
     }
 
+    /// Emit `mls rd, rn, rm, ra` (`rd = ra - rn * rm`).
+    fn mls_raw(&mut self, rn: Reg, rm: Reg, ra: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::Mls { rd, rn, rm, ra });
+        rd.to_reg()
+    }
+
     /// Emit `orr rd, a, b`.
     fn orr_raw(&mut self, a: Reg, b: Reg) -> Reg {
         self.alu_raw(ALUOp::Orr, false, a, b)
@@ -322,7 +329,21 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
                     ValueRegs::two(lo, hi)
                 }
             }
-            ShiftOp::Ror => unimplemented!("arm32: 64-bit rotate is not implemented"),
+            ShiftOp::Ror => {
+                // A rotate by 32 or more swaps the halves first.
+                let (a, b) = if n >= 32 { (xhi, xlo) } else { (xlo, xhi) };
+                let m = n & 31;
+                if m == 0 {
+                    return ValueRegs::two(a, b);
+                }
+                let lo_a = self.shift_raw(ShiftOp::Lsr, a, m);
+                let lo_b = self.shift_raw(ShiftOp::Lsl, b, 32 - m);
+                let hi_b = self.shift_raw(ShiftOp::Lsr, b, m);
+                let hi_a = self.shift_raw(ShiftOp::Lsl, a, 32 - m);
+                let lo = self.orr_raw(lo_a, lo_b);
+                let hi = self.orr_raw(hi_b, hi_a);
+                ValueRegs::two(lo, hi)
+            }
         }
     }
 
@@ -347,7 +368,50 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
 
     /// Whether the hardware integer-divide instructions may be used.
     fn use_idiv(&mut self) -> bool {
-        self.backend.isa_flags.has_idiv()
+        self.backend.has_idiv()
+    }
+
+    fn fp_reg(&mut self) -> Reg {
+        crate::isa::arm32::inst::regs::fp_reg()
+    }
+
+    fn sp_reg(&mut self) -> Reg {
+        crate::isa::arm32::inst::regs::stack_reg()
+    }
+
+    /// Widen a narrow (i8/i16) value to 32 bits.
+    fn extend_narrow(&mut self, ty: Type, signed: bool, r: Reg) -> Reg {
+        self.extend_for_cmp(ty, signed, r)
+    }
+
+    /// The opposite of a condition.
+    fn cond_invert(&mut self, cond: &Cond) -> Cond {
+        cond.invert()
+    }
+
+    /// Two's-complement negation of a shift/rotate amount.
+    fn u64_neg(&mut self, val: u64) -> u64 {
+        val.wrapping_neg()
+    }
+
+    /// `x % y` (unsigned) with a divide-by-zero check: `x - (x / y) * y`.
+    fn gen_urem(&mut self, x: Reg, y: Reg) -> Reg {
+        let q = self.gen_udiv(x, y);
+        self.mls_raw(q, y, x)
+    }
+
+    /// `x % y` (signed) with a divide-by-zero check. `INT_MIN % -1` needs no
+    /// special case: `sdiv` wraps to `INT_MIN`, and `INT_MIN - INT_MIN * -1`
+    /// is 0.
+    fn gen_srem(&mut self, x: Reg, y: Reg) -> Reg {
+        self.emit_divz_check(y);
+        let q = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::SDiv {
+            rd: q,
+            rn: x,
+            rm: y,
+        });
+        self.mls_raw(q.to_reg(), y, x)
     }
 
     /// Emit the compare sequence for a 64-bit `icmp` and return the ARM

@@ -42,8 +42,18 @@
 (rule 4 (lower (sextend $I64 x @ (value_type $I32)))
   (let ((lo Reg (put_in_reg x)))
     (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
-(rule 4 (lower (ireduce $I32 x @ (value_type $I64)))
+(rule 4 (lower (ireduce (fits_in_32 _) x @ (value_type $I64)))
   (vr_lo (put_in_regs x)))
+(rule 4 (lower (uextend $I64 x @ (value_type $I8)))
+  (value_regs (ext_rr (ExtOp.Uxtb) (put_in_reg x)) (gen_constant 0)))
+(rule 4 (lower (uextend $I64 x @ (value_type $I16)))
+  (value_regs (ext_rr (ExtOp.Uxth) (put_in_reg x)) (gen_constant 0)))
+(rule 4 (lower (sextend $I64 x @ (value_type $I8)))
+  (let ((lo Reg (ext_rr (ExtOp.Sxtb) (put_in_reg x))))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
+(rule 4 (lower (sextend $I64 x @ (value_type $I16)))
+  (let ((lo Reg (ext_rr (ExtOp.Sxth) (put_in_reg x))))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
 
 (rule 4 (lower (imul $I64 x y))
   (mul_i64 (put_in_regs x) (put_in_regs y)))
@@ -55,6 +65,64 @@
   (gen_i64_shift_imm (ShiftOp.Lsr) (put_in_regs x) n))
 (rule 4 (lower (sshr $I64 x (iconst _ (u64_from_imm64 n))))
   (gen_i64_shift_imm (ShiftOp.Asr) (put_in_regs x) n))
+
+;; 64-bit shifts and rotates by a variable amount (the amount may be of any
+;; integer type; only its low bits matter).
+(rule 3 (lower (ishl $I64 x y))
+  (i64_shl_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (ushr $I64 x y))
+  (i64_ushr_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (sshr $I64 x y))
+  (i64_sshr_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (rotr $I64 x y))
+  (i64_rotr_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (rotl $I64 x y))
+  (i64_rotl_reg (put_in_regs x) (shift_amount y)))
+(rule 4 (lower (rotr $I64 x (iconst _ (u64_from_imm64 n))))
+  (gen_i64_shift_imm (ShiftOp.Ror) (put_in_regs x) n))
+(rule 4 (lower (rotl $I64 x (iconst _ (u64_from_imm64 n))))
+  (gen_i64_shift_imm (ShiftOp.Ror) (put_in_regs x) (u64_neg n)))
+
+(rule 4 (lower (ineg $I64 x))
+  (neg_i64 (put_in_regs x)))
+
+;; 64-bit counting.
+(rule 4 (lower (clz $I64 x))
+  (clz_i64 (put_in_regs x)))
+(rule 4 (lower (ctz $I64 x))
+  (ctz_i64 (put_in_regs x)))
+(rule 4 (lower (popcnt $I64 x))
+  (popcnt_i64 (put_in_regs x)))
+
+;; 64-bit `min`/`max`.
+(rule 4 (lower (smax $I64 x y)) (minmax_i64 (IntCC.SignedGreaterThan) x y))
+(rule 4 (lower (smin $I64 x y)) (minmax_i64 (IntCC.SignedLessThan) x y))
+(rule 4 (lower (umax $I64 x y)) (minmax_i64 (IntCC.UnsignedGreaterThan) x y))
+(rule 4 (lower (umin $I64 x y)) (minmax_i64 (IntCC.UnsignedLessThan) x y))
+
+;; High half of a 64x64 -> 128-bit multiply.
+(rule 4 (lower (umulhi $I64 x y))
+  (umulhi_i64 (put_in_regs x) (put_in_regs y)))
+(rule 4 (lower (smulhi $I64 x y))
+  (smulhi_i64 (put_in_regs x) (put_in_regs y)))
+
+;; Sub-word loads widened to 64 bits, and stores of the low part of a 64-bit
+;; value.
+(rule 4 (lower (uload8 $I64 flags addr offset))
+  (value_regs (arm_load (amode addr offset) (LoadKind.UByte)) (gen_constant 0)))
+(rule 4 (lower (uload16 $I64 flags addr offset))
+  (value_regs (arm_load (amode addr offset) (LoadKind.UHalf)) (gen_constant 0)))
+(rule 4 (lower (uload32 $I64 flags addr offset))
+  (value_regs (arm_load (amode addr offset) (LoadKind.Word)) (gen_constant 0)))
+(rule 4 (lower (sload8 $I64 flags addr offset))
+  (let ((lo Reg (arm_load (amode addr offset) (LoadKind.SByte))))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
+(rule 4 (lower (sload16 $I64 flags addr offset))
+  (let ((lo Reg (arm_load (amode addr offset) (LoadKind.SHalf))))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
+(rule 4 (lower (sload32 $I64 flags addr offset))
+  (let ((lo Reg (arm_load (amode addr offset) (LoadKind.Word))))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
 
 ;; 64-bit loads/stores as two 32-bit accesses.
 (rule 4 (lower (load $I64 flags addr offset))
@@ -124,6 +192,30 @@
 
 (rule (lower (trap code))
   (side_effect (udf code)))
+
+;; Conditional traps (the explicit bounds checks): a compare and a conditional
+;; branch over the `udf`, with an `icmp` operand fused into the compare.
+(rule (lower (trapnz v code))
+  (side_effect (trap_if (is_nonzero_cmp v) code)))
+(rule (lower (trapz v code))
+  (side_effect (trap_if (cond_invert (is_nonzero_cmp v)) code)))
+
+;;;; Stack and frame addresses ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (lower (stack_addr _ stack_slot offset))
+  (compute_stack_addr stack_slot offset))
+
+(rule (lower (get_frame_pointer _))
+  (mov_from_preg (fp_reg)))
+(rule (lower (get_stack_pointer _))
+  (mov_from_preg (sp_reg)))
+
+;; `lr` may already be clobbered by a call, so the return address is loaded
+;; from the frame record `push {fp, lr}` created (which
+;; `preserve_frame_pointers` guarantees).
+(rule (lower (get_return_address _))
+  (if-let _ (preserve_frame_pointers))
+  (arm_load (AMode.RegOffset (fp_reg) 4) (LoadKind.Word)))
 
 ;;;; Fences ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -286,11 +378,60 @@
 (rule (lower (udiv $I32 x y))
   (if-let true (use_idiv))
   (gen_udiv (put_in_reg x) (put_in_reg y)))
+(rule (lower (urem $I32 x y))
+  (if-let true (use_idiv))
+  (gen_urem (put_in_reg x) (put_in_reg y)))
+(rule (lower (srem $I32 x y))
+  (if-let true (use_idiv))
+  (gen_srem (put_in_reg x) (put_in_reg y)))
 
 ;;;; Counting / byte-swap / bit-reverse ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule (lower (clz $I32 x))
   (bit_rr (BitOp.Clz) (put_in_reg x)))
+;; Narrow `clz`: count on the zero-extended value and subtract the padding.
+(rule (lower (clz $I8 x))
+  (alu_rr_imm (ALUOp.Sub) (bit_rr (BitOp.Clz) (ext_rr (ExtOp.Uxtb) (put_in_reg x))) 24))
+(rule (lower (clz $I16 x))
+  (alu_rr_imm (ALUOp.Sub) (bit_rr (BitOp.Clz) (ext_rr (ExtOp.Uxth) (put_in_reg x))) 16))
+
+;; `ctz` is `clz` of the bit-reversed value; narrow values get a sentinel bit
+;; just above their width so that `ctz(0)` is the width.
+(rule (lower (ctz $I32 x))
+  (ctz_i32 (put_in_reg x)))
+(rule (lower (ctz $I8 x))
+  (ctz_i32 (alu_rr_imm (ALUOp.Orr) (put_in_reg x) 0x100)))
+(rule (lower (ctz $I16 x))
+  (ctz_i32 (alu_rr_imm (ALUOp.Orr) (put_in_reg x) 0x10000)))
+
+(rule (lower (popcnt $I32 x))
+  (popcnt_i32 (put_in_reg x)))
+(rule (lower (popcnt $I8 x))
+  (popcnt_i32 (ext_rr (ExtOp.Uxtb) (put_in_reg x))))
+(rule (lower (popcnt $I16 x))
+  (popcnt_i32 (ext_rr (ExtOp.Uxth) (put_in_reg x))))
+
+;; `min`/`max` for narrow and 32-bit integers: compare and select.
+(rule (lower (smax (fits_in_32 ty) x y)) (minmax_32 ty true (Cond.Gt) x y))
+(rule (lower (smin (fits_in_32 ty) x y)) (minmax_32 ty true (Cond.Lt) x y))
+(rule (lower (umax (fits_in_32 ty) x y)) (minmax_32 ty false (Cond.Hi) x y))
+(rule (lower (umin (fits_in_32 ty) x y)) (minmax_32 ty false (Cond.Lo) x y))
+
+;; High half of a 32x32 -> 64-bit multiply (`umull`/`smull`); narrow types
+;; multiply their extended operands and shift the product down.
+(rule (lower (umulhi $I32 x y))
+  (vr_hi (umull (put_in_reg x) (put_in_reg y))))
+(rule (lower (smulhi $I32 x y))
+  (vr_hi (smull (put_in_reg x) (put_in_reg y))))
+(rule (lower (umulhi $I16 x y))
+  (gen_shift_imm (ShiftOp.Lsr) (mul (ext_rr (ExtOp.Uxth) (put_in_reg x)) (ext_rr (ExtOp.Uxth) (put_in_reg y))) 16))
+(rule (lower (smulhi $I16 x y))
+  (gen_shift_imm (ShiftOp.Asr) (mul (ext_rr (ExtOp.Sxth) (put_in_reg x)) (ext_rr (ExtOp.Sxth) (put_in_reg y))) 16))
+(rule (lower (umulhi $I8 x y))
+  (gen_shift_imm (ShiftOp.Lsr) (mul (ext_rr (ExtOp.Uxtb) (put_in_reg x)) (ext_rr (ExtOp.Uxtb) (put_in_reg y))) 8))
+(rule (lower (smulhi $I8 x y))
+  (gen_shift_imm (ShiftOp.Asr) (mul (ext_rr (ExtOp.Sxtb) (put_in_reg x)) (ext_rr (ExtOp.Sxtb) (put_in_reg y))) 8))
+
 (rule (lower (bswap $I32 x))
   (bit_rr (BitOp.Rev) (put_in_reg x)))
 (rule (lower (bswap $I16 x))
@@ -335,17 +476,19 @@
 
 ;; Generic select: branch on whether the condition value is non-zero.
 (rule (lower (select (fits_in_32 _) c a b))
-  (let ((_ Unit (emit_side_effect (cmp_imm (put_in_reg c) 0))))
-    (csel (Cond.Ne) (put_in_reg a) (put_in_reg b))))
+  (let ((ra Reg (put_in_reg a))
+        (rb Reg (put_in_reg b))
+        (cond Cond (is_nonzero_cmp c)))
+    (csel cond ra rb)))
 
 ;; 64-bit select: pick each half of the pair. The operands are materialized
 ;; before the compare so nothing clobbers the flags in between.
 (rule 4 (lower (select $I64 c a b))
   (let ((av ValueRegs (put_in_regs a))
         (bv ValueRegs (put_in_regs b))
-        (_ Unit (emit_side_effect (cmp_imm (put_in_reg c) 0))))
-    (value_regs (csel (Cond.Ne) (vr_lo av) (vr_lo bv))
-                (csel (Cond.Ne) (vr_hi av) (vr_hi bv)))))
+        (cond Cond (is_nonzero_cmp c)))
+    (value_regs (csel cond (vr_lo av) (vr_lo bv))
+                (csel cond (vr_hi av) (vr_hi bv)))))
 
 ;;;; Shifts: `ishl` / `ushr` / `sshr` / `rotr` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -363,6 +506,11 @@
   (gen_shift_imm (ShiftOp.Asr) (put_in_reg x) n))
 (rule (lower (sshr $I32 x y))
   (shift_reg (ShiftOp.Asr) (put_in_reg x) y))
+
+(rule 1 (lower (rotl $I32 x (iconst _ (u64_from_imm64 n))))
+  (gen_shift_imm (ShiftOp.Ror) (put_in_reg x) (u64_neg n)))
+(rule (lower (rotl $I32 x y))
+  (rotl_reg_32 (put_in_reg x) (shift_amount y)))
 
 (rule 1 (lower (rotr $I32 x (iconst _ (u64_from_imm64 n))))
   (gen_shift_imm (ShiftOp.Ror) (put_in_reg x) n))
@@ -400,9 +548,11 @@
   (arm_store (put_in_reg val) (amode addr offset) (StoreKind.Word)))
 
 (rule (lower (istore8 flags val addr offset))
-  (arm_store (put_in_reg val) (amode addr offset) (StoreKind.Byte)))
+  (arm_store (vr_lo (put_in_regs val)) (amode addr offset) (StoreKind.Byte)))
 (rule (lower (istore16 flags val addr offset))
-  (arm_store (put_in_reg val) (amode addr offset) (StoreKind.Half)))
+  (arm_store (vr_lo (put_in_regs val)) (amode addr offset) (StoreKind.Half)))
+(rule (lower (istore32 flags val addr offset))
+  (arm_store (vr_lo (put_in_regs val)) (amode addr offset) (StoreKind.Word)))
 
 ;;;; `return` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -505,7 +655,5 @@
 
 ;; Generic `brif`: branch when the value is non-zero.
 (rule (lower_branch (brif v _ _) (two_targets taken not_taken))
-  (emit_side_effect
-    (side_effect_concat
-      (cmp_imm (put_in_reg v) 0)
-      (cond_br (Cond.Ne) taken not_taken))))
+  (let ((cond Cond (is_nonzero_cmp v)))
+    (emit_side_effect (cond_br cond taken not_taken))))

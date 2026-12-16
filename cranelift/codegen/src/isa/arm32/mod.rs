@@ -19,7 +19,7 @@ use alloc::{boxed::Box, vec::Vec};
 use core::fmt;
 use cranelift_assembler_arm32 as asm;
 use cranelift_control::ControlPlane;
-use target_lexicon::{Architecture, Triple};
+use target_lexicon::{Architecture, ArmArchitecture, Triple};
 
 mod abi;
 pub(crate) mod inst;
@@ -36,6 +36,9 @@ pub struct Arm32Backend {
     /// The instruction set being emitted: Thumb-2 if the `thumb_mode` flag is
     /// set or the triple is a `thumb*` one, else A32.
     mode: asm::Mode,
+    /// Whether the hardware integer divide is available: the `has_idiv`
+    /// setting, or implied by an M-profile / ARMv8 triple.
+    has_idiv: bool,
 }
 
 impl Arm32Backend {
@@ -47,6 +50,28 @@ impl Arm32Backend {
     ) -> Arm32Backend {
         let thumb = isa_flags.thumb_mode()
             || matches!(triple.architecture, Architecture::Arm(arm) if arm.is_thumb());
+        let has_idiv = isa_flags.has_idiv()
+            || matches!(
+                triple.architecture,
+                Architecture::Arm(
+                    ArmArchitecture::Armv7m
+                        | ArmArchitecture::Armv7ve
+                        | ArmArchitecture::Armv8
+                        | ArmArchitecture::Armv8a
+                        | ArmArchitecture::Armv8_1a
+                        | ArmArchitecture::Armv8_2a
+                        | ArmArchitecture::Armv8_3a
+                        | ArmArchitecture::Armv8_4a
+                        | ArmArchitecture::Armv8_5a
+                        | ArmArchitecture::Armv8mBase
+                        | ArmArchitecture::Armv8mMain
+                        | ArmArchitecture::Armv8r
+                        | ArmArchitecture::Thumbv7em
+                        | ArmArchitecture::Thumbv7m
+                        | ArmArchitecture::Thumbv8mBase
+                        | ArmArchitecture::Thumbv8mMain
+                )
+            );
         Arm32Backend {
             triple,
             flags,
@@ -56,7 +81,13 @@ impl Arm32Backend {
             } else {
                 asm::Mode::A32
             },
+            has_idiv,
         }
+    }
+
+    /// Whether the hardware `sdiv`/`udiv` instructions may be used.
+    pub(crate) fn has_idiv(&self) -> bool {
+        self.has_idiv
     }
 
     /// The instruction set this backend emits.

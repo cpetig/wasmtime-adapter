@@ -400,6 +400,9 @@
     (Load (rt WritableReg) (mem AMode) (kind LoadKind))
     ;; A store of the given kind.
     (Store (rt Reg) (mem AMode) (kind StoreKind))
+    ;; Compute the address denoted by an addressing mode into `rd`
+    ;; (`add rd, base, #offset`, or `add rd, base, index`).
+    (LoadAddr (rd WritableReg) (mem AMode))
 
     ;; `push {reglist}` (STMDB sp!). The register list is a 16-bit mask.
     (Push (reg_list u32))
@@ -549,6 +552,13 @@
 (decl gen_udiv (Reg Reg) Reg)
 (extern constructor gen_udiv gen_udiv)
 
+;; Unsigned/signed remainder (`x - (x / y) * y`) with the divide-by-zero check;
+;; `INT_MIN % -1` is 0 because the hardware `sdiv` wraps instead of trapping.
+(decl gen_urem (Reg Reg) Reg)
+(extern constructor gen_urem gen_urem)
+(decl gen_srem (Reg Reg) Reg)
+(extern constructor gen_srem gen_srem)
+
 ;;;; Bit operations and extends ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (decl bit_rr (BitOp Reg) Reg)
@@ -562,6 +572,11 @@
   (let ((rd WritableReg (temp_writable_reg $I32))
         (_ Unit (emit (MInst.ExtRR op rd rm))))
     rd))
+
+;; Widen a narrow (i8/i16) value in a register to 32 bits, sign- or
+;; zero-extending per the flag; i32 is returned unchanged.
+(decl extend_narrow (Type bool Reg) Reg)
+(extern constructor extend_narrow extend_narrow)
 
 ;;;; Conditional select ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -578,6 +593,57 @@
 (decl udf (TrapCode) SideEffectNoResult)
 (rule (udf code)
   (SideEffectNoResult.Inst (MInst.Udf code)))
+
+;; Conditionally trap on the current flags (`b<!cond> 1f; udf; 1:`).
+(decl trap_if (Cond TrapCode) SideEffectNoResult)
+(rule (trap_if cond code)
+  (SideEffectNoResult.Inst (MInst.TrapIf cond code)))
+
+;; The opposite of a condition.
+(decl cond_invert (Cond) Cond)
+(extern constructor cond_invert cond_invert)
+
+;; Emit a compare of a value against zero and return the condition that holds
+;; when the value is non-zero. An `icmp` feeding the value is fused into the
+;; compare itself.
+(decl is_nonzero_cmp (Value) Cond)
+(rule (is_nonzero_cmp v @ (value_type $I32))
+  (let ((_ Unit (emit_side_effect (cmp_imm (put_in_reg v) 0))))
+    (Cond.Ne)))
+(rule (is_nonzero_cmp v @ (value_type $I8))
+  (let ((_ Unit (emit_side_effect (SideEffectNoResult.Inst (MInst.CmpRImm (CmpOp.Tst) (put_in_reg v) 255)))))
+    (Cond.Ne)))
+(rule (is_nonzero_cmp v @ (value_type $I16))
+  (let ((_ Unit (emit_side_effect (cmp_imm (ext_rr (ExtOp.Uxth) (put_in_reg v)) 0))))
+    (Cond.Ne)))
+;; `orrs` of the two halves is zero exactly when the 64-bit value is.
+(rule (is_nonzero_cmp v @ (value_type $I64))
+  (let ((regs ValueRegs (put_in_regs v))
+        (_ Reg (alu_rrr_flags (ALUOp.Orr) (vr_lo regs) (vr_hi regs))))
+    (Cond.Ne)))
+(rule 1 (is_nonzero_cmp (icmp _ cc a @ (value_type (fits_in_32 _)) b))
+  (emit_icmp_cmp cc a b))
+(rule 2 (is_nonzero_cmp (icmp _ cc a @ (value_type $I64) b))
+  (lower_icmp_i64 cc (put_in_regs a) (put_in_regs b)))
+
+;;;; Stack and frame addresses ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl compute_stack_addr (StackSlot Offset32) Reg)
+(rule (compute_stack_addr stack_slot offset)
+  (let ((dst WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (abi_stackslot_addr dst stack_slot offset))))
+    dst))
+
+;; The frame and stack pointers (fixed registers, never allocated).
+(decl fp_reg () Reg)
+(extern constructor fp_reg fp_reg)
+(decl sp_reg () Reg)
+(extern constructor sp_reg sp_reg)
+
+;; Copy a fixed register. (`add rd, r, #0` rather than a `mov`, because
+;; regalloc requires the source of a move to be a virtual register.)
+(decl mov_from_preg (Reg) Reg)
+(rule (mov_from_preg r) (alu_rr_imm (ALUOp.Add) r 0))
 
 ;;;; Barriers ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -802,6 +868,21 @@
 
 ;;;; Shifts ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; Shift/rotate by a register amount without masking it: only the low byte of
+;; `rs` is used, and (except for rotates) amounts of 32 or more give 0 (or the
+;; sign fill for `asr`).
+(decl shift_reg_raw (ShiftOp Reg Reg) Reg)
+(rule (shift_reg_raw op rm rs)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.ShiftReg op rd rm rs))))
+    rd))
+
+;; `rd = rm` rotated left by a register amount: `ror rm, -amount` (a register
+;; rotate uses its amount modulo 32).
+(decl rotl_reg_32 (Reg Reg) Reg)
+(rule (rotl_reg_32 rm amt)
+  (shift_reg_raw (ShiftOp.Ror) rm (rsb_imm amt 0)))
+
 ;; Shift/rotate by a constant amount. Handles the Cranelift "modulo width"
 ;; semantics (and the shift-by-zero special case) in Rust.
 (decl gen_shift_imm (ShiftOp Reg u64) Reg)
@@ -811,7 +892,7 @@
 ;; Cranelift's modulo-width semantics.
 (decl shift_reg (ShiftOp Reg Value) Reg)
 (rule (shift_reg op rm amount)
-  (let ((masked Reg (alu_rr_imm (ALUOp.And) (put_in_reg amount) 31))
+  (let ((masked Reg (alu_rr_imm (ALUOp.And) (shift_amount amount) 31))
         (rd WritableReg (temp_writable_reg $I32))
         (_ Unit (emit (MInst.ShiftReg op rd rm masked))))
     rd))
@@ -875,6 +956,202 @@
         (hi1 Reg (mla xlo yhi (writable_reg_to_reg hi0)))
         (hi2 Reg (mla xhi ylo hi1)))
     (value_regs (writable_reg_to_reg lo) hi2)))
+
+;; 32x32 -> 64 multiplies, returning the (lo, hi) pair.
+(decl umull (Reg Reg) ValueRegs)
+(rule (umull a b)
+  (let ((lo WritableReg (temp_writable_reg $I32))
+        (hi WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Umull lo hi a b))))
+    (value_regs (writable_reg_to_reg lo) (writable_reg_to_reg hi))))
+
+(decl smull (Reg Reg) ValueRegs)
+(rule (smull a b)
+  (let ((lo WritableReg (temp_writable_reg $I32))
+        (hi WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Smull lo hi a b))))
+    (value_regs (writable_reg_to_reg lo) (writable_reg_to_reg hi))))
+
+;; `adc rd, rn, #0`: add the carry flag into a register.
+(decl add_carry (Reg) Reg)
+(rule (add_carry rn) (alu_rr_imm (ALUOp.Adc) rn 0))
+
+;; High 64 bits of the unsigned 64x64 -> 128 product, from four 32x32 -> 64
+;; partial products x = xh:xl, y = yh:yl:
+;;   hi = xh*yh + hi(xl*yh) + hi(xh*yl) + carry
+;; where `carry` (0..2) counts the carries out of
+;; lo(xl*yh) + lo(xh*yl) + hi(xl*yl).
+(decl umulhi_i64 (ValueRegs ValueRegs) ValueRegs)
+(rule (umulhi_i64 x y)
+  (let ((zero Reg (gen_constant 0))
+        (p0 ValueRegs (umull (vr_lo x) (vr_lo y)))
+        (p1 ValueRegs (umull (vr_lo x) (vr_hi y)))
+        (p2 ValueRegs (umull (vr_hi x) (vr_lo y)))
+        (p3 ValueRegs (umull (vr_hi x) (vr_hi y)))
+        (t1 Reg (alu_rrr_flags (ALUOp.Add) (vr_hi p0) (vr_lo p1)))
+        (c1 Reg (add_carry zero))
+        (_t2 Reg (alu_rrr_flags (ALUOp.Add) t1 (vr_lo p2)))
+        (c2 Reg (add_carry c1))
+        (l1 Reg (alu_rrr_flags (ALUOp.Add) (vr_lo p3) (vr_hi p1)))
+        (h1 Reg (add_carry (vr_hi p3)))
+        (l2 Reg (alu_rrr_flags (ALUOp.Add) l1 (vr_hi p2)))
+        (h2 Reg (add_carry h1))
+        (l3 Reg (alu_rrr_flags (ALUOp.Add) l2 c2))
+        (h3 Reg (add_carry h2)))
+    (value_regs l3 h3)))
+
+;; Signed: correct the unsigned product by subtracting `y` when `x < 0` and `x`
+;; when `y < 0` (from the high 64 bits).
+(decl smulhi_i64 (ValueRegs ValueRegs) ValueRegs)
+(rule (smulhi_i64 x y)
+  (let ((u ValueRegs (umulhi_i64 x y))
+        (mx Reg (gen_shift_imm (ShiftOp.Asr) (vr_hi x) 31))
+        (my Reg (gen_shift_imm (ShiftOp.Asr) (vr_hi y) 31))
+        (cy ValueRegs (value_regs (alu_rrr (ALUOp.And) mx (vr_lo y))
+                                  (alu_rrr (ALUOp.And) mx (vr_hi y))))
+        (cx ValueRegs (value_regs (alu_rrr (ALUOp.And) my (vr_lo x))
+                                  (alu_rrr (ALUOp.And) my (vr_hi x))))
+        (r ValueRegs (sub_i64 u cy)))
+    (sub_i64 r cx)))
+
+;; 64-bit negation: `0 - x`.
+(decl neg_i64 (ValueRegs) ValueRegs)
+(rule (neg_i64 x)
+  (let ((zero Reg (gen_constant 0)))
+    (sub_i64 (value_regs zero zero) x)))
+
+;; 64-bit shifts and rotates by a register amount (masked to 0..63). These are
+;; branch-free: a register-specified `lsl`/`lsr` by 32 or more (up to 255)
+;; yields zero, so out-of-range "partial" terms drop out of the `orr`s.
+(decl i64_shl_reg (ValueRegs Reg) ValueRegs)
+(rule (i64_shl_reg x amt)
+  (let ((n Reg (alu_rr_imm (ALUOp.And) amt 63))
+        (c32 Reg (alu_rr_imm (ALUOp.Rsb) n 32))
+        (nm32 Reg (alu_rr_imm (ALUOp.Sub) n 32))
+        (lo Reg (shift_reg_raw (ShiftOp.Lsl) (vr_lo x) n))
+        (h1 Reg (shift_reg_raw (ShiftOp.Lsl) (vr_hi x) n))
+        (h2 Reg (shift_reg_raw (ShiftOp.Lsr) (vr_lo x) c32))
+        (h3 Reg (shift_reg_raw (ShiftOp.Lsl) (vr_lo x) nm32))
+        (hi Reg (alu_rrr (ALUOp.Orr) (alu_rrr (ALUOp.Orr) h1 h2) h3)))
+    (value_regs lo hi)))
+
+(decl i64_ushr_reg (ValueRegs Reg) ValueRegs)
+(rule (i64_ushr_reg x amt)
+  (let ((n Reg (alu_rr_imm (ALUOp.And) amt 63))
+        (c32 Reg (alu_rr_imm (ALUOp.Rsb) n 32))
+        (nm32 Reg (alu_rr_imm (ALUOp.Sub) n 32))
+        (hi Reg (shift_reg_raw (ShiftOp.Lsr) (vr_hi x) n))
+        (l1 Reg (shift_reg_raw (ShiftOp.Lsr) (vr_lo x) n))
+        (l2 Reg (shift_reg_raw (ShiftOp.Lsl) (vr_hi x) c32))
+        (l3 Reg (shift_reg_raw (ShiftOp.Lsr) (vr_hi x) nm32))
+        (lo Reg (alu_rrr (ALUOp.Orr) (alu_rrr (ALUOp.Orr) l1 l2) l3)))
+    (value_regs lo hi)))
+
+;; Arithmetic shift right: the `n - 32` term would sign-fill for small `n`, so
+;; it is selected only when `n >= 32`.
+(decl i64_sshr_reg (ValueRegs Reg) ValueRegs)
+(rule (i64_sshr_reg x amt)
+  (let ((n Reg (alu_rr_imm (ALUOp.And) amt 63))
+        (c32 Reg (alu_rr_imm (ALUOp.Rsb) n 32))
+        (nm32 Reg (alu_rr_imm (ALUOp.Sub) n 32))
+        (hi Reg (shift_reg_raw (ShiftOp.Asr) (vr_hi x) n))
+        (l1 Reg (shift_reg_raw (ShiftOp.Lsr) (vr_lo x) n))
+        (l2 Reg (shift_reg_raw (ShiftOp.Lsl) (vr_hi x) c32))
+        (small Reg (alu_rrr (ALUOp.Orr) l1 l2))
+        (big Reg (shift_reg_raw (ShiftOp.Asr) (vr_hi x) nm32))
+        (_ Unit (emit_side_effect (cmp_imm n 32))))
+    (value_regs (csel (Cond.Hs) big small) hi)))
+
+(decl i64_rotr_reg (ValueRegs Reg) ValueRegs)
+(rule (i64_rotr_reg x amt)
+  (let ((n Reg (alu_rr_imm (ALUOp.And) amt 63))
+        (c32 Reg (alu_rr_imm (ALUOp.Rsb) n 32))
+        (nm32 Reg (alu_rr_imm (ALUOp.Sub) n 32))
+        (c64 Reg (alu_rr_imm (ALUOp.Rsb) n 64))
+        (l1 Reg (shift_reg_raw (ShiftOp.Lsr) (vr_lo x) n))
+        (l2 Reg (shift_reg_raw (ShiftOp.Lsl) (vr_hi x) c32))
+        (l3 Reg (shift_reg_raw (ShiftOp.Lsr) (vr_hi x) nm32))
+        (l4 Reg (shift_reg_raw (ShiftOp.Lsl) (vr_lo x) c64))
+        (h1 Reg (shift_reg_raw (ShiftOp.Lsr) (vr_hi x) n))
+        (h2 Reg (shift_reg_raw (ShiftOp.Lsl) (vr_lo x) c32))
+        (h3 Reg (shift_reg_raw (ShiftOp.Lsr) (vr_lo x) nm32))
+        (h4 Reg (shift_reg_raw (ShiftOp.Lsl) (vr_hi x) c64))
+        (lo Reg (alu_rrr (ALUOp.Orr) (alu_rrr (ALUOp.Orr) l1 l2) (alu_rrr (ALUOp.Orr) l3 l4)))
+        (hi Reg (alu_rrr (ALUOp.Orr) (alu_rrr (ALUOp.Orr) h1 h2) (alu_rrr (ALUOp.Orr) h3 h4))))
+    (value_regs lo hi)))
+
+(decl i64_rotl_reg (ValueRegs Reg) ValueRegs)
+(rule (i64_rotl_reg x amt)
+  (i64_rotr_reg x (rsb_imm amt 0)))
+
+;; Negation of an amount for rotates: `-n` masked by the callee's width.
+(decl pure u64_neg (u64) u64)
+(extern constructor u64_neg u64_neg)
+
+;; The (low) register of a shift amount of any integer type.
+(decl shift_amount (Value) Reg)
+(rule (shift_amount v) (vr_lo (put_in_regs v)))
+
+;; `clz`/`ctz`/`popcnt` helpers.
+;; 64-bit `clz`: `clz(hi)` if `hi != 0`, else `32 + clz(lo)`.
+(decl clz_i64 (ValueRegs) ValueRegs)
+(rule (clz_i64 x)
+  (let ((chi Reg (bit_rr (BitOp.Clz) (vr_hi x)))
+        (clo Reg (bit_rr (BitOp.Clz) (vr_lo x)))
+        (clo32 Reg (alu_rr_imm (ALUOp.Add) clo 32))
+        (_ Unit (emit_side_effect (cmp_imm (vr_hi x) 0))))
+    (value_regs (csel (Cond.Ne) chi clo32) (gen_constant 0))))
+
+;; `ctz(x) = clz(rbit(x))`; for 64 bits `ctz(lo)` if `lo != 0`, else
+;; `32 + ctz(hi)` (and `ctz(lo)` is already 32 when `lo == 0`).
+(decl ctz_i32 (Reg) Reg)
+(rule (ctz_i32 x)
+  (bit_rr (BitOp.Clz) (bit_rr (BitOp.Rbit) x)))
+
+(decl ctz_i64 (ValueRegs) ValueRegs)
+(rule (ctz_i64 x)
+  (let ((clo Reg (ctz_i32 (vr_lo x)))
+        (chi Reg (ctz_i32 (vr_hi x)))
+        (chi32 Reg (alu_rr_imm (ALUOp.Add) chi 32))
+        (_ Unit (emit_side_effect (cmp_imm (vr_lo x) 0))))
+    (value_regs (csel (Cond.Ne) clo chi32) (gen_constant 0))))
+
+;; Population count of a 32-bit register (the classic SWAR sequence).
+(decl popcnt_i32 (Reg) Reg)
+(rule (popcnt_i32 x)
+  (let ((m1 Reg (alu_op_imm (ALUOp.And) (gen_shift_imm (ShiftOp.Lsr) x 1) 0x55555555))
+        (a Reg (alu_rrr (ALUOp.Sub) x m1))
+        (c33 Reg (gen_constant 0x33333333))
+        (b1 Reg (alu_rrr (ALUOp.And) a c33))
+        (b2 Reg (alu_rrr (ALUOp.And) (gen_shift_imm (ShiftOp.Lsr) a 2) c33))
+        (b Reg (alu_rrr (ALUOp.Add) b1 b2))
+        (c Reg (alu_op_imm (ALUOp.And)
+                 (alu_rrr (ALUOp.Add) b (gen_shift_imm (ShiftOp.Lsr) b 4))
+                 0x0f0f0f0f))
+        (d Reg (mul c (gen_constant 0x01010101))))
+    (gen_shift_imm (ShiftOp.Lsr) d 24)))
+
+(decl popcnt_i64 (ValueRegs) ValueRegs)
+(rule (popcnt_i64 x)
+  (value_regs (alu_rrr (ALUOp.Add) (popcnt_i32 (vr_lo x)) (popcnt_i32 (vr_hi x)))
+              (gen_constant 0)))
+
+;; `min`/`max` of (possibly narrow) values: extend per signedness, compare and
+;; select. `cond` holds when `x` should win.
+(decl minmax_32 (Type bool Cond Value Value) Reg)
+(rule (minmax_32 ty signed cond x y)
+  (let ((a Reg (extend_narrow ty signed (put_in_reg x)))
+        (b Reg (extend_narrow ty signed (put_in_reg y)))
+        (_ Unit (emit_side_effect (cmp_rr a b))))
+    (csel cond a b)))
+
+(decl minmax_i64 (IntCC Value Value) ValueRegs)
+(rule (minmax_i64 cc x y)
+  (let ((a ValueRegs (put_in_regs x))
+        (b ValueRegs (put_in_regs y))
+        (cond Cond (lower_icmp_i64 cc a b)))
+    (value_regs (csel cond (vr_lo a) (vr_lo b))
+                (csel cond (vr_hi a) (vr_hi b)))))
 
 ;; Constant shift/rotate of a 64-bit value; the funnel logic is in Rust.
 (decl gen_i64_shift_imm (ShiftOp ValueRegs u64) ValueRegs)

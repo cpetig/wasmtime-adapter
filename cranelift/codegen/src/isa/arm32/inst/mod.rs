@@ -386,6 +386,10 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             mem.get_operands(collector);
             def_if_virtual(collector, rt);
         }
+        Inst::LoadAddr { rd, mem } => {
+            mem.get_operands(collector);
+            def_if_virtual(collector, rd);
+        }
 
         Inst::Call { info, .. } => {
             let CallInfo { uses, defs, .. } = &mut **info;
@@ -1031,6 +1035,9 @@ impl Inst {
                     r(rt.to_reg()),
                     mem.pretty_print()
                 )
+            }
+            Inst::LoadAddr { rd, mem } => {
+                alloc::format!("addr {}, {}", r(rd.to_reg()), mem.pretty_print())
             }
             Inst::Push { reg_list } => alloc::format!("push {}", reglist(*reg_list)),
             Inst::Pop { reg_list } => alloc::format!("pop {}", reglist(*reg_list)),

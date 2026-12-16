@@ -1,0 +1,249 @@
+test compile precise-output
+target armv7 has_idiv thumb_mode
+
+function %trapnz_i32(i32) {
+block0(v0: i32):
+    trapnz v0, user1
+    return
+}
+
+; VCode:
+; block0:
+;   cmp r0, #0
+;   beq 1f ; udf ; 1: ; user1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   cmp.w r0, #0
+;   beq.w #0xa
+;   udf #0 ; trap: user1
+;   bx lr
+
+function %trapz_i32(i32) {
+block0(v0: i32):
+    trapz v0, user1
+    return
+}
+
+; VCode:
+; block0:
+;   cmp r0, #0
+;   bne 1f ; udf ; 1: ; user1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   cmp.w r0, #0
+;   bne.w #0xa
+;   udf #0 ; trap: user1
+;   bx lr
+
+function %trapnz_i8(i8) {
+block0(v0: i8):
+    trapnz v0, user1
+    return
+}
+
+; VCode:
+; block0:
+;   tst r0, #255
+;   beq 1f ; udf ; 1: ; user1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   tst.w r0, #0xff
+;   beq.w #0xa
+;   udf #0 ; trap: user1
+;   bx lr
+
+function %trapz_i16(i16) {
+block0(v0: i16):
+    trapz v0, user1
+    return
+}
+
+; VCode:
+; block0:
+;   uxth r2, r0
+;   cmp r2, #0
+;   bne 1f ; udf ; 1: ; user1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   uxth.w r2, r0
+;   cmp.w r2, #0
+;   bne.w #0xe
+;   udf #0 ; trap: user1
+;   bx lr
+
+function %trapnz_i64(i64) {
+block0(v0: i64):
+    trapnz v0, user1
+    return
+}
+
+; VCode:
+; block0:
+;   orrs r3, r0, r1
+;   beq 1f ; udf ; 1: ; user1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   orrs.w r3, r0, r1
+;   beq.w #0xa
+;   udf #0 ; trap: user1
+;   bx lr
+
+;; An `icmp` operand is fused into the compare.
+function %trapnz_icmp(i32, i32) {
+block0(v0: i32, v1: i32):
+    v2 = icmp ult v0, v1
+    trapnz v2, heap_oob
+    return
+}
+
+; VCode:
+; block0:
+;   cmp r0, r1
+;   bhs 1f ; udf ; 1: ; heap_oob
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   cmp.w r0, r1
+;   bhs.w #0xa
+;   udf #0 ; trap: heap_oob
+;   bx lr
+
+function %trapz_icmp64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = icmp eq v0, v1
+    trapz v2, heap_oob
+    return
+}
+
+; VCode:
+; block0:
+;   eor r0, r0, r2
+;   eor r1, r1, r3
+;   orrs r0, r0, r1
+;   beq 1f ; udf ; 1: ; heap_oob
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   eor.w r0, r0, r2
+;   eor.w r1, r1, r3
+;   orrs.w r0, r0, r1
+;   beq.w #0x12
+;   udf #0 ; trap: heap_oob
+;   bx lr
+
+function %urem(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = urem v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   cmp r1, #0
+;   bne 1f ; udf ; 1: ; int_divz
+;   udiv r2, r0, r1
+;   mls r0, r2, r1, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   cmp.w r1, #0
+;   bne.w #0xa
+;   udf #0 ; trap: int_divz
+;   udiv r2, r0, r1
+;   mls r0, r2, r1, r0
+;   bx lr
+
+function %srem(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = srem v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   cmp r1, #0
+;   bne 1f ; udf ; 1: ; int_divz
+;   sdiv r2, r0, r1
+;   mls r0, r2, r1, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   cmp.w r1, #0
+;   bne.w #0xa
+;   udf #0 ; trap: int_divz
+;   sdiv r2, r0, r1
+;   mls r0, r2, r1, r0
+;   bx lr
+
+function %stack_addr() -> i32 {
+    ss0 = explicit_slot 16
+block0:
+    v0 = stack_addr.i32 ss0+8
+    return v0
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #16
+; block0:
+;   addr r0, [slot, #8]
+;   add sp, sp, #16
+;   pop {fp, lr}
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub.w sp, sp, #0x10
+; block1: ; offset 0xa
+;   add.w r0, sp, #8
+;   add.w sp, sp, #0x10
+;   pop.w {fp, lr}
+;   bx lr
+
+function %stack_addr_large() -> i32 {
+    ss0 = explicit_slot 8192
+block0:
+    v0 = stack_addr.i32 ss0+5000
+    return v0
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #8192
+; block0:
+;   addr r0, [slot, #5000]
+;   add sp, sp, #8192
+;   pop {fp, lr}
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub.w sp, sp, #0x2000
+; block1: ; offset 0xa
+;   movw ip, #0x1388
+;   add.w ip, sp, ip
+;   add.w r0, ip, #0
+;   add.w sp, sp, #0x2000
+;   pop.w {fp, lr}
+;   bx lr
+
