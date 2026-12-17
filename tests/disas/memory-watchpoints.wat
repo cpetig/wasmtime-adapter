@@ -27,11 +27,11 @@
 ;;     sig2 = (i64 vmctx, i8) tail
 ;;     sig3 = (i64 vmctx) tail
 ;;     sig4 = (i64 vmctx, i32, i64, i32, i64, i64) -> i8 tail
-;;     fn0 = colocated u805306368:41 sig0
-;;     fn1 = colocated patchable u1073741824:46 sig1
-;;     fn2 = colocated u805306368:39 sig2
-;;     fn3 = colocated u805306368:40 sig3
-;;     fn4 = colocated u805306368:51 sig4
+;;     fn0 = colocated u805306368:65 sig0
+;;     fn1 = colocated patchable u1073741824:70 sig1
+;;     fn2 = colocated u805306368:63 sig2
+;;     fn3 = colocated u805306368:64 sig3
+;;     fn4 = colocated u805306368:75 sig4
 ;;     stack_limit = gv2, handler = fn0
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i64):

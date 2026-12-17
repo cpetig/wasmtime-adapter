@@ -46,9 +46,9 @@
 ;;     sig2 = (i64 vmctx, i32, i32, i32, i32) -> i32 tail
 ;;     sig3 = (i64 vmctx, i32) -> i8 tail
 ;;     fn0 = colocated u0:0 sig0
-;;     fn1 = colocated u805306368:43 sig1
+;;     fn1 = colocated u805306368:67 sig1
 ;;     fn2 = colocated u805306368:23 sig2
-;;     fn3 = colocated u805306368:44 sig3
+;;     fn3 = colocated u805306368:68 sig3
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):

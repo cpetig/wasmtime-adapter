@@ -5084,10 +5084,15 @@ fn detect_host_feature(feature: &str) -> Option<bool> {
     // vector (bit positions from `arch/arm/include/uapi/asm/hwcap.h`).
     #[cfg(all(target_arch = "arm", target_os = "linux", feature = "runtime"))]
     {
+        const HWCAP_VFP: usize = 1 << 6;
         const HWCAP_IDIVA: usize = 1 << 17;
         const HWCAP_IDIVT: usize = 1 << 18;
         let (hwcap, _) = rustix::param::linux_hwcap();
         return match feature {
+            // Every VFP implementation that Linux runs on has double-precision
+            // registers and instructions; single-precision-only FPUs are
+            // found in microcontrollers.
+            "fp64" => Some(hwcap & HWCAP_VFP != 0),
             // Hardware divide is advertised separately for A32 and T32. The
             // module's `thumb_mode` flag isn't visible here so accept either;
             // all cores that have one of them in practice have both unless
