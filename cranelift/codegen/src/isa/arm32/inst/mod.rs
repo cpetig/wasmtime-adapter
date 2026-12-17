@@ -470,7 +470,7 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
         }
         Inst::StackLimitJump { .. } => {}
         Inst::LabelAddress { dst, .. } => collector.reg_def(dst),
-        Inst::LoadExtName { rd, .. } => {
+        Inst::LoadExtName { rd, .. } | Inst::LoadExtNameNear { rd, .. } => {
             collector.reg_def(rd);
         }
         Inst::CallInd { info, .. } => {
@@ -1165,6 +1165,9 @@ impl Inst {
             Inst::LoadExtName { rd, name, offset } => {
                 alloc::format!("load_ext_name {}, {:?} + {}", r(rd.to_reg()), name, offset)
             }
+            Inst::LoadExtNameNear { rd, name } => {
+                alloc::format!("load_ext_name_near {}, {:?}", r(rd.to_reg()), name)
+            }
             Inst::Jump { dest } => alloc::format!("b {}", dest.to_string()),
             Inst::BrTable { index, targets, .. } => {
                 let (default, entries) = targets.split_first().unwrap();
@@ -1380,6 +1383,8 @@ impl MachInstLabelUse for LabelUse {
         match reloc {
             Reloc::Arm32Call => Some(LabelUse::Branch26),
             Reloc::Arm32ThumbCall => Some(LabelUse::T32Branch24),
+            Reloc::Arm32PCRelAddr => Some(LabelUse::A32LabelAddress),
+            Reloc::Arm32ThumbPCRelAddr => Some(LabelUse::T32LabelAddress),
             _ => None,
         }
     }

@@ -1677,6 +1677,18 @@ impl MachInstEmit for Inst {
                 put_u32(sink, 0);
             }
 
+            Inst::LoadExtNameNear { rd, name } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                let reloc = match mode {
+                    asm::Mode::A32 => Reloc::Arm32PCRelAddr,
+                    asm::Mode::T32 => Reloc::Arm32ThumbPCRelAddr,
+                };
+                sink.add_reloc(reloc, &**name, 0);
+                put(sink, mode, asm::mov::Movw { rd, imm16: 0 });
+                put(sink, mode, asm::mov::Movt { rd, imm16: 0 });
+                put(sink, mode, asm::dp::AddPc { rd });
+            }
+
             Inst::Jump { dest } => {
                 let cur = sink.cur_offset();
                 sink.use_label_at_offset(cur, *dest, branch_use(mode));
@@ -1860,6 +1872,7 @@ impl MachInstEmit for Inst {
                 | Inst::AtomicCas64 { .. }
                 | Inst::AtomicStore64 { .. }
                 | Inst::LoadExtName { .. }
+                | Inst::LoadExtNameNear { .. }
         );
         let end = sink.cur_offset();
         debug_assert!(

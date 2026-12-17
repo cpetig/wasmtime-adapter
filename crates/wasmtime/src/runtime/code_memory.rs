@@ -30,6 +30,7 @@ pub struct CodeMemory {
     registered: bool,
     enable_branch_protection: bool,
     needs_executable: bool,
+    thumb: bool,
     #[cfg(feature = "debug-builtins")]
     has_native_debug_info: bool,
     custom_code_memory: Option<Arc<dyn CustomCodeMemory>>,
@@ -140,6 +141,12 @@ impl CodeMemory {
         let sections = header
             .sections(endian, mmap_data)
             .context("failed to parse sections table")?;
+
+        // 32-bit Arm code in Thumb mode is entered through addresses with
+        // bit 0 set, which is recorded in the object's `e_flags`.
+        let thumb = header
+            .e_flags(endian)
+            .contains(obj::EF_WASMTIME_ARM32_THUMB);
 
         let mut text = 0..0;
         let mut unwind = 0..0;
@@ -274,6 +281,7 @@ impl CodeMemory {
             enable_branch_protection: enable_branch_protection
                 .ok_or_else(|| format_err!("missing `{}` section", obj::ELF_WASM_BTI))?,
             needs_executable,
+            thumb,
             #[cfg(feature = "debug-builtins")]
             has_native_debug_info,
             custom_code_memory: engine.custom_code_memory().cloned(),
@@ -291,6 +299,30 @@ impl CodeMemory {
             wasm_bytecode,
             wasm_bytecode_ends,
         })
+    }
+
+    /// Whether the code in this memory is Thumb-2 (32-bit Arm) code, meaning
+    /// that function pointers to it must have bit 0 set.
+    #[inline]
+    pub fn is_thumb(&self) -> bool {
+        self.thumb
+    }
+
+    /// Converts the address of a function within this code's text section to a
+    /// pointer that can be called.
+    ///
+    /// This is the identity except for Thumb code where bit 0 is set to make
+    /// the `bx`/`blx` that eventually calls this stay in Thumb state. This is
+    /// the one place that has this knowledge; the inverse (PCs observed at
+    /// runtime, e.g. return addresses or exception handler addresses, have
+    /// bit 0 clear when used for lookups) is handled by the unwinder.
+    #[inline]
+    pub fn code_ptr_to_func_ptr<T>(&self, ptr: *const T) -> *const T {
+        if self.thumb {
+            ptr.map_addr(|a| a | 1)
+        } else {
+            ptr
+        }
     }
 
     /// Returns a reference to the underlying `MmapVec` this memory owns.

@@ -458,6 +458,13 @@
                  (name BoxExternalName)
                  (offset i64))
 
+    ;; Compute the address of a nearby (same image) function into `rd`
+    ;; position-independently, as a `movw; movt; add rd, rd, pc` sequence
+    ;; carrying an `Arm32PCRelAddr`/`Arm32ThumbPCRelAddr` relocation. In Thumb
+    ;; mode the result has bit 0 set.
+    (LoadExtNameNear (rd WritableReg)
+                     (name BoxExternalName))
+
     ;; An unconditional branch to a label (`b`).
     (Jump (dest MachLabel))
 
@@ -1347,6 +1354,13 @@
 (rule (load_ext_name name offset)
   (let ((rd WritableReg (temp_writable_reg $I32))
         (_ Unit (emit (MInst.LoadExtName rd name offset))))
+    rd))
+
+;; Like `load_ext_name` but position-independent, for colocated functions.
+(decl load_ext_name_near (ExternalName) Reg)
+(rule (load_ext_name_near name)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.LoadExtNameNear rd name))))
     rd))
 
 (decl call_ind_impl (BoxCallIndInfo VfpArgs) SideEffectNoResult)

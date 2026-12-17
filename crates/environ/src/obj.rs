@@ -25,6 +25,18 @@ pub const EF_WASMTIME_PULLEY32: object::elf::FileFlags = object::elf::FileFlags(
 /// pulley64
 pub const EF_WASMTIME_PULLEY64: object::elf::FileFlags = object::elf::FileFlags(1 << 3);
 
+/// Flag for the `e_flags` field in the ELF header indicating compiled code for
+/// 32-bit Arm (A32 or Thumb-2).
+///
+/// Like Pulley, such objects are written as 64-bit ELF files (pretending to be
+/// riscv64) since that's the only ELF flavor Wasmtime parses.
+pub const EF_WASMTIME_ARM32: object::elf::FileFlags = object::elf::FileFlags(1 << 4);
+
+/// Flag for the `e_flags` field in the ELF header, in addition to
+/// [`EF_WASMTIME_ARM32`], indicating that the code is encoded as Thumb-2 and
+/// so addresses of functions must have bit 0 set to be called.
+pub const EF_WASMTIME_ARM32_THUMB: object::elf::FileFlags = object::elf::FileFlags(1 << 5);
+
 /// Flag for the `sh_flags` field in the ELF text section that indicates that
 /// the text section does not itself need to be executable. This is used for the
 /// Pulley target, for example, to indicate that it does not need to be made
