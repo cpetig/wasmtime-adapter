@@ -13,7 +13,8 @@ use crate::ir::{
 };
 use crate::isa::arm32::Arm32Backend;
 use crate::isa::arm32::inst::{
-    ALUOp, BfxOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize, ReturnCallInfo, ShiftOp, VfpArgs,
+    ALUOp, BfxOp, BitOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize, ReturnCallInfo, ShiftOp,
+    VfpArgs,
 };
 #[expect(
     unused_imports,
@@ -192,11 +193,11 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
     }
 
     /// `vcvt.s32/u32.f64` (round toward zero, saturating, NaN is 0) into a GPR.
-    fn fp_to_i32_raw(&mut self, signed: bool, x: Reg) -> Reg {
+    fn fp_to_i32_raw(&mut self, signed: bool, size: FpuSize, x: Reg) -> Reg {
         let s = self.lower_ctx.alloc_tmp(F32).only_reg().unwrap();
         self.lower_ctx.emit(MInst::VcvtToInt {
             signed,
-            size: FpuSize::F64,
+            size,
             rd: s,
             rm: x,
         });
@@ -217,12 +218,8 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
     }
 
     /// `vcmp a, b` and trap with `code` if `cond` holds.
-    fn fp_trap_if(&mut self, a: Reg, b: Reg, cond: Cond, code: TrapCode) {
-        self.lower_ctx.emit(MInst::VcmpMrs {
-            size: FpuSize::F64,
-            rn: a,
-            rm: b,
-        });
+    fn fp_trap_if(&mut self, size: FpuSize, a: Reg, b: Reg, cond: Cond, code: TrapCode) {
+        self.lower_ctx.emit(MInst::VcmpMrs { size, rn: a, rm: b });
         self.lower_ctx.emit(MInst::TrapIf { cond, code });
     }
 
@@ -257,12 +254,12 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
     fn f64_to_u64_raw(&mut self, a: Reg) -> (Reg, Reg) {
         let inv = self.f64_const_raw(0x3DF0_0000_0000_0000); // 2^-32
         let scaled = self.fp_rrr_raw(FpuOp3::Vmul, a, inv);
-        let hi = self.fp_to_i32_raw(false, scaled);
+        let hi = self.fp_to_i32_raw(false, FpuSize::F64, scaled);
         let hi_f = self.i32_to_f64_raw(false, hi);
         let two32 = self.f64_const_raw(0x41F0_0000_0000_0000); // 2^32
         let hi_scaled = self.fp_rrr_raw(FpuOp3::Vmul, hi_f, two32);
         let rest = self.fp_rrr_raw(FpuOp3::Vsub, a, hi_scaled);
-        let lo = self.fp_to_i32_raw(false, rest);
+        let lo = self.fp_to_i32_raw(false, FpuSize::F64, rest);
         (lo, hi)
     }
 
@@ -277,6 +274,11 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
         src: Type,
         x: Reg,
     ) -> ValueRegs {
+        if !self.backend.has_fp64() {
+            // Only `f32` to `i32` is lowered here (see `fcvt_to_int_supported`).
+            debug_assert!(src == F32 && dst == I32);
+            return ValueRegs::one(self.lower_fcvt_f32_to_i32(signed, sat, x));
+        }
         let x = if src == F32 {
             let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
             self.lower_ctx.emit(MInst::VcvtFF {
@@ -293,7 +295,13 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
             // Trap on NaN, then on `x` outside the representable range. (The
             // bounds are exclusive except for the i64 lower bound; the
             // truncated value must be in range.)
-            self.fp_trap_if(x, x, Cond::Vs, TrapCode::BAD_CONVERSION_TO_INTEGER);
+            self.fp_trap_if(
+                FpuSize::F64,
+                x,
+                x,
+                Cond::Vs,
+                TrapCode::BAD_CONVERSION_TO_INTEGER,
+            );
             let (low, low_cond, high) = match (dst, signed) {
                 (I32, true) => (0xC1E0_0000_0020_0000, Cond::Ls, 0x41E0_0000_0000_0000),
                 (I32, false) => (0xBFF0_0000_0000_0000, Cond::Ls, 0x41F0_0000_0000_0000),
@@ -302,13 +310,13 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
                 _ => unreachable!(),
             };
             let low = self.f64_const_raw(low);
-            self.fp_trap_if(x, low, low_cond, TrapCode::INTEGER_OVERFLOW);
+            self.fp_trap_if(FpuSize::F64, x, low, low_cond, TrapCode::INTEGER_OVERFLOW);
             let high = self.f64_const_raw(high);
-            self.fp_trap_if(x, high, Cond::Ge, TrapCode::INTEGER_OVERFLOW);
+            self.fp_trap_if(FpuSize::F64, x, high, Cond::Ge, TrapCode::INTEGER_OVERFLOW);
         }
 
         if dst == I32 {
-            return ValueRegs::one(self.fp_to_i32_raw(signed, x));
+            return ValueRegs::one(self.fp_to_i32_raw(signed, FpuSize::F64, x));
         }
 
         if !signed {
@@ -346,6 +354,114 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
         ValueRegs::two(lo, hi)
     }
 
+    /// An `f32` constant built from its bit pattern in a GPR.
+    fn f32_const_raw(&mut self, bits: u32) -> Reg {
+        let r = generated_code::Context::gen_constant(self, u64::from(bits));
+        self.mov_to_s_raw(r)
+    }
+
+    /// `fcvt_to_{s,u}int{,_sat}` from `f32` to `i32` using single-precision
+    /// instructions only: the bounds are exactly representable as `f32`.
+    fn lower_fcvt_f32_to_i32(&mut self, signed: bool, sat: bool, x: Reg) -> Reg {
+        if !sat {
+            self.fp_trap_if(
+                FpuSize::F32,
+                x,
+                x,
+                Cond::Vs,
+                TrapCode::BAD_CONVERSION_TO_INTEGER,
+            );
+            // The valid range is [-2^31, 2^31) or (-1, 2^32).
+            let (low, low_cond, high) = if signed {
+                (0xCF00_0000, Cond::Mi, 0x4F00_0000)
+            } else {
+                (0xBF80_0000, Cond::Ls, 0x4F80_0000)
+            };
+            let low = self.f32_const_raw(low);
+            self.fp_trap_if(FpuSize::F32, x, low, low_cond, TrapCode::INTEGER_OVERFLOW);
+            let high = self.f32_const_raw(high);
+            self.fp_trap_if(FpuSize::F32, x, high, Cond::Ge, TrapCode::INTEGER_OVERFLOW);
+        }
+        self.fp_to_i32_raw(signed, FpuSize::F32, x)
+    }
+
+    /// `fcvt_from_{s,u}int` of an i64 into an `f32` using single-precision
+    /// instructions only, correctly rounded.
+    ///
+    /// The magnitude is normalized so that its top set bit is bit 31 of a
+    /// 32-bit value `v`, with the bits shifted out folded into bit 0 as a
+    /// sticky bit (below the `f32` rounding position, so it can't change the
+    /// result of the single, correctly-rounded `vcvt.f32.u32` of `v`). The
+    /// result is that times `2^(32 - shift)`, an exact power-of-two scaling
+    /// built in a GPR; for a signed input its sign goes into the scale.
+    fn lower_fcvt_from_int64_f32(&mut self, signed: bool, x: ValueRegs) -> Reg {
+        let (mut lo, mut hi) = (x.regs()[0], x.regs()[1]);
+        let mut sign = None;
+        if signed {
+            let s = self.shift_raw(ShiftOp::Asr, hi, 31);
+            (lo, hi) = self.negate64_if(lo, hi, s);
+            sign = Some(self.alu_imm_raw(ALUOp::And, s, 0x8000_0000));
+        }
+        // With a zero high word the value is `lo * 2^32 / 2^32`: move `lo` up
+        // and account for it in the scale.
+        let zero = generated_code::Context::gen_constant(self, 0);
+        let thirty_two = generated_code::Context::gen_constant(self, 32);
+        self.cmp_imm_raw(hi, 0);
+        let hi = self.csel_raw(Cond::Eq, lo, hi);
+        let lo = self.csel_raw(Cond::Eq, zero, lo);
+        let adjust = self.csel_raw(Cond::Eq, thirty_two, zero);
+
+        let shift = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::BitRR {
+            op: BitOp::Clz,
+            rd: shift,
+            rm: hi,
+        });
+        let shift = shift.to_reg();
+        let shl = |this: &mut Self, op: ShiftOp, rm: Reg, rs: Reg| {
+            let rd = this.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+            this.lower_ctx.emit(MInst::ShiftReg { op, rd, rm, rs });
+            rd.to_reg()
+        };
+        // `(hi:lo) << shift`: `hi_n` is the top word, `lo_n` the rest.
+        let comp = self.alu_imm_raw(ALUOp::Rsb, shift, 32);
+        let hi_up = shl(self, ShiftOp::Lsl, hi, shift);
+        let lo_down = shl(self, ShiftOp::Lsr, lo, comp);
+        let hi_n = self.orr_raw(hi_up, lo_down);
+        let lo_n = shl(self, ShiftOp::Lsl, lo, shift);
+        let one = generated_code::Context::gen_constant(self, 1);
+        self.cmp_imm_raw(lo_n, 0);
+        let sticky = self.csel_raw(Cond::Ne, one, zero);
+        let v = self.orr_raw(hi_n, sticky);
+
+        let s = self.mov_to_s_raw(v);
+        let converted = self.lower_ctx.alloc_tmp(F32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::VcvtFromInt {
+            signed: false,
+            size: FpuSize::F32,
+            rd: converted,
+            rm: s,
+        });
+
+        // The scale `2^(32 - shift - adjust)` as an `f32` bit pattern.
+        let total = self.alu_raw(ALUOp::Add, false, shift, adjust);
+        let exponent = self.alu_imm_raw(ALUOp::Rsb, total, 127 + 32);
+        let mut bits = self.shift_raw(ShiftOp::Lsl, exponent, 23);
+        if let Some(sign) = sign {
+            bits = self.orr_raw(bits, sign);
+        }
+        let scale = self.mov_to_s_raw(bits);
+        let rd = self.lower_ctx.alloc_tmp(F32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::FpuRRR {
+            op: FpuOp3::Vmul,
+            size: FpuSize::F32,
+            rd,
+            rn: converted.to_reg(),
+            rm: scale,
+        });
+        rd.to_reg()
+    }
+
     /// `fcvt_from_{s,u}int` of an i64 into an `f32` or `f64`, correctly rounded.
     ///
     /// The value is `hi * 2^32 + lo` computed in `f64`: both terms are exact
@@ -355,6 +471,10 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
     /// bit (round-to-odd), which makes the `f64` step exact and keeps the
     /// value on the same side of every `f32` rounding boundary.
     fn lower_fcvt_from_int64(&mut self, dst: Type, signed: bool, x: ValueRegs) -> Reg {
+        if !self.backend.has_fp64() {
+            debug_assert!(dst == F32);
+            return self.lower_fcvt_from_int64_f32(signed, x);
+        }
         let (mut lo, hi) = (x.regs()[0], x.regs()[1]);
         if dst == F32 {
             let low_bits = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
@@ -652,6 +772,23 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         rd.to_reg()
     }
 
+    /// Whether double-precision data-processing instructions may be used.
+    fn use_fp64(&mut self) -> bool {
+        self.backend.has_fp64()
+    }
+
+    /// Whether `fcvt_to_{s,u}int{,_sat}` from `src` to `dst` can be lowered:
+    /// without double-precision hardware only `f32` to `i32` can.
+    fn fcvt_to_int_supported(&mut self, dst: Type, src: Type) -> bool {
+        self.backend.has_fp64() || (src == F32 && dst == I32)
+    }
+
+    /// Whether `fcvt_from_{s,u}int` of an i64 to `dst` can be lowered: without
+    /// double-precision hardware only `f32` can.
+    fn fcvt_from_int64_supported(&mut self, dst: Type) -> bool {
+        self.backend.has_fp64() || dst == F32
+    }
+
     /// Whether the hardware integer-divide instructions may be used.
     fn use_idiv(&mut self) -> bool {
         self.backend.has_idiv()
@@ -860,6 +997,18 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
     }
 
     /// `fcopysign` for f64: the sign bit lives in the high word.
+    fn gen_fneg_f64(&mut self, a: Reg) -> Reg {
+        let (lo, hi) = self.mov_from_d_raw(a);
+        let hi = self.alu_imm_raw(ALUOp::Eor, hi, 0x8000_0000);
+        self.mov_to_d_raw(lo, hi)
+    }
+
+    fn gen_fabs_f64(&mut self, a: Reg) -> Reg {
+        let (lo, hi) = self.mov_from_d_raw(a);
+        let hi = self.alu_imm_raw(ALUOp::Bic, hi, 0x8000_0000);
+        self.mov_to_d_raw(lo, hi)
+    }
+
     fn gen_copysign_f64(&mut self, a: Reg, b: Reg) -> Reg {
         let sign_mask = 0x8000_0000;
         let (a_lo, a_hi) = self.mov_from_d_raw(a);

@@ -460,6 +460,36 @@ impl VmovF64Cond {
 }
 impl_encode!(VmovF64Cond, a2, t_same);
 
+/// `vmov<cond>.f32 sd, sm` -- a conditional single-register move, VMOV
+/// (register), ARM ARM encoding A2.
+#[derive(Clone, Copy, Debug)]
+pub struct VmovF32Cond {
+    /// The condition under which the move happens.
+    pub cond: Cond,
+    /// The destination.
+    pub d: SReg,
+    /// The source.
+    pub m: SReg,
+}
+
+impl VmovF32Cond {
+    /// ARM ARM encoding A2.
+    fn a2(&self) -> u32 {
+        let (vd, d) = self.d.split();
+        let (vm, m) = self.m.split();
+        self.cond.a32() | 0x0eb0_0a40 | (vd << 12) | (d << 22) | (m << 5) | vm
+    }
+}
+impl VmovF32Cond {
+    /// T32 encoding T2 of VMOV (register): the A32 word with cond `1110`. The
+    /// condition must be `Al`: use an `IT` block.
+    fn t_same(&self) -> Thumb {
+        t32_uncond(self.cond, "VmovF32Cond");
+        Thumb::Wide((self.a2() & 0x0fff_ffff) | COND_AL)
+    }
+}
+impl_encode!(VmovF32Cond, a2, t_same);
+
 /// `vminnm`/`vmaxnm.f32/.f64 vd, vn, vm` -- VMINNM/VMAXNM (ARMv8, always
 /// unconditional), ARM ARM (DDI 0487) encoding A1.
 #[derive(Clone, Copy, Debug)]

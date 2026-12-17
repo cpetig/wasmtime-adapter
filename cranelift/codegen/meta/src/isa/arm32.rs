@@ -30,5 +30,16 @@ pub(crate) fn define() -> TargetIsa {
         false,
     );
 
+    settings.add_bool(
+        "has_fp64",
+        "Has double-precision floating-point data-processing instructions; \
+         disable for single-precision-only FPUs such as the Cortex-M4F's \
+         FPv4-SP-D16. When disabled f64 values are still held in D registers, \
+         but f64 arithmetic is unsupported in the backend; embedders must \
+         lower it to calls (Wasmtime does).",
+        "",
+        true,
+    );
+
     TargetIsa::new("arm32", settings.build())
 }
