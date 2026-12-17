@@ -8,6 +8,7 @@ target s390x
 target riscv64
 target riscv64 has_c has_zcb
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %a(f32, f32) -> f32 fast {
 block0(v0: f32, v1: f32):

@@ -1,0 +1,37 @@
+test compile precise-output
+target thumbv7em has_idiv
+
+;; A `thumb*` target triple implies `thumb_mode`.
+function %sdiv_imm(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 7
+    v2 = sdiv v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   mov r1, #7
+;   cmp r1, #0
+;   bne 1f ; udf ; 1: ; int_divz
+;   eor r2, r0, #2147483648
+;   add r3, r1, #1
+;   orrs r2, r2, r3
+;   bne 1f ; udf ; 1: ; int_ovf
+;   sdiv r0, r0, r1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   mov.w r1, #7
+;   cmp.w r1, #0
+;   bne.w #0xe
+;   udf #0 ; trap: int_divz
+;   eor r2, r0, #0x80000000
+;   add.w r3, r1, #1
+;   orrs.w r2, r2, r3
+;   bne.w #0x20
+;   udf #0 ; trap: int_ovf
+;   sdiv r0, r0, r1
+;   bx lr
+

@@ -3,6 +3,8 @@ test run
 target x86_64
 target armv7
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
+target armv7 thumb_mode
 
 ;; 64-bit divide/remainder, open-coded as an inline loop (with a `udiv` fast
 ;; path when both operands fit in 32 bits and the hardware has `udiv`).

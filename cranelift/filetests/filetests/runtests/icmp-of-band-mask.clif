@@ -8,6 +8,7 @@ target riscv64
 target pulley32
 target pulley64
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %band_eq_i32_fffffff0_0(i32) -> i8 {
 block0(v0: i32):

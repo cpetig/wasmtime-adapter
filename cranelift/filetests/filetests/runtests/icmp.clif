@@ -21,6 +21,7 @@ target pulley32be
 target pulley64
 target pulley64be
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ; This test is also a regression test for aarch64.
 ; We were not correctly handling the fact that the rhs constant value

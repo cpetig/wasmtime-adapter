@@ -6,6 +6,7 @@ test run
 ; negation is, and a register otherwise.
 target x86_64
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %ne_i32_1(i32) -> i8 {
 block0(v0: i32):

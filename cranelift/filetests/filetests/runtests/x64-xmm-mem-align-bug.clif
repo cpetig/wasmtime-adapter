@@ -3,6 +3,7 @@ set enable_llvm_abi_extensions
 target x86_64
 target x86_64 has_avx
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ; Regression test for unaligned loads to xmm registers when relying on automatic
 ; conversion to XmmMem arguments in ISLE.

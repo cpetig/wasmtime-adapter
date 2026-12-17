@@ -1,0 +1,10 @@
+;; M-profile cores have no `ldrexd` and `strexd`: compilation must fail instead
+;; of emitting them.
+test compile expect-fail
+target thumbv7em
+
+function %atomic_load_i64(i32) -> i64 {
+block0(v0: i32):
+    v1 = atomic_load.i64 v0
+    return v1
+}

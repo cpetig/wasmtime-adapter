@@ -8,6 +8,7 @@ target s390x
 target riscv64
 target riscv64 has_c has_zcb
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 
 function %callee_i64(i64) -> i64 {

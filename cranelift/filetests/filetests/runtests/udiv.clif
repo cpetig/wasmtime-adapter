@@ -7,6 +7,7 @@ target riscv64 has_zbb
 target riscv64 has_c has_zcb
 target x86_64
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 target pulley32
 target pulley32be
 target pulley64

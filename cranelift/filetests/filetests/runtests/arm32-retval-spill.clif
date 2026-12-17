@@ -1,6 +1,7 @@
 test run
 set enable_multi_ret_implicit_sret
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ;; Many return values, live across another call so that some are moved from the
 ;; return area straight to spill slots, in a frame large enough that the spill

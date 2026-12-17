@@ -1,5 +1,6 @@
 test run
 target armv7 has_idiv
+target armv7 thumb_mode has_idiv
 
 ;; Sequentially-consistent atomics must use ARMv7 instructions only (ldrex/strex
 ;; and dmb); the ARMv8 lda/stl/ldaex/stlex fault on e.g. Cortex-A15.

@@ -10,6 +10,7 @@ target pulley32be
 target pulley64
 target pulley64be
 target armv7 has_idiv
+target armv7 thumb_mode has_idiv
 
 ; NOTE: we don't currently have infrastructure for testing for traps, so these
 ; tests can only test the happy path. Once we eventually have annotations for

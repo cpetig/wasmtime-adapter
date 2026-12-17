@@ -623,6 +623,11 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         rd.to_reg()
     }
 
+    /// Whether the 64-bit exclusive load and store instructions may be used.
+    fn use_ldrexd(&mut self) -> bool {
+        self.backend.has_ldrexd()
+    }
+
     /// Whether the hardware integer-divide instructions may be used.
     fn use_idiv(&mut self) -> bool {
         self.backend.has_idiv()

@@ -652,6 +652,10 @@
 
 ;;;; Atomics (64-bit) ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; Whether `ldrexd` and `strexd` exist.
+(decl pure use_ldrexd () bool)
+(extern constructor use_ldrexd use_ldrexd)
+
 (decl atomic_rmw_i64 (AtomicRmwOp Reg ValueRegs) ValueRegs)
 (rule (atomic_rmw_i64 op addr operand)
   (let ((rd_lo WritableReg (temp_writable_reg $I32))

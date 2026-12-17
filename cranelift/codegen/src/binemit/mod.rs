@@ -42,8 +42,13 @@ pub enum Reloc {
     /// Equivalent to `IMAGE_REL_AMD64_SECREL`.
     /// See: [PE Format](https://docs.microsoft.com/en-us/windows/win32/debug/pe-format)
     X86SecRel,
-    /// Arm32 call target
+    /// Arm32 call target (A32 `bl`)
     Arm32Call,
+    /// Arm32 call target of a Thumb-2 `bl` (encoding T1), whose 25-bit
+    /// signed offset is relative to the instruction's address plus 4. The
+    /// target address has bit 0 set if it is Thumb code; a target that is A32
+    /// code (bit 0 clear) must be reached through an interworking veneer.
+    Arm32ThumbCall,
     /// Arm64 call target. Encoded as bottom 26 bits of instruction. This
     /// value is sign-extended, multiplied by 4, and added to the PC of
     /// the call instruction to form the destination address.
@@ -172,6 +177,7 @@ impl Reloc {
             | Self::X86GOTPCRel4
             | Self::X86SecRel
             | Self::Arm32Call
+            | Self::Arm32ThumbCall
             | Self::Arm64Call
             | Self::S390xPCRel32Dbl
             | Self::S390xPLTRel32Dbl
@@ -221,7 +227,7 @@ impl fmt::Display for Reloc {
             Self::X86CallPLTRel4 => write!(f, "CallPLTRel4"),
             Self::X86GOTPCRel4 => write!(f, "GOTPCRel4"),
             Self::X86SecRel => write!(f, "SecRel"),
-            Self::Arm32Call | Self::Arm64Call => write!(f, "Call"),
+            Self::Arm32Call | Self::Arm32ThumbCall | Self::Arm64Call => write!(f, "Call"),
             Self::RiscvCallPlt => write!(f, "RiscvCallPlt"),
             Self::RiscvTlsGdHi20 => write!(f, "RiscvTlsGdHi20"),
             Self::RiscvGotHi20 => write!(f, "RiscvGotHi20"),

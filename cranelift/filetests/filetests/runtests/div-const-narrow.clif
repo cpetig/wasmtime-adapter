@@ -6,6 +6,7 @@ target aarch64
 target s390x
 target riscv64
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %sdiv8_7(i8) -> i8 {
 block0(v0: i8):

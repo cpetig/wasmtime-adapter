@@ -1,5 +1,6 @@
 test run
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %uload8_i64_o0(i64) -> i64 {
     ss0 = explicit_slot 16

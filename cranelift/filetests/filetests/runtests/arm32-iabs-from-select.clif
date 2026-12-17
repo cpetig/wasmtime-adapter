@@ -1,6 +1,7 @@
 test run
 set opt_level=speed
 target armv7
+target armv7 thumb_mode
 
 ; The mid-end turns these into `iabs`.
 

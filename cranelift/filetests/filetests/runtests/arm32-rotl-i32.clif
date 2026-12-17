@@ -2,6 +2,7 @@ test interpret
 test run
 target x86_64
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %rotl_i32(i32, i32) -> i32 {
 block0(v0: i32, v1: i32):

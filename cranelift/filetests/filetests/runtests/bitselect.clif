@@ -14,6 +14,7 @@ target s390x has_mie3
 target riscv64
 target x86_64
 target armv7
+target armv7 thumb_mode
 
 function %bitselect_i8(i8, i8, i8) -> i8 {
 block0(v0: i8, v1: i8, v2: i8):

@@ -6,6 +6,7 @@ target x86_64
 target riscv64
 target riscv64 has_c has_zcb
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ; Check that the fence instruction doesn't crash. Testing anything else would
 ; require multiple threads, which requires a runtime like Wasmtime.
