@@ -90,6 +90,12 @@ impl Arm32Backend {
         self.has_idiv
     }
 
+    /// Whether code is emitted as Thumb-2 (code addresses then carry the
+    /// interworking bit 0 when used as branch targets).
+    pub(crate) fn is_thumb(&self) -> bool {
+        !matches!(self.mode, asm::Mode::A32)
+    }
+
     /// The instruction set this backend emits.
     pub(crate) fn mode(&self) -> asm::Mode {
         self.mode

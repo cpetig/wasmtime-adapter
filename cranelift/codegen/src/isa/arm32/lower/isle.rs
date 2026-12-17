@@ -13,7 +13,7 @@ use crate::ir::{
 };
 use crate::isa::arm32::Arm32Backend;
 use crate::isa::arm32::inst::{
-    ALUOp, BfxOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize, ShiftOp, VfpArgs,
+    ALUOp, BfxOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize, ReturnCallInfo, ShiftOp, VfpArgs,
 };
 #[expect(
     unused_imports,
@@ -23,7 +23,7 @@ use crate::machinst::isle::UnwindInst as _;
 use crate::machinst::isle::*;
 use crate::machinst::{
     ArgPair, CallArgList, CallInfo, CallRetList, InstOutput, Lower, MachInst, MachLabel, RetPair,
-    VCodeConstant, VCodeConstantData, VCodeInst,
+    TryCallInfo, VCodeConstant, VCodeConstantData, VCodeInst,
 };
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -35,6 +35,8 @@ type BoxedSliceRetPair = Box<[RetPair]>;
 type VecMachLabel = Vec<MachLabel>;
 type BoxCallInfo = Box<CallInfo<ExternalName>>;
 type BoxCallIndInfo = Box<CallInfo<Reg>>;
+type BoxReturnCallInfo = Box<ReturnCallInfo<ExternalName>>;
+type BoxReturnCallIndInfo = Box<ReturnCallInfo<Reg>>;
 
 /// The ISLE lowering context for arm32.
 pub(crate) struct Arm32IsleContext<'a, 'b, I, B>
@@ -433,6 +435,7 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         dest: ExternalName,
         uses: CallArgList,
         defs: CallRetList,
+        try_call_info: Option<TryCallInfo>,
         patchable: bool,
     ) -> BoxCallInfo {
         let stack_ret_space = self.lower_ctx.sigs()[sig].sized_stack_ret_space();
@@ -442,8 +445,46 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             .accumulate_outgoing_args_size(stack_ret_space + stack_arg_space);
         Box::new(
             self.lower_ctx
-                .gen_call_info(sig, dest, uses, defs, None, patchable),
+                .gen_call_info(sig, dest, uses, defs, try_call_info, patchable),
         )
+    }
+
+    fn gen_return_call_info(
+        &mut self,
+        sig: Sig,
+        dest: ExternalName,
+        uses: CallArgList,
+    ) -> BoxReturnCallInfo {
+        let new_stack_arg_size = self.lower_ctx.sigs()[sig].sized_stack_arg_space();
+        self.lower_ctx
+            .abi_mut()
+            .accumulate_tail_args_size(new_stack_arg_size);
+        let call_conv = self.lower_ctx.abi().call_conv();
+        Box::new(ReturnCallInfo {
+            dest,
+            uses,
+            new_stack_arg_size,
+            call_conv,
+        })
+    }
+
+    fn gen_return_call_ind_info(
+        &mut self,
+        sig: Sig,
+        dest: Reg,
+        uses: CallArgList,
+    ) -> BoxReturnCallIndInfo {
+        let new_stack_arg_size = self.lower_ctx.sigs()[sig].sized_stack_arg_space();
+        self.lower_ctx
+            .abi_mut()
+            .accumulate_tail_args_size(new_stack_arg_size);
+        let call_conv = self.lower_ctx.abi().call_conv();
+        Box::new(ReturnCallInfo {
+            dest,
+            uses,
+            new_stack_arg_size,
+            call_conv,
+        })
     }
 
     fn vfp_args_for_sig_ref(&mut self, sig_ref: SigRef) -> VfpArgs {
@@ -456,6 +497,7 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         dest: Reg,
         uses: CallArgList,
         defs: CallRetList,
+        try_call_info: Option<TryCallInfo>,
     ) -> BoxCallIndInfo {
         let stack_ret_space = self.lower_ctx.sigs()[sig].sized_stack_ret_space();
         let stack_arg_space = self.lower_ctx.sigs()[sig].sized_stack_arg_space();
@@ -464,7 +506,7 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             .accumulate_outgoing_args_size(stack_ret_space + stack_arg_space);
         Box::new(
             self.lower_ctx
-                .gen_call_info(sig, dest, uses, defs, None, false),
+                .gen_call_info(sig, dest, uses, defs, try_call_info, false),
         )
     }
 
@@ -608,6 +650,11 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         };
         self.lower_ctx.emit(inst);
         rd.to_reg()
+    }
+
+    /// Whether code is emitted as Thumb-2.
+    fn is_thumb(&mut self) -> bool {
+        self.backend.is_thumb()
     }
 
     /// Whether the hardware integer-divide instructions may be used.
