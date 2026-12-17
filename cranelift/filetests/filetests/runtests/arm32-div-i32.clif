@@ -2,7 +2,9 @@ test interpret
 test run
 target x86_64
 target armv7
+target armv7 thumb_mode
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ; i32 division with and without the hardware divide (the `armv7` target
 ; without `has_idiv` uses the inline shift-subtract loop), including divisors

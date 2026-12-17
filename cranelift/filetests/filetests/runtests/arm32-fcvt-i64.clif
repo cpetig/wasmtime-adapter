@@ -2,6 +2,7 @@ test interpret
 test run
 target x86_64
 target armv7
+target armv7 has_idiv thumb_mode
 
 ;; i64 -> float conversions are open-coded on arm32 and must be correctly
 ;; rounded (no double rounding through f64 for f32).

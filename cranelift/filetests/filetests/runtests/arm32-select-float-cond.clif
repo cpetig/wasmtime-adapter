@@ -2,6 +2,7 @@
 ;; above a narrow one are undefined.
 test run
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %select_i8(i32, f32, f32) -> f32 {
 block0(v0: i32, v1: f32, v2: f32):

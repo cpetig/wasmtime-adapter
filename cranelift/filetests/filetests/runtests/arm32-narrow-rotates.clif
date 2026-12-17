@@ -1,5 +1,6 @@
 test run
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ; The i8/i16 functions of rotl.clif and rotr.clif (which also have i128).
 

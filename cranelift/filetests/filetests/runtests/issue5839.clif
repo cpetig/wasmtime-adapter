@@ -7,6 +7,7 @@ target x86_64
 target riscv64
 target riscv64 has_c has_zcb
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %a(i8, i8) -> i32 {
 block0(v0: i8, v1: i8):

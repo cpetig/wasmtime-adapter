@@ -1,5 +1,6 @@
 test run
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ;; `sext`/`uext` in signatures. Each narrow value has garbage in the upper bits
 ;; of its register, and the other side is declared with a 32-bit type to look at

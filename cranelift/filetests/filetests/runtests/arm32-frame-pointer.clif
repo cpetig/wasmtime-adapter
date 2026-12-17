@@ -1,6 +1,7 @@
 test run
 set preserve_frame_pointers=true
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %fp_above_sp() -> i8 {
     ss0 = explicit_slot 16

@@ -9,6 +9,7 @@ target riscv64 has_zbkb
 target riscv64 has_zbb has_zbkb
 target riscv64 has_c has_zcb
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %bitrev_i8(i8) -> i8 {
 block0(v0: i8):

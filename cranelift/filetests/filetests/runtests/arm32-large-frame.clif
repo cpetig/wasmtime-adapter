@@ -1,5 +1,6 @@
 test run
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ;; Frames larger than 4 KiB: stack offsets that the load/store instructions
 ;; cannot encode, and frame sizes that are not a single rotated immediate.

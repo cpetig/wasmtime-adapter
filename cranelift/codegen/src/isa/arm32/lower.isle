@@ -262,15 +262,20 @@
 (rule (lower (atomic_store _flags src @ (value_type (fits_in_32 ty)) addr))
   (atomic_store_size ty (put_in_reg src) (put_in_reg addr)))
 
-;; 64-bit atomics use the paired exclusive instructions (priority 4 so `$I64`
-;; wins over the `fits_in_32` rules, which ISLE can't prove disjoint).
+;; 64-bit atomics use the paired exclusive instructions, which M-profile cores
+;; lack (priority 4 so `$I64` wins over the `fits_in_32` rules, which ISLE can't
+;; prove disjoint).
 (rule 4 (lower (atomic_rmw $I64 _flags op addr x))
+  (if-let true (use_ldrexd))
   (atomic_rmw_i64 op (put_in_reg addr) (put_in_regs x)))
 (rule 4 (lower (atomic_cas $I64 _flags addr e x))
+  (if-let true (use_ldrexd))
   (atomic_cas_i64 (put_in_reg addr) (put_in_regs e) (put_in_regs x)))
 (rule 4 (lower (atomic_load $I64 _flags addr))
+  (if-let true (use_ldrexd))
   (atomic_load_i64 (put_in_reg addr)))
 (rule 4 (lower (atomic_store _flags src @ (value_type $I64) addr))
+  (if-let true (use_ldrexd))
   (atomic_store_i64 (put_in_regs src) (put_in_reg addr)))
 
 ;;;; Floating point ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

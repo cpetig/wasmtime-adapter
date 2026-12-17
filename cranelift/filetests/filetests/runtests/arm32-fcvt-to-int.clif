@@ -2,6 +2,7 @@ test interpret
 test run
 target x86_64
 target armv7
+target armv7 has_idiv thumb_mode
 
 ;; Float -> integer conversions (trapping and saturating) to i32 and i64 are
 ;; open-coded on arm32. Only non-trapping inputs are tested here.

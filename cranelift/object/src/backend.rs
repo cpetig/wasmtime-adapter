@@ -896,6 +896,20 @@ impl ObjectModule {
                 encoding: RelocationEncoding::AArch64Call,
                 size: 26,
             },
+            // `R_ARM_THM_CALL` is called `R_ARM_THM_PC22` in the `object` crate.
+            // TODO: a Thumb function symbol must have bit 0 of its `st_value`
+            // set for the linker to treat the call as Thumb to Thumb; this
+            // backend does not do that yet.
+            Reloc::Arm32ThumbCall => {
+                assert_eq!(
+                    self.object.format(),
+                    object::BinaryFormat::Elf,
+                    "Arm32ThumbCall is only supported for ELF"
+                );
+                RelocationFlags::Elf {
+                    r_type: object::elf::R_ARM_THM_PC22,
+                }
+            }
             Reloc::ElfX86_64TlsGd => {
                 assert_eq!(
                     self.object.format(),

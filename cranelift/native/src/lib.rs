@@ -207,9 +207,16 @@ pub fn infer_native_flags(isa_builder: &mut dyn Configurable) -> Result<(), &'st
     {
         // From the Linux kernel's `arch/arm/include/uapi/asm/hwcap.h`.
         const HWCAP_IDIVA: libc::c_ulong = 1 << 17;
+        const HWCAP_IDIVT: libc::c_ulong = 1 << 18;
 
         let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) };
-        if hwcap & HWCAP_IDIVA != 0 {
+        // Hardware divide in the instruction set the code is generated for.
+        let idiv = if cfg!(target_feature = "thumb-mode") {
+            HWCAP_IDIVT
+        } else {
+            HWCAP_IDIVA
+        };
+        if hwcap & idiv != 0 {
             isa_builder.enable("has_idiv").unwrap();
         }
     }
