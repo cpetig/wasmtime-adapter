@@ -49,6 +49,16 @@ pub enum Reloc {
     /// target address has bit 0 set if it is Thumb code; a target that is A32
     /// code (bit 0 clear) must be reached through an interworking veneer.
     Arm32ThumbCall,
+    /// Arm32 position-independent address of a nearby (same image) symbol,
+    /// materialized by the A32 sequence `movw rd, #lo; movt rd, #hi; add rd,
+    /// rd, pc` (12 bytes) whose immediates hold the offset of the target from
+    /// the `add`'s `pc` (its address plus 8). The relocation's offset is that
+    /// of the `movw`.
+    Arm32PCRelAddr,
+    /// Like [`Reloc::Arm32PCRelAddr`] but for the Thumb-2 sequence `movw;
+    /// movt; add rd, pc` (10 bytes, `pc` being the `add`'s address plus 4).
+    /// The resulting address has bit 0 set so it can be used with `bx`/`blx`.
+    Arm32ThumbPCRelAddr,
     /// Arm64 call target. Encoded as bottom 26 bits of instruction. This
     /// value is sign-extended, multiplied by 4, and added to the PC of
     /// the call instruction to form the destination address.
@@ -204,6 +214,9 @@ impl Reloc {
             // The `lea` displacement and the `call` after it. The linker rewrites
             // the whole general-dynamic sequence when it relaxes it.
             Self::ElfX86_64TlsGd => 12,
+            // The `movw; movt; add` sequences.
+            Self::Arm32PCRelAddr => 12,
+            Self::Arm32ThumbPCRelAddr => 10,
             // The `brasl` that the marker is attached to.
             Self::S390xTlsGdCall => 6,
             // `RiscvCallPlt` patches the `auipc` and `jalr` pair of a call.
@@ -228,6 +241,8 @@ impl fmt::Display for Reloc {
             Self::X86GOTPCRel4 => write!(f, "GOTPCRel4"),
             Self::X86SecRel => write!(f, "SecRel"),
             Self::Arm32Call | Self::Arm32ThumbCall | Self::Arm64Call => write!(f, "Call"),
+            Self::Arm32PCRelAddr => write!(f, "Arm32PCRelAddr"),
+            Self::Arm32ThumbPCRelAddr => write!(f, "Arm32ThumbPCRelAddr"),
             Self::RiscvCallPlt => write!(f, "RiscvCallPlt"),
             Self::RiscvTlsGdHi20 => write!(f, "RiscvTlsGdHi20"),
             Self::RiscvGotHi20 => write!(f, "RiscvGotHi20"),

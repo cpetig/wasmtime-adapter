@@ -215,7 +215,16 @@ impl Metadata<'_> {
         let module_target =
             target_lexicon::Triple::from_str(&self.target).map_err(|e| format_err!(e))?;
 
-        if module_target.architecture != engine_target.architecture {
+        // All 32-bit Arm architecture variants (including the Thumb ones) are
+        // interchangeable from the point of view of an arm host.
+        let both_arm = matches!(
+            module_target.architecture,
+            target_lexicon::Architecture::Arm(_)
+        ) && matches!(
+            engine_target.architecture,
+            target_lexicon::Architecture::Arm(_)
+        );
+        if !both_arm && module_target.architecture != engine_target.architecture {
             bail!(
                 "Module was compiled for architecture '{}'",
                 module_target.architecture

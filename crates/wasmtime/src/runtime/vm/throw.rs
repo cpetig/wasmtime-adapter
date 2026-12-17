@@ -116,12 +116,16 @@ pub unsafe fn compute_handler(
                 // executing in the engine's copy of the code rather
                 // than the store's (see above).
                 let text_start = frame.pc().wrapping_sub(rel_pc);
-                return Some((
-                    text_start.wrapping_add(
-                        usize::try_from(handler.handler_offset).expect("Module larger than usize"),
-                    ),
-                    frame.fp().wrapping_add_signed(fp_to_sp),
-                ));
+                let handler_pc = text_start.wrapping_add(
+                    usize::try_from(handler.handler_offset).expect("Module larger than usize"),
+                );
+                // The PC is resumed with an interworking branch on 32-bit Arm,
+                // so Thumb handlers need bit 0 set (and `frame.pc()` and
+                // everything computed from it above has it cleared).
+                let handler_pc = code
+                    .code_ptr_to_func_ptr(core::ptr::without_provenance::<u8>(handler_pc))
+                    .addr();
+                return Some((handler_pc, frame.fp().wrapping_add_signed(fp_to_sp)));
             }
         }
         None

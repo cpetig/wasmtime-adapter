@@ -582,7 +582,8 @@ impl Component {
     fn func_loc_to_pointer(&self, loc: &FunctionLoc) -> NonNull<u8> {
         let text = self.engine_code().text();
         let trampoline = &text[loc.start as usize..][..loc.length as usize];
-        NonNull::from(trampoline).cast()
+        let ptr = self.engine_code().code_ptr_to_func_ptr(trampoline.as_ptr());
+        NonNull::new(ptr.cast_mut()).unwrap()
     }
 
     pub(crate) fn engine_code(&self) -> &Arc<EngineCode> {

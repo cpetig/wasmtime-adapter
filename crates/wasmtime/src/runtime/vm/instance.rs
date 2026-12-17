@@ -978,14 +978,16 @@ impl Instance {
         )
         .expect("module not in store");
 
-        let array_call =
-            VmPtr::from(NonNull::from(module_with_code.function(array_to_wasm_key)).cast());
+        let array_call = VmPtr::from(
+            NonNull::new(module_with_code.function_ptr(array_to_wasm_key).cast_mut())
+                .unwrap()
+                .cast(),
+        );
 
         let wasm_call = Some(VmPtr::from(
             NonNull::new(
                 module_with_code
-                    .function(wasm_key)
-                    .as_ptr()
+                    .function_ptr(wasm_key)
                     .cast::<VMWasmCallFunction>()
                     .cast_mut(),
             )

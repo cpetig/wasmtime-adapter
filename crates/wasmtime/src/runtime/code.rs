@@ -196,6 +196,16 @@ impl EngineCode {
         &self.original_code.text()[range]
     }
 
+    /// Whether this code is Thumb-2 and function pointers need bit 0 set.
+    pub fn is_thumb(&self) -> bool {
+        self.original_code.is_thumb()
+    }
+
+    /// See [`CodeMemory::code_ptr_to_func_ptr`].
+    pub fn code_ptr_to_func_ptr<T>(&self, ptr: *const T) -> *const T {
+        self.original_code.code_ptr_to_func_ptr(ptr)
+    }
+
     /// Provide the address-map data for this EngineCode.
     pub fn address_map_data(&self) -> &[u8] {
         // We can use the original (uncloned) code image for this: it
@@ -442,5 +452,14 @@ impl<'a> ModuleWithCode<'a> {
     pub fn function(&self, key: FuncKey) -> &[u8] {
         let range = self.module.compiled_module().function_range(key);
         &self.store_code.text()[range]
+    }
+
+    /// Returns a pointer which can be called to execute the function that
+    /// `key` points to (this sets the Thumb bit when relevant).
+    #[inline]
+    pub fn function_ptr(&self, key: FuncKey) -> *const u8 {
+        self.store_code
+            .code_memory()
+            .code_ptr_to_func_ptr(self.function(key).as_ptr())
     }
 }

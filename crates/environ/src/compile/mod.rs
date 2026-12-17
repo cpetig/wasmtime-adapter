@@ -345,7 +345,23 @@ pub trait Compiler: Send + Sync {
         let (arch, flags) = match triple.architecture {
             X86_32(_) => (Architecture::I386, object::elf::FileFlags(0)),
             X86_64 => (Architecture::X86_64, object::elf::FileFlags(0)),
-            Arm(_) => (Architecture::Arm, object::elf::FileFlags(0)),
+            // Like Pulley below, pretend to be riscv64 to get a 64-bit ELF
+            // (which is all Wasmtime parses) and use `e_flags` to say what
+            // this really is.
+            Arm(arm) => {
+                // Thumb is selected either by a `thumb*` triple or by the
+                // `thumb_mode` ISA flag.
+                let thumb = arm.is_thumb()
+                    || self.isa_flags().iter().any(|(name, val)| {
+                        *name == "thumb_mode" && matches!(val, FlagValue::Bool(true))
+                    });
+                let flags = if thumb {
+                    obj::EF_WASMTIME_ARM32 | obj::EF_WASMTIME_ARM32_THUMB
+                } else {
+                    obj::EF_WASMTIME_ARM32
+                };
+                (Architecture::Riscv64, flags)
+            }
             Aarch64(_) => (Architecture::Aarch64, object::elf::FileFlags(0)),
             S390x => (Architecture::S390x, object::elf::FileFlags(0)),
             Riscv64(_) => (Architecture::Riscv64, object::elf::FileFlags(0)),

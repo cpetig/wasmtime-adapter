@@ -49,7 +49,13 @@ impl Trampolines {
             module
                 .compiled_module()
                 .store_invariant_func(key)
-                .map(|code| SendSyncPtr::new(NonNull::from(code).cast()))
+                .map(|code| {
+                    let ptr = module
+                        .engine_code()
+                        .code_ptr_to_func_ptr(code.as_ptr())
+                        .cast_mut();
+                    SendSyncPtr::new(NonNull::new(ptr).unwrap())
+                })
                 .ok_or_else(|| format_err!("engine is not configured for replay"))
         };
         Ok(Trampolines {

@@ -910,6 +910,12 @@ impl ObjectModule {
                     r_type: object::elf::R_ARM_THM_PC22,
                 }
             }
+            Reloc::Arm32PCRelAddr | Reloc::Arm32ThumbPCRelAddr => {
+                unimplemented!(
+                    "{:?} relocations are only resolved by in-memory linkers",
+                    record.kind
+                )
+            }
             Reloc::ElfX86_64TlsGd => {
                 assert_eq!(
                     self.object.format(),
