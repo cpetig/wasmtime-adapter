@@ -113,7 +113,7 @@ block0(v0: i32):
 ;   ldr ip, [r0, #0]
 ;   ldr ip, [ip, #8]
 ;   add ip, ip, #16
-;   cmp sp, ip ; bhs 1f ; b TestCase(%overflow) ; 1:
+;   cmp sp, ip ; blo TestCase(%overflow)
 ;   push {fp, lr}
 ;   mov fp, sp
 ; block0:
@@ -127,13 +127,12 @@ block0(v0: i32):
 ;   ldr ip, [ip, #8]
 ;   add ip, ip, #0x10
 ;   cmp sp, ip
-;   bhs #0x18
-;   b #0x1c ; reloc_external Call %overflow 0
+;   blo #0x18 ; reloc_external Call %overflow 0
 ;   push {fp, lr}
 ;   mov fp, sp
-; block1: ; offset 0x20
+; block1: ; offset 0x1c
 ;   ldr r0, [pc]
-;   b #0x2c
+;   b #0x28
 ;   andeq r0, r0, r0 ; reloc_external Abs4 %foo 0
 ;   blx r0
 ;   pop {fp, pc}
@@ -156,7 +155,7 @@ block0(v0: i32):
 ;   ldr ip, [ip, #8]
 ;   add ip, ip, #152
 ;   add ip, ip, #4864
-;   cmp sp, ip ; bhs 1f ; b TestCase(%overflow) ; 1:
+;   cmp sp, ip ; blo TestCase(%overflow)
 ;   push {fp, lr}
 ;   mov fp, sp
 ;   sub sp, sp, #5000
@@ -173,15 +172,14 @@ block0(v0: i32):
 ;   add ip, ip, #0x98
 ;   add ip, ip, #0x1300
 ;   cmp sp, ip
-;   bhs #0x1c
-;   b #0x20 ; reloc_external Call %overflow 0
+;   blo #0x1c ; reloc_external Call %overflow 0
 ;   push {fp, lr}
 ;   mov fp, sp
 ;   movw ip, #0x1388
 ;   sub sp, sp, ip
-; block1: ; offset 0x2c
+; block1: ; offset 0x28
 ;   ldr r0, [pc]
-;   b #0x38
+;   b #0x34
 ;   andeq r0, r0, r0 ; reloc_external Abs4 %foo 0
 ;   blx r0
 ;   movw ip, #0x1388

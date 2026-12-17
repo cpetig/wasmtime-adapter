@@ -1172,7 +1172,7 @@ impl Inst {
                 s
             }
             Inst::StackLimitJump { limit, handler } => {
-                alloc::format!("cmp sp, {} ; bhs 1f ; b {:?} ; 1:", r(*limit), handler)
+                alloc::format!("cmp sp, {} ; blo {:?}", r(*limit), handler)
             }
             Inst::LabelAddress { dst, label } => {
                 alloc::format!("label_address {}, {}", r(dst.to_reg()), label.to_string())

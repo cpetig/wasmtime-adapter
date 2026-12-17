@@ -441,7 +441,7 @@
     (ReturnCallInd (info BoxReturnCallIndInfo) (vfp VfpArgs))
 
     ;; The stack-limit check of a function that tail-calls a handler on
-    ;; overflow: `cmp sp, limit; bhs 1f; b handler; 1:`.
+    ;; overflow: `cmp sp, limit; blo handler` (in Thumb `it lo; b.w handler`).
     (StackLimitJump (limit Reg) (handler BoxExternalName))
 
     ;; Compute the address of a label (an exception handler) into `dst`, as a
