@@ -168,6 +168,28 @@ macro_rules! declare_function_signatures {
 }
 wasmtime_environ::foreach_builtin_function!(declare_function_signatures);
 
+/// Defines `FuncEnvironment` methods translating a binary floating-point
+/// operator to the CLIF instruction, or to a builtin for `f64` on an ISA
+/// without double-precision instructions.
+macro_rules! translate_f64_binops {
+    ($($name:ident => $clif:ident, $builtin:ident;)*) => {
+        $(
+            pub fn $name(
+                &mut self,
+                builder: &mut FunctionBuilder,
+                x: ir::Value,
+                y: ir::Value,
+            ) -> ir::Value {
+                if self.is_soft_f64(builder, x) {
+                    self.call_f64_builtin(builder, BuiltinFunctions::$builtin, &[x, y])
+                } else {
+                    builder.ins().$clif(x, y)
+                }
+            }
+        )*
+    };
+}
+
 /// The `FuncEnvironment` implementation for use by the `ModuleEnvironment`.
 pub struct FuncEnvironment<'module_environment> {
     compiler: &'module_environment Compiler,
@@ -6540,12 +6562,174 @@ impl FuncEnvironment<'_> {
         builder.ins().urem(lhs, rhs)
     }
 
+    /// Whether `f64` operations must be lowered to builtins because the ISA's
+    /// FPU is single-precision only, and `value` is a `f64`.
+    fn is_soft_f64(&self, builder: &FunctionBuilder, value: ir::Value) -> bool {
+        !self.isa.has_native_f64() && builder.func.dfg.value_type(value) == F64
+    }
+
+    /// Calls the builtin `f` with the vmctx and `args`, returning its result.
+    fn call_f64_builtin(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        f: fn(&mut BuiltinFunctions, &mut Function) -> ir::FuncRef,
+        args: &[ir::Value],
+    ) -> ir::Value {
+        let vmctx = self.vmctx_val(&mut builder.cursor());
+        let func = f(&mut self.builtin_functions, builder.func);
+        let mut all_args = vec![vmctx];
+        all_args.extend_from_slice(args);
+        let call = self.call_builtin(builder, func, &all_args);
+        builder
+            .func
+            .dfg
+            .inst_results(call)
+            .first()
+            .copied()
+            .unwrap()
+    }
+
+    // The `f64` operators below call a builtin on ISAs without double-precision
+    // floating-point instructions (see `TargetIsa::has_native_f64`), and
+    // otherwise emit the CLIF instruction.
+    //
+    // These builtins use the Wasm semantics, which the corresponding CLIF
+    // instructions share, so every use of one of these is a use of the other.
+    translate_f64_binops! {
+        translate_fadd => fadd, f64_add;
+        translate_fsub => fsub, f64_sub;
+        translate_fmul => fmul, f64_mul;
+        translate_fdiv => fdiv, f64_div;
+        translate_fmin => fmin, f64_min;
+        translate_fmax => fmax, f64_max;
+    }
+
+    pub fn translate_sqrt(&mut self, builder: &mut FunctionBuilder, x: ir::Value) -> ir::Value {
+        if self.is_soft_f64(builder, x) {
+            self.call_f64_builtin(builder, BuiltinFunctions::f64_sqrt, &[x])
+        } else {
+            builder.ins().sqrt(x)
+        }
+    }
+
+    /// Translates a floating-point comparison to a Wasm `i32` 0 or 1.
+    pub fn translate_fcmp(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        cc: FloatCC,
+        x: ir::Value,
+        y: ir::Value,
+    ) -> ir::Value {
+        if self.is_soft_f64(builder, x) {
+            let f = match cc {
+                FloatCC::Equal => BuiltinFunctions::f64_eq,
+                FloatCC::NotEqual => BuiltinFunctions::f64_ne,
+                FloatCC::LessThan => BuiltinFunctions::f64_lt,
+                FloatCC::GreaterThan => BuiltinFunctions::f64_gt,
+                FloatCC::LessThanOrEqual => BuiltinFunctions::f64_le,
+                FloatCC::GreaterThanOrEqual => BuiltinFunctions::f64_ge,
+                _ => unreachable!("Wasm only has these comparisons"),
+            };
+            self.call_f64_builtin(builder, f, &[x, y])
+        } else {
+            let val = builder.ins().fcmp(cc, x, y);
+            builder.ins().uextend(I32, val)
+        }
+    }
+
+    pub fn translate_fpromote(&mut self, builder: &mut FunctionBuilder, x: ir::Value) -> ir::Value {
+        if self.isa.has_native_f64() {
+            builder.ins().fpromote(F64, x)
+        } else {
+            self.call_f64_builtin(builder, BuiltinFunctions::f64_promote_f32, &[x])
+        }
+    }
+
+    pub fn translate_fdemote(&mut self, builder: &mut FunctionBuilder, x: ir::Value) -> ir::Value {
+        if self.isa.has_native_f64() {
+            builder.ins().fdemote(F32, x)
+        } else {
+            self.call_f64_builtin(builder, BuiltinFunctions::f32_demote_f64, &[x])
+        }
+    }
+
+    /// Converts the `i32` or `i64` `x` to an `f32` or `f64`.
+    pub fn translate_fcvt_from_int(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        ty: ir::Type,
+        signed: bool,
+        x: ir::Value,
+    ) -> ir::Value {
+        if ty == F64 && !self.isa.has_native_f64() {
+            let f = match (builder.func.dfg.value_type(x), signed) {
+                (I32, true) => BuiltinFunctions::f64_convert_i32_s,
+                (I32, false) => BuiltinFunctions::f64_convert_i32_u,
+                (I64, true) => BuiltinFunctions::f64_convert_i64_s,
+                (I64, false) => BuiltinFunctions::f64_convert_i64_u,
+                _ => unreachable!(),
+            };
+            self.call_f64_builtin(builder, f, &[x])
+        } else if signed {
+            builder.ins().fcvt_from_sint(ty, x)
+        } else {
+            builder.ins().fcvt_from_uint(ty, x)
+        }
+    }
+
+    /// Whether the float-to-integer conversion from `val` to `ty` has to go
+    /// through the `f64` builtins: everything but `f32` to `i32` does on an
+    /// ISA without double-precision instructions.
+    fn is_soft_fcvt_to_int(&self, builder: &FunctionBuilder, ty: ir::Type, val: ir::Value) -> bool {
+        !self.isa.has_native_f64() && !(ty == I32 && builder.func.dfg.value_type(val) == F32)
+    }
+
+    /// `val` as an `f64`, promoting an `f32`.
+    fn f64_operand(&mut self, builder: &mut FunctionBuilder, val: ir::Value) -> ir::Value {
+        if builder.func.dfg.value_type(val) == F64 {
+            val
+        } else {
+            self.translate_fpromote(builder, val)
+        }
+    }
+
+    /// Traps unless the float `val` truncates to the integer type `ty`, with a
+    /// builtin: the integer conversion that follows doesn't trap.
+    fn trunc_check_f64(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        ty: ir::Type,
+        signed: bool,
+        val: ir::Value,
+    ) {
+        use wasmtime_environ::f64_trunc_kind::*;
+        let kind = match (ty, signed) {
+            (I32, true) => I32_S,
+            (I32, false) => I32_U,
+            (I64, true) => I64_S,
+            (I64, false) => I64_U,
+            _ => unreachable!(),
+        };
+        let val = self.f64_operand(builder, val);
+        let kind = builder.ins().iconst(I8, i64::from(kind));
+        self.call_f64_builtin(builder, BuiltinFunctions::f64_trunc_check, &[val, kind]);
+    }
+
     pub fn translate_fcvt_to_sint(
         &mut self,
         builder: &mut FunctionBuilder,
         ty: ir::Type,
         val: ir::Value,
     ) -> ir::Value {
+        // Without CLIF traps the check is done in CLIF with `f64` instructions
+        // (`guard_fcvt_to_int`), so use the builtin instead, even for `f32`.
+        if !self.isa.has_native_f64()
+            && (self.is_soft_fcvt_to_int(builder, ty, val)
+                || !self.clif_instruction_traps_enabled())
+        {
+            self.trunc_check_f64(builder, ty, true, val);
+            return self.translate_fcvt_to_int_sat(builder, ty, true, val);
+        }
         // NB: for now avoid translating this entire instruction to CLIF and
         // just do it in a libcall.
         if !self.clif_instruction_traps_enabled() {
@@ -6560,10 +6744,42 @@ impl FuncEnvironment<'_> {
         ty: ir::Type,
         val: ir::Value,
     ) -> ir::Value {
+        if !self.isa.has_native_f64()
+            && (self.is_soft_fcvt_to_int(builder, ty, val)
+                || !self.clif_instruction_traps_enabled())
+        {
+            self.trunc_check_f64(builder, ty, false, val);
+            return self.translate_fcvt_to_int_sat(builder, ty, false, val);
+        }
         if !self.clif_instruction_traps_enabled() {
             self.guard_fcvt_to_int(builder, ty, val, false);
         }
         builder.ins().fcvt_to_uint(ty, val)
+    }
+
+    /// The saturating float-to-integer conversion.
+    pub fn translate_fcvt_to_int_sat(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        ty: ir::Type,
+        signed: bool,
+        val: ir::Value,
+    ) -> ir::Value {
+        if self.is_soft_fcvt_to_int(builder, ty, val) {
+            let val = self.f64_operand(builder, val);
+            let f = match (ty, signed) {
+                (I32, true) => BuiltinFunctions::i32_trunc_sat_f64_s,
+                (I32, false) => BuiltinFunctions::i32_trunc_sat_f64_u,
+                (I64, true) => BuiltinFunctions::i64_trunc_sat_f64_s,
+                (I64, false) => BuiltinFunctions::i64_trunc_sat_f64_u,
+                _ => unreachable!(),
+            };
+            self.call_f64_builtin(builder, f, &[val])
+        } else if signed {
+            builder.ins().fcvt_to_sint_sat(ty, val)
+        } else {
+            builder.ins().fcvt_to_uint_sat(ty, val)
+        }
     }
 
     /// Returns whether it's acceptable to rely on traps in CLIF memory-related

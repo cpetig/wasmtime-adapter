@@ -1127,6 +1127,157 @@ fn nearest_f64(_store: &mut dyn VMStore, _instance: InstanceId, val: f64) -> f64
     val.wasm_nearest()
 }
 
+// Wasm `f64` operations for ISAs without double-precision floating-point
+// instructions (see the `f64_add` builtin). These compute with host `f64`s.
+
+fn f64_add(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> f64 {
+    x + y
+}
+
+fn f64_sub(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> f64 {
+    x - y
+}
+
+fn f64_mul(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> f64 {
+    x * y
+}
+
+fn f64_div(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> f64 {
+    x / y
+}
+
+fn f64_min(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> f64 {
+    x.wasm_minimum(y)
+}
+
+fn f64_max(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> f64 {
+    x.wasm_maximum(y)
+}
+
+fn f64_sqrt(_store: &mut dyn VMStore, _instance: InstanceId, x: f64) -> f64 {
+    x.wasm_sqrt()
+}
+
+fn f64_eq(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> u32 {
+    u32::from(x == y)
+}
+
+fn f64_ne(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> u32 {
+    u32::from(x != y)
+}
+
+fn f64_lt(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> u32 {
+    u32::from(x < y)
+}
+
+fn f64_gt(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> u32 {
+    u32::from(x > y)
+}
+
+fn f64_le(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> u32 {
+    u32::from(x <= y)
+}
+
+fn f64_ge(_store: &mut dyn VMStore, _instance: InstanceId, x: f64, y: f64) -> u32 {
+    u32::from(x >= y)
+}
+
+fn f64_promote_f32(_store: &mut dyn VMStore, _instance: InstanceId, x: f32) -> f64 {
+    f64::from(x)
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "rounding to f32 is the operation"
+)]
+fn f32_demote_f64(_store: &mut dyn VMStore, _instance: InstanceId, x: f64) -> f32 {
+    x as f32
+}
+
+fn f64_convert_i32_s(_store: &mut dyn VMStore, _instance: InstanceId, x: u32) -> f64 {
+    f64::from(x as i32)
+}
+
+fn f64_convert_i32_u(_store: &mut dyn VMStore, _instance: InstanceId, x: u32) -> f64 {
+    f64::from(x)
+}
+
+fn f64_convert_i64_s(_store: &mut dyn VMStore, _instance: InstanceId, x: u64) -> f64 {
+    x as i64 as f64
+}
+
+fn f64_convert_i64_u(_store: &mut dyn VMStore, _instance: InstanceId, x: u64) -> f64 {
+    x as f64
+}
+
+// Rust's float-to-int `as` casts saturate and map NaN to zero, which is
+// exactly `iNN.trunc_sat_f64_{s,u}`.
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "saturating `as` casts are the operation"
+)]
+fn i32_trunc_sat_f64_s(_store: &mut dyn VMStore, _instance: InstanceId, x: f64) -> u32 {
+    x as i32 as u32
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "saturating `as` casts are the operation"
+)]
+fn i32_trunc_sat_f64_u(_store: &mut dyn VMStore, _instance: InstanceId, x: f64) -> u32 {
+    x as u32
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "saturating `as` casts are the operation"
+)]
+fn i64_trunc_sat_f64_s(_store: &mut dyn VMStore, _instance: InstanceId, x: f64) -> u64 {
+    x as i64 as u64
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "saturating `as` casts are the operation"
+)]
+fn i64_trunc_sat_f64_u(_store: &mut dyn VMStore, _instance: InstanceId, x: f64) -> u64 {
+    x as u64
+}
+
+/// The traps of the non-saturating `iNN.trunc_f64_{s,u}`: `x` must not be NaN
+/// and, truncated toward zero, must fit in the integer type.
+fn f64_trunc_check(
+    _store: &mut dyn VMStore,
+    _instance: InstanceId,
+    x: f64,
+    kind: u8,
+) -> Result<(), Trap> {
+    // The valid inputs are the open interval `(lo, hi)`; the bounds are
+    // exactly representable in `f64`, except `-2^31 - 1` which is itself
+    // outside of the interval and so is used as the exclusive lower bound.
+    use wasmtime_environ::f64_trunc_kind::*;
+    let (lo, hi) = match kind {
+        I32_S => (-2147483649.0, 2147483648.0),
+        I32_U => (-1.0, 4294967296.0),
+        I64_S => (-9223372036854777856.0, 9223372036854775808.0),
+        I64_U => (-1.0, 18446744073709551616.0),
+        _ => unreachable!(),
+    };
+    if x.is_nan() {
+        Err(Trap::BadConversionToInteger)
+    } else if x <= lo || x >= hi {
+        Err(Trap::IntegerOverflow)
+    } else {
+        Ok(())
+    }
+}
+
 // This intrinsic is only used on x86_64 platforms as an implementation of
 // the `i8x16.swizzle` instruction when `pshufb` in SSSE3 is not available.
 #[cfg(all(target_arch = "x86_64", target_feature = "sse"))]

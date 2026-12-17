@@ -134,6 +134,44 @@ macro_rules! foreach_builtin_function {
             trunc_f64(vmctx: vmctx, x: f64) -> f64;
             nearest_f32(vmctx: vmctx, x: f32) -> f32;
             nearest_f64(vmctx: vmctx, x: f64) -> f64;
+
+            // Wasm `f64` operations for ISAs without double-precision
+            // floating-point instructions, such as the Cortex-M4F's
+            // single-precision-only FPv4-SP FPU. The compiler calls these when
+            // `TargetIsa::has_native_f64` is false; everything else on `f64`
+            // (loads, stores, moves, constants, `neg`, `abs`, `copysign`,
+            // `select` and reinterpretations) is still native.
+            f64_add(vmctx: vmctx, x: f64, y: f64) -> f64;
+            f64_sub(vmctx: vmctx, x: f64, y: f64) -> f64;
+            f64_mul(vmctx: vmctx, x: f64, y: f64) -> f64;
+            f64_div(vmctx: vmctx, x: f64, y: f64) -> f64;
+            f64_min(vmctx: vmctx, x: f64, y: f64) -> f64;
+            f64_max(vmctx: vmctx, x: f64, y: f64) -> f64;
+            f64_sqrt(vmctx: vmctx, x: f64) -> f64;
+            // Comparisons return 0 or 1.
+            f64_eq(vmctx: vmctx, x: f64, y: f64) -> u32;
+            f64_ne(vmctx: vmctx, x: f64, y: f64) -> u32;
+            f64_lt(vmctx: vmctx, x: f64, y: f64) -> u32;
+            f64_gt(vmctx: vmctx, x: f64, y: f64) -> u32;
+            f64_le(vmctx: vmctx, x: f64, y: f64) -> u32;
+            f64_ge(vmctx: vmctx, x: f64, y: f64) -> u32;
+            f64_promote_f32(vmctx: vmctx, x: f32) -> f64;
+            f32_demote_f64(vmctx: vmctx, x: f64) -> f32;
+            f64_convert_i32_s(vmctx: vmctx, x: u32) -> f64;
+            f64_convert_i32_u(vmctx: vmctx, x: u32) -> f64;
+            f64_convert_i64_s(vmctx: vmctx, x: u64) -> f64;
+            f64_convert_i64_u(vmctx: vmctx, x: u64) -> f64;
+            // Saturating truncations. The trapping ones are a
+            // `f64_trunc_check` followed by one of these.
+            i32_trunc_sat_f64_s(vmctx: vmctx, x: f64) -> u32;
+            i32_trunc_sat_f64_u(vmctx: vmctx, x: f64) -> u32;
+            i64_trunc_sat_f64_s(vmctx: vmctx, x: f64) -> u64;
+            i64_trunc_sat_f64_u(vmctx: vmctx, x: f64) -> u64;
+            // Traps (with `bad conversion to integer` for NaN, or `integer
+            // overflow`) unless `x` can be truncated to the integer type
+            // selected by `kind` (see `f64_trunc_kind`).
+            f64_trunc_check(vmctx: vmctx, x: f64, kind: u8) -> bool;
+
             i8x16_swizzle(vmctx: vmctx, a: i8x16, b: i8x16) -> i8x16;
             i8x16_shuffle(vmctx: vmctx, a: i8x16, b: i8x16, c: i8x16) -> i8x16;
             fma_f32x4(vmctx: vmctx, x: f32x4, y: f32x4, z: f32x4) -> f32x4;
@@ -376,6 +414,19 @@ declare_builtin_index! {
     pub struct BuiltinFunctionIndex : foreach_builtin_function;
 }
 
+/// The `kind` argument of the `f64_trunc_check` builtin: which integer type
+/// (and signedness) the truncation is for.
+pub mod f64_trunc_kind {
+    /// `i32.trunc_f64_s`.
+    pub const I32_S: u8 = 0;
+    /// `i32.trunc_f64_u`.
+    pub const I32_U: u8 = 1;
+    /// `i64.trunc_f64_s`.
+    pub const I64_S: u8 = 2;
+    /// `i64.trunc_f64_u`.
+    pub const I64_U: u8 = 3;
+}
+
 /// Return value of [`BuiltinFunctionIndex::trap_sentinel`].
 pub enum TrapSentinel {
     /// A falsy or zero value indicates a trap.
@@ -457,6 +508,18 @@ impl BuiltinFunctionIndex {
             (@get trunc_f64 f64) => (return None);
             (@get nearest_f32 f32) => (return None);
             (@get nearest_f64 f64) => (return None);
+            (@get f64_eq u32) => (return None);
+            (@get f64_ne u32) => (return None);
+            (@get f64_lt u32) => (return None);
+            (@get f64_gt u32) => (return None);
+            (@get f64_le u32) => (return None);
+            (@get f64_ge u32) => (return None);
+            (@get i32_trunc_sat_f64_s u32) => (return None);
+            (@get i32_trunc_sat_f64_u u32) => (return None);
+            (@get i64_trunc_sat_f64_s u64) => (return None);
+            (@get i64_trunc_sat_f64_u u64) => (return None);
+            (@get $name:ident f64) => (return None);
+            (@get f32_demote_f64 f32) => (return None);
             (@get i8x16_swizzle i8x16) => (return None);
             (@get i8x16_shuffle i8x16) => (return None);
             (@get fma_f32x4 f32x4) => (return None);
