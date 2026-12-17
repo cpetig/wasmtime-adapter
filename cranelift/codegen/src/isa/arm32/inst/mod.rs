@@ -70,7 +70,9 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
         | Inst::Jump { .. }
         | Inst::CondBr { .. }
         | Inst::Push { .. }
-        | Inst::Pop { .. } => {}
+        | Inst::Pop { .. }
+        | Inst::FpuPush { .. }
+        | Inst::FpuPop { .. } => {}
 
         Inst::BrTable { index, tmp, .. } => {
             use_if_virtual(collector, index);
@@ -1125,6 +1127,12 @@ impl Inst {
             }
             Inst::Push { reg_list } => alloc::format!("push {}", reglist(*reg_list)),
             Inst::Pop { reg_list } => alloc::format!("pop {}", reglist(*reg_list)),
+            Inst::FpuPush { first, count } => {
+                alloc::format!("vpush {{d{first}-d{}}}", first + count - 1)
+            }
+            Inst::FpuPop { first, count } => {
+                alloc::format!("vpop {{d{first}-d{}}}", first + count - 1)
+            }
             Inst::Call { info, vfp } => alloc::format!(
                 "{}bl {}{}",
                 pretty_print_vfp_pack(*vfp),

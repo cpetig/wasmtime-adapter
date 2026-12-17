@@ -16,8 +16,7 @@ block0(v0: f64, v1: f64):
 ; VCode:
 ;   push {fp, lr}
 ;   mov fp, sp
-;   sub sp, sp, #8
-;   vstr d9, [sp, #0]
+;   vpush {d9-d9}
 ; block0:
 ;   vmov.f64 d9, d0
 ;   load_ext_name r0, TestCase(%ext) + 0
@@ -26,36 +25,31 @@ block0(v0: f64, v1: f64):
 ;   load_ext_name r0, TestCase(%ext) + 0
 ;   vmov.f64 d0, d9
 ;   blx r0
-;   vldr d9, [sp, #0]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   vpop {d9-d9}
+;   pop {fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   push {fp, lr}
 ;   mov fp, sp
-;   sub sp, sp, #8
-;   vstr d9, [sp]
-; block1: ; offset 0x10
+;   vpush {d9}
+; block1: ; offset 0xc
 ;   vmov.f32 s18, s0
 ;   vmov.f32 s19, s1
 ;   ldr r0, [pc]
-;   b #0x24
+;   b #0x20
 ;   andeq r0, r0, r0 ; reloc_external Abs4 %ext 0
 ;   vmov.f32 s0, s2
 ;   vmov.f32 s1, s3
 ;   blx r0
 ;   ldr r0, [pc]
-;   b #0x3c
+;   b #0x38
 ;   andeq r0, r0, r0 ; reloc_external Abs4 %ext 0
 ;   vmov.f32 s0, s18
 ;   vmov.f32 s1, s19
 ;   blx r0
-;   vldr d9, [sp]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   vpop {d9}
+;   pop {fp, pc}
 
 function %f64_select(i32, f64, f64) -> f64 {
 block0(v0: i32, v1: f64, v2: f64):
@@ -561,12 +555,9 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #16
-;   str r4, [sp, #12]
-;   str r5, [sp, #8]
-;   str r6, [sp, #4]
+;   push {r4, r5, r6, fp, lr}
+;   add fp, sp, #12
+;   sub sp, sp, #4
 ; block0:
 ;   mov r2, r0
 ;   asr r0, r1, #31
@@ -599,22 +590,15 @@ block0(v0: i64):
 ;   orr r0, r1, r0
 ;   vmov d1, r0
 ;   vmul.f32 d0, d0, d1
-;   ldr r4, [sp, #12]
-;   ldr r5, [sp, #8]
-;   ldr r6, [sp, #4]
-;   add sp, sp, #16
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r4, r5, r6, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #0x10
-;   str r4, [sp, #0xc]
-;   str r5, [sp, #8]
-;   str r6, [sp, #4]
-; block1: ; offset 0x18
+;   push {r4, r5, r6, fp, lr}
+;   add fp, sp, #0xc
+;   sub sp, sp, #4
+; block1: ; offset 0xc
 ;   mov r2, r0
 ;   asr r0, r1, #0x1f
 ;   eor r2, r2, r0
@@ -650,12 +634,8 @@ block0(v0: i64):
 ;   orr r0, r1, r0
 ;   vmov s2, r0
 ;   vmul.f32 s0, s0, s2
-;   ldr r4, [sp, #0xc]
-;   ldr r5, [sp, #8]
-;   ldr r6, [sp, #4]
-;   add sp, sp, #0x10
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r4, r5, r6, fp, pc}
 
 function %f32_from_u64(i64) -> f32 {
 block0(v0: i64):
@@ -664,12 +644,9 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #16
-;   str r4, [sp, #12]
-;   str r5, [sp, #8]
-;   str r8, [sp, #4]
+;   push {r4, r5, r8, fp, lr}
+;   add fp, sp, #12
+;   sub sp, sp, #4
 ; block0:
 ;   mov r3, #0
 ;   mov r5, #32
@@ -694,22 +671,15 @@ block0(v0: i64):
 ;   lsl r0, r0, #23
 ;   vmov d1, r0
 ;   vmul.f32 d0, d0, d1
-;   ldr r4, [sp, #12]
-;   ldr r5, [sp, #8]
-;   ldr r8, [sp, #4]
-;   add sp, sp, #16
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r4, r5, r8, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #0x10
-;   str r4, [sp, #0xc]
-;   str r5, [sp, #8]
-;   str r8, [sp, #4]
-; block1: ; offset 0x18
+;   push {r4, r5, r8, fp, lr}
+;   add fp, sp, #0xc
+;   sub sp, sp, #4
+; block1: ; offset 0xc
 ;   mov r3, #0
 ;   mov r5, #0x20
 ;   cmp r1, #0
@@ -737,10 +707,6 @@ block0(v0: i64):
 ;   lsl r0, r0, #0x17
 ;   vmov s2, r0
 ;   vmul.f32 s0, s0, s2
-;   ldr r4, [sp, #0xc]
-;   ldr r5, [sp, #8]
-;   ldr r8, [sp, #4]
-;   add sp, sp, #0x10
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r4, r5, r8, fp, pc}
 

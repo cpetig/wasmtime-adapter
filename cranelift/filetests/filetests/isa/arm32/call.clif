@@ -13,8 +13,7 @@ block0(v0: i32):
 ;   mov fp, sp
 ; block0:
 ;   bl %g
-;   pop {fp, lr}
-;   bx lr
+;   pop {fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -22,8 +21,7 @@ block0(v0: i32):
 ;   mov fp, sp
 ; block1: ; offset 0x8
 ;   bl #0x10 ; reloc_external Call %g 0
-;   pop {fp, lr}
-;   bx lr
+;   pop {fp, pc}
 
 function %call_indirect(i32, i32) -> i32 {
     sig0 = (i32) -> i32
@@ -40,8 +38,7 @@ block0(v0: i32, v1: i32):
 ;   mov r0, r1
 ;   mov r1, r2
 ;   blx r1
-;   pop {fp, lr}
-;   bx lr
+;   pop {fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -52,6 +49,5 @@ block0(v0: i32, v1: i32):
 ;   mov r0, r1
 ;   mov r1, r2
 ;   blx r1
-;   pop {fp, lr}
-;   bx lr
+;   pop {fp, pc}
 

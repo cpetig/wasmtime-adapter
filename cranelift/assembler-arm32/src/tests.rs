@@ -157,6 +157,8 @@ encodable!(
     Vfp2,
     Vldr,
     Vstr,
+    Vpush,
+    Vpop,
     VmovToS,
     VmovFromS,
     VmovToD,
@@ -1134,6 +1136,27 @@ fn vfp() {
             offset: 0,
         },
         "vstr d5, [r1]",
+    );
+    check(
+        Vpush {
+            first: DReg(8),
+            count: 8,
+        },
+        "vpush {d8, d9, d10, d11, d12, d13, d14, d15}",
+    );
+    check(
+        Vpop {
+            first: DReg(8),
+            count: 1,
+        },
+        "vpop {d8}",
+    );
+    check(
+        Vpush {
+            first: DReg(0),
+            count: 16,
+        },
+        "vpush {d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15}",
     );
     check(
         VmovToS {
@@ -2602,6 +2625,20 @@ fn t32_vfp() {
             offset: -1020,
         },
         "vstr d15, [ip, #-0x3fc]",
+    );
+    ct(
+        Vpush {
+            first: DReg(12),
+            count: 4,
+        },
+        "vpush {d12, d13, d14, d15}",
+    );
+    ct(
+        Vpop {
+            first: DReg(8),
+            count: 2,
+        },
+        "vpop {d8, d9}",
     );
     ct(
         VmovToS {

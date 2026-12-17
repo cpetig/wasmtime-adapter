@@ -422,6 +422,9 @@
     (Push (reg_list u32))
     ;; `pop {reglist}` (LDMIA sp!).
     (Pop (reg_list u32))
+    ;; `vpush {d<first>-d<first+count-1>}` and the matching `vpop`.
+    (FpuPush (first u8) (count u8))
+    (FpuPop (first u8) (count u8))
 
     ;; Adjust the stack pointer by a signed constant (add/sub sp).
     (AdjustSp (amount i32))

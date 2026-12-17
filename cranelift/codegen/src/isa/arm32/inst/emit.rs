@@ -422,9 +422,9 @@ fn emit_return_call_common_sequence<T>(
             );
             target = Some(ADDR_SCRATCH);
         }
-        // `pop {fp, lr}`
+        // `pop {callee-saved registers pushed with fp, fp, lr}`
         Inst::Pop {
-            reg_list: (1 << 11) | (1 << 14),
+            reg_list: crate::isa::arm32::abi::frame_record_pop_list(state.frame_layout()),
         }
         .emit(sink, emit_info, state);
     }
@@ -1606,6 +1606,22 @@ impl MachInstEmit for Inst {
                 mode,
                 asm::mem::Pop {
                     reg_list: (*reg_list) as u16,
+                },
+            ),
+            Inst::FpuPush { first, count } => put(
+                sink,
+                mode,
+                asm::vfp::Vpush {
+                    first: DReg(*first),
+                    count: *count,
+                },
+            ),
+            Inst::FpuPop { first, count } => put(
+                sink,
+                mode,
+                asm::vfp::Vpop {
+                    first: DReg(*first),
+                    count: *count,
                 },
             ),
 

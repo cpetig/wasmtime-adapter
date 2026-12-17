@@ -339,14 +339,30 @@ impl ABIMachineSpec for Arm32MachineDeps {
     ) -> SmallInstVec<Inst> {
         let mut insts = smallvec![];
         if frame_layout.setup_area_size > 0 {
-            // push {fp, lr}; mov fp, sp
+            // push {callee-saved registers, fp, lr}; fp = address of the saved
+            // fp (`sp` when no register is pushed with it), which is where
+            // the unwinder expects the `{fp, lr}` record.
+            let saved = if pushes_clobbers_with_setup(frame_layout) {
+                clobbered_gprs(frame_layout)
+            } else {
+                0
+            };
             insts.push(Inst::Push {
-                reg_list: FP_LR_REG_LIST,
+                reg_list: saved | FP_LR_REG_LIST,
             });
-            insts.push(Inst::MovReg {
-                rd: writable_fp_reg(),
-                rm: stack_reg(),
-            });
+            if saved == 0 {
+                insts.push(Inst::MovReg {
+                    rd: writable_fp_reg(),
+                    rm: stack_reg(),
+                });
+            } else {
+                insts.push(Inst::AluRRImm {
+                    op: ALUOp::Add,
+                    rd: writable_fp_reg(),
+                    rn: stack_reg(),
+                    imm: 4 * saved.count_ones(),
+                });
+            }
         }
         insts
     }
@@ -359,9 +375,20 @@ impl ABIMachineSpec for Arm32MachineDeps {
     ) -> SmallInstVec<Inst> {
         let mut insts = smallvec![];
         if frame_layout.setup_area_size > 0 {
-            // pop {fp, lr}
+            // pop {callee-saved registers, fp, lr}, or `pc` instead of `lr`
+            // where nothing is left to do after that (see `pops_pc`).
+            let saved = if pushes_clobbers_with_setup(frame_layout) {
+                clobbered_gprs(frame_layout)
+            } else {
+                0
+            };
+            let ret = if pops_pc(call_conv, frame_layout) {
+                (1 << 11) | (1 << 15)
+            } else {
+                FP_LR_REG_LIST
+            };
             insts.push(Inst::Pop {
-                reg_list: FP_LR_REG_LIST,
+                reg_list: saved | ret,
             });
         }
         // The `tail` convention has the callee pop its incoming stack
@@ -375,11 +402,16 @@ impl ABIMachineSpec for Arm32MachineDeps {
     }
 
     fn gen_return(
-        _call_conv: isa::CallConv,
+        call_conv: isa::CallConv,
         _isa_flags: &Arm32Flags,
-        _frame_layout: &FrameLayout,
+        frame_layout: &FrameLayout,
     ) -> SmallInstVec<Inst> {
-        smallvec![Inst::Ret]
+        if pops_pc(call_conv, frame_layout) {
+            // The epilogue's `pop` already returned.
+            smallvec![]
+        } else {
+            smallvec![Inst::Ret]
+        }
     }
 
     fn gen_probestack(_insts: &mut SmallInstVec<Self::I>, _frame_size: u32) {
@@ -434,39 +466,21 @@ impl ABIMachineSpec for Arm32MachineDeps {
             }
         }
 
-        let stack_size = frame_layout.clobber_size
-            + frame_layout.fixed_frame_storage_size
-            + frame_layout.outgoing_args_size;
-        if stack_size > 0 {
-            insts.extend(Self::gen_sp_reg_adjust(-(stack_size as i32)));
-            // Callee-saved registers are saved at the *top* of the frame, above
-            // the fixed stack-slot and outgoing-argument regions (which resolve
-            // from sp upward). Placing them from sp=0 would alias those regions
-            // and corrupt saved registers.
-            let mut cur_offset = 0u32;
-            for reg in &frame_layout.clobbered_callee_saves {
-                let r = Reg::from(reg.to_reg());
-                let bytes = if r.class() == RegClass::Float { 8 } else { 4 };
-                cur_offset = align_to(cur_offset, bytes);
-                let mem = AMode::SPOffset {
-                    offset: i64::from(stack_size - cur_offset - bytes),
-                };
-                if r.class() == RegClass::Float {
-                    insts.push(Inst::FpuStore {
-                        size: FpuSize::F64,
-                        rt: r,
-                        mem,
-                    });
-                } else {
-                    insts.push(Inst::Store {
-                        rt: r,
-                        mem,
-                        kind: StoreKind::Word,
-                    });
-                }
-                cur_offset += bytes;
-            }
+        // Callee-saved registers are saved at the top of the frame (below the
+        // `{fp, lr}` record): the general registers with `push` (together
+        // with fp and lr when possible, see `gen_prologue_frame_setup`), then
+        // the VFP registers with `vpush`; the rest of the frame (alignment
+        // padding, fixed stack slots, outgoing arguments) follows.
+        let gprs = clobbered_gprs(frame_layout);
+        if gprs != 0 && !pushes_clobbers_with_setup(frame_layout) {
+            insts.push(Inst::Push { reg_list: gprs });
         }
+        for (first, count) in clobbered_dreg_runs(frame_layout) {
+            insts.push(Inst::FpuPush { first, count });
+        }
+        insts.extend(Self::gen_sp_reg_adjust(
+            -(frame_below_pushes(frame_layout) as i32),
+        ));
         insts
     }
 
@@ -476,35 +490,16 @@ impl ABIMachineSpec for Arm32MachineDeps {
         frame_layout: &FrameLayout,
     ) -> SmallVec<[Inst; 16]> {
         let mut insts = smallvec![];
-        let stack_size = frame_layout.clobber_size
-            + frame_layout.fixed_frame_storage_size
-            + frame_layout.outgoing_args_size;
-        // Mirror the top-of-frame placement used by `gen_clobber_save`.
-        let mut cur_offset = 0u32;
-        for reg in &frame_layout.clobbered_callee_saves {
-            let is_float = reg.to_reg().class() == RegClass::Float;
-            let bytes = if is_float { 8 } else { 4 };
-            cur_offset = align_to(cur_offset, bytes);
-            let mem = AMode::SPOffset {
-                offset: i64::from(stack_size - cur_offset - bytes),
-            };
-            if is_float {
-                insts.push(Inst::FpuLoad {
-                    size: FpuSize::F64,
-                    rd: reg.map(Reg::from),
-                    mem,
-                });
-            } else {
-                insts.push(Inst::Load {
-                    rt: reg.map(Reg::from),
-                    mem,
-                    kind: LoadKind::Word,
-                });
-            }
-            cur_offset += bytes;
+        // Mirror `gen_clobber_save`.
+        insts.extend(Self::gen_sp_reg_adjust(
+            frame_below_pushes(frame_layout) as i32
+        ));
+        for (first, count) in clobbered_dreg_runs(frame_layout).into_iter().rev() {
+            insts.push(Inst::FpuPop { first, count });
         }
-        if stack_size > 0 {
-            insts.extend(Self::gen_sp_reg_adjust(stack_size as i32));
+        let gprs = clobbered_gprs(frame_layout);
+        if gprs != 0 && !pushes_clobbers_with_setup(frame_layout) {
+            insts.push(Inst::Pop { reg_list: gprs });
         }
         insts
     }
@@ -619,6 +614,92 @@ impl ABIMachineSpec for Arm32MachineDeps {
 // ISA flags in `get_machine_env` (r7 would have to leave the allocatable set
 // in Thumb mode); until then Thumb mode keeps r11 like A32 does.
 const FP_LR_REG_LIST: u32 = (1 << 11) | (1 << 14);
+
+/// The callee-saved general registers this function saves, as a register
+/// list (bit `n` for `rn`).
+fn clobbered_gprs(frame_layout: &FrameLayout) -> u32 {
+    let mut list = 0;
+    for reg in &frame_layout.clobbered_callee_saves {
+        if reg.to_reg().class() == RegClass::Int {
+            list |= 1 << reg.to_reg().hw_enc();
+        }
+    }
+    debug_assert_eq!(list & ((1 << 11) | (1 << 13) | (1 << 14) | (1 << 15)), 0);
+    list
+}
+
+/// The callee-saved VFP registers this function saves, as maximal runs of
+/// consecutive D registers `(first, count)`, each a single `vpush`.
+fn clobbered_dreg_runs(frame_layout: &FrameLayout) -> SmallVec<[(u8, u8); 4]> {
+    let mut mask = 0u32;
+    for reg in &frame_layout.clobbered_callee_saves {
+        if reg.to_reg().class() == RegClass::Float {
+            mask |= 1 << (reg.to_reg().hw_enc() & 0xf);
+        }
+    }
+    let mut runs = SmallVec::new();
+    let mut d = 0u8;
+    while d < 16 {
+        if mask & (1 << d) == 0 {
+            d += 1;
+            continue;
+        }
+        let first = d;
+        while d < 16 && mask & (1 << d) != 0 {
+            d += 1;
+        }
+        runs.push((first, d - first));
+    }
+    runs
+}
+
+/// Whether the callee-saved general registers are pushed by the same `push`
+/// as `fp` and `lr` (with `fp` pointing at the saved `fp` in the middle of
+/// it), rather than by a `push` of their own below the `{fp, lr}` record.
+/// The latter is needed when a `return_call` here needs more incoming
+/// argument space than we were called with: then the record is moved down
+/// right after being pushed, which has to be the only thing above it.
+fn pushes_clobbers_with_setup(frame_layout: &FrameLayout) -> bool {
+    frame_layout.setup_area_size > 0
+        && frame_layout.tail_args_size == frame_layout.incoming_args_size
+}
+
+/// The register list of the `pop` that tears down the frame record, for a
+/// `return_call` (which jumps to the callee with the return address in `lr`
+/// rather than returning): the callee-saved general registers where they are
+/// part of it, `fp` and `lr`.
+pub(crate) fn frame_record_pop_list(frame_layout: &FrameLayout) -> u32 {
+    let saved = if pushes_clobbers_with_setup(frame_layout) {
+        clobbered_gprs(frame_layout)
+    } else {
+        0
+    };
+    saved | FP_LR_REG_LIST
+}
+
+/// Whether the epilogue returns by popping the return address into `pc`
+/// instead of into `lr` followed by `bx lr`. Not possible when the stack
+/// pointer still has to be adjusted afterwards (the `tail` convention pops
+/// the arguments).
+fn pops_pc(call_conv: isa::CallConv, frame_layout: &FrameLayout) -> bool {
+    frame_layout.setup_area_size > 0
+        && !(call_conv == isa::CallConv::Tail && frame_layout.tail_args_size > 0)
+}
+
+/// The size of the part of the frame that the prologue allocates with a
+/// separate stack pointer adjustment after pushing the callee-saved
+/// registers: alignment padding, the fixed stack slots and the outgoing
+/// arguments.
+fn frame_below_pushes(frame_layout: &FrameLayout) -> u32 {
+    let pushed = 4 * clobbered_gprs(frame_layout).count_ones()
+        + clobbered_dreg_runs(frame_layout)
+            .iter()
+            .map(|&(_, count)| 8 * u32::from(count))
+            .sum::<u32>();
+    frame_layout.clobber_size - pushed
+        + frame_layout.fixed_frame_storage_size
+        + frame_layout.outgoing_args_size
+}
 
 /// Convert a `StackAMode` (a nominal stack reference) into an `AMode` that is
 /// resolved against the frame layout at emit time.

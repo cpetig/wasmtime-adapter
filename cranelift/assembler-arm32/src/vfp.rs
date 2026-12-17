@@ -158,6 +158,61 @@ impl Vstr {
 }
 impl_encode!(Vstr, a2, t_same);
 
+/// `vpush {d<first>-d<first+count-1>}` -- VPUSH (`vstmdb sp!`), ARM ARM
+/// encoding A1 / T1 (doubleword registers).
+#[derive(Clone, Copy, Debug)]
+pub struct Vpush {
+    /// The first register of the list.
+    pub first: DReg,
+    /// How many consecutive registers (1 to 16).
+    pub count: u8,
+}
+
+impl Vpush {
+    /// ARM ARM encoding A1.
+    fn a1(&self) -> u32 {
+        vpush_vpop(0xed2d_0b00, self.first, self.count)
+    }
+    /// T32 encoding T1: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(Vpush, a1, t_same);
+
+/// `vpop {d<first>-d<first+count-1>}` -- VPOP (`vldmia sp!`), ARM ARM encoding
+/// A1 / T1 (doubleword registers).
+#[derive(Clone, Copy, Debug)]
+pub struct Vpop {
+    /// The first register of the list.
+    pub first: DReg,
+    /// How many consecutive registers (1 to 16).
+    pub count: u8,
+}
+
+impl Vpop {
+    /// ARM ARM encoding A1.
+    fn a1(&self) -> u32 {
+        vpush_vpop(0xecbd_0b00, self.first, self.count)
+    }
+    /// T32 encoding T1: the A32 word with the condition field `1110`.
+    fn t_same(&self) -> Thumb {
+        Thumb::Wide(self.a1())
+    }
+}
+impl_encode!(Vpop, a1, t_same);
+
+fn vpush_vpop(base: u32, first: DReg, count: u8) -> u32 {
+    assert!(
+        (1..=16).contains(&count) && u32::from(first.0) + u32::from(count) <= 32,
+        "invalid VPUSH/VPOP register list d{}+{}",
+        first.0,
+        count
+    );
+    let (vd, d) = first.split();
+    base | (d << 22) | (vd << 12) | (2 * u32::from(count))
+}
+
 fn vldr_vstr(load: bool, vd: FReg, rn: Gpr, offset: i32) -> u32 {
     let base = (if load { 0xed90_0a00 } else { 0xed80_0a00 }) | vd.sz();
     assert!(offset % 4 == 0, "arm32 vldr/vstr offset must be 4-aligned");

@@ -26,8 +26,7 @@ block0(v0: i32):
 ; block0:
 ;   load_ext_name r0, TestCase(%foo) + 0
 ;   blx r0
-;   pop {fp, lr}
-;   bx lr
+;   pop {fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -46,8 +45,7 @@ block0(v0: i32):
 ;   movs r0, r0 ; reloc_external Abs4 %foo 0
 ;   movs r0, r0
 ;   blx r0
-;   pop.w {fp, lr}
-;   bx lr
+;   pop.w {fp, pc}
 
 ;; A big frame: the limit is increased by the frame size first.
 function %trap_big(i32 vmctx) {
@@ -76,8 +74,7 @@ block0(v0: i32):
 ;   load_ext_name r0, TestCase(%foo) + 0
 ;   blx r0
 ;   add sp, sp, #5000
-;   pop {fp, lr}
-;   bx lr
+;   pop {fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -101,8 +98,7 @@ block0(v0: i32):
 ;   blx r0
 ;   movw ip, #0x1388
 ;   add.w sp, sp, ip
-;   pop.w {fp, lr}
-;   bx lr
+;   pop.w {fp, pc}
 
 ;; With a handler the check precedes the frame setup and tail-calls it.
 function %handler(i32 vmctx) tail {
@@ -127,8 +123,7 @@ block0(v0: i32):
 ; block0:
 ;   load_ext_name r0, TestCase(%foo) + 0
 ;   blx r0
-;   pop {fp, lr}
-;   bx lr
+;   pop {fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -146,8 +141,7 @@ block0(v0: i32):
 ;   movs r0, r0 ; reloc_external Abs4 %foo 0
 ;   movs r0, r0
 ;   blx r0
-;   pop.w {fp, lr}
-;   bx lr
+;   pop.w {fp, pc}
 
 function %handler_big(i32 vmctx) tail {
     gv0 = vmctx
@@ -175,8 +169,7 @@ block0(v0: i32):
 ;   load_ext_name r0, TestCase(%foo) + 0
 ;   blx r0
 ;   add sp, sp, #5000
-;   pop {fp, lr}
-;   bx lr
+;   pop {fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -199,6 +192,5 @@ block0(v0: i32):
 ;   blx r0
 ;   movw ip, #0x1388
 ;   add.w sp, sp, ip
-;   pop.w {fp, lr}
-;   bx lr
+;   pop.w {fp, pc}
 
