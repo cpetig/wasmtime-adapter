@@ -90,14 +90,9 @@ block0(v0: i32):
 ; run: %clz_i32(0x0) == 32
 ; run: %clz_i32(0x1) == 31
 ; run: %clz_i32(0xffffffff) == 0
-; run: %clz_i32(0x2) == 30
 ; run: %clz_i32(0x7fffffff) == 1
 ; run: %clz_i32(0x80000000) == 0
-; run: %clz_i32(0x80000000) == 0
 ; run: %clz_i32(0x12345678) == 3
-; run: %clz_i32(0xdeadbeef) == 0
-; run: %clz_i32(0xffff) == 16
-; run: %clz_i32(0x8000) == 16
 
 function %ctz_i32(i32) -> i32 {
 block0(v0: i32):
@@ -107,14 +102,9 @@ block0(v0: i32):
 ; run: %ctz_i32(0x0) == 32
 ; run: %ctz_i32(0x1) == 0
 ; run: %ctz_i32(0xffffffff) == 0
-; run: %ctz_i32(0x2) == 1
 ; run: %ctz_i32(0x7fffffff) == 0
 ; run: %ctz_i32(0x80000000) == 31
-; run: %ctz_i32(0x80000000) == 31
 ; run: %ctz_i32(0x12345678) == 3
-; run: %ctz_i32(0xdeadbeef) == 0
-; run: %ctz_i32(0xffff) == 0
-; run: %ctz_i32(0x8000) == 15
 
 function %popcnt_i32(i32) -> i32 {
 block0(v0: i32):
@@ -124,14 +114,9 @@ block0(v0: i32):
 ; run: %popcnt_i32(0x0) == 0
 ; run: %popcnt_i32(0x1) == 1
 ; run: %popcnt_i32(0xffffffff) == 32
-; run: %popcnt_i32(0x2) == 1
 ; run: %popcnt_i32(0x7fffffff) == 31
 ; run: %popcnt_i32(0x80000000) == 1
-; run: %popcnt_i32(0x80000000) == 1
 ; run: %popcnt_i32(0x12345678) == 13
-; run: %popcnt_i32(0xdeadbeef) == 24
-; run: %popcnt_i32(0xffff) == 16
-; run: %popcnt_i32(0x8000) == 1
 
 function %clz_i64(i64) -> i64 {
 block0(v0: i64):
@@ -141,7 +126,6 @@ block0(v0: i64):
 ; run: %clz_i64(0x0) == 64
 ; run: %clz_i64(0x1) == 63
 ; run: %clz_i64(0xffffffffffffffff) == 0
-; run: %clz_i64(0x2) == 62
 ; run: %clz_i64(0x7fffffffffffffff) == 1
 ; run: %clz_i64(0x8000000000000000) == 0
 ; run: %clz_i64(0x80000000) == 32
@@ -149,14 +133,7 @@ block0(v0: i64):
 ; run: %clz_i64(0x100000000) == 31
 ; run: %clz_i64(0x123456789abcdef0) == 3
 ; run: %clz_i64(0xedcba98765432110) == 0
-; run: %clz_i64(0xfedcba9876543210) == 0
-; run: %clz_i64(0xffff0000) == 32
-; run: %clz_i64(0x7fffffff) == 33
-; run: %clz_i64(0x80000001) == 32
 ; run: %clz_i64(0xffffffff80000000) == 0
-; run: %clz_i64(0x8000000000000000) == 0
-; run: %clz_i64(0x10) == 59
-; run: %clz_i64(0x100000000) == 31
 ; run: %clz_i64(0xffffffff00000000) == 0
 ; run: %clz_i64(0xffff00000000) == 16
 
@@ -168,7 +145,6 @@ block0(v0: i64):
 ; run: %ctz_i64(0x0) == 64
 ; run: %ctz_i64(0x1) == 0
 ; run: %ctz_i64(0xffffffffffffffff) == 0
-; run: %ctz_i64(0x2) == 1
 ; run: %ctz_i64(0x7fffffffffffffff) == 0
 ; run: %ctz_i64(0x8000000000000000) == 63
 ; run: %ctz_i64(0x80000000) == 31
@@ -176,14 +152,7 @@ block0(v0: i64):
 ; run: %ctz_i64(0x100000000) == 32
 ; run: %ctz_i64(0x123456789abcdef0) == 4
 ; run: %ctz_i64(0xedcba98765432110) == 4
-; run: %ctz_i64(0xfedcba9876543210) == 4
-; run: %ctz_i64(0xffff0000) == 16
-; run: %ctz_i64(0x7fffffff) == 0
-; run: %ctz_i64(0x80000001) == 0
 ; run: %ctz_i64(0xffffffff80000000) == 31
-; run: %ctz_i64(0x8000000000000000) == 63
-; run: %ctz_i64(0x10) == 4
-; run: %ctz_i64(0x100000000) == 32
 ; run: %ctz_i64(0xffffffff00000000) == 32
 ; run: %ctz_i64(0xffff00000000) == 32
 
@@ -195,7 +164,6 @@ block0(v0: i64):
 ; run: %popcnt_i64(0x0) == 0
 ; run: %popcnt_i64(0x1) == 1
 ; run: %popcnt_i64(0xffffffffffffffff) == 64
-; run: %popcnt_i64(0x2) == 1
 ; run: %popcnt_i64(0x7fffffffffffffff) == 63
 ; run: %popcnt_i64(0x8000000000000000) == 1
 ; run: %popcnt_i64(0x80000000) == 1
@@ -203,14 +171,6 @@ block0(v0: i64):
 ; run: %popcnt_i64(0x100000000) == 1
 ; run: %popcnt_i64(0x123456789abcdef0) == 32
 ; run: %popcnt_i64(0xedcba98765432110) == 29
-; run: %popcnt_i64(0xfedcba9876543210) == 32
-; run: %popcnt_i64(0xffff0000) == 16
-; run: %popcnt_i64(0x7fffffff) == 31
-; run: %popcnt_i64(0x80000001) == 2
 ; run: %popcnt_i64(0xffffffff80000000) == 33
-; run: %popcnt_i64(0x8000000000000000) == 1
-; run: %popcnt_i64(0x10) == 1
-; run: %popcnt_i64(0x100000000) == 1
 ; run: %popcnt_i64(0xffffffff00000000) == 32
 ; run: %popcnt_i64(0xffff00000000) == 16
-

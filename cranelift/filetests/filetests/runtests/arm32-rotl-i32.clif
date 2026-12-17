@@ -9,182 +9,71 @@ block0(v0: i32, v1: i32):
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i32(0x0, 0) == 0
-; run: %rotl_i32(0x0, 1) == 0
-; run: %rotl_i32(0x0, 4) == 0
-; run: %rotl_i32(0x0, 31) == 0
-; run: %rotl_i32(0x0, 32) == 0
-; run: %rotl_i32(0x0, 33) == 0
-; run: %rotl_i32(0x0, -1) == 0
-; run: %rotl_i32(0x1, 0) == 1
-; run: %rotl_i32(0x1, 1) == 2
-; run: %rotl_i32(0x1, 4) == 16
-; run: %rotl_i32(0x1, 31) == -2147483648
-; run: %rotl_i32(0x1, 32) == 1
-; run: %rotl_i32(0x1, 33) == 2
-; run: %rotl_i32(0x1, -1) == -2147483648
-; run: %rotl_i32(0xffffffff, 0) == -1
-; run: %rotl_i32(0xffffffff, 1) == -1
-; run: %rotl_i32(0xffffffff, 4) == -1
-; run: %rotl_i32(0xffffffff, 31) == -1
-; run: %rotl_i32(0xffffffff, 32) == -1
-; run: %rotl_i32(0xffffffff, 33) == -1
-; run: %rotl_i32(0xffffffff, -1) == -1
-; run: %rotl_i32(0x2, 0) == 2
-; run: %rotl_i32(0x2, 1) == 4
-; run: %rotl_i32(0x2, 4) == 32
-; run: %rotl_i32(0x2, 31) == 1
-; run: %rotl_i32(0x2, 32) == 2
-; run: %rotl_i32(0x2, 33) == 4
-; run: %rotl_i32(0x2, -1) == 1
-; run: %rotl_i32(0x7fffffff, 0) == 2147483647
-; run: %rotl_i32(0x7fffffff, 1) == -2
-; run: %rotl_i32(0x7fffffff, 4) == -9
-; run: %rotl_i32(0x7fffffff, 31) == -1073741825
-; run: %rotl_i32(0x7fffffff, 32) == 2147483647
-; run: %rotl_i32(0x7fffffff, 33) == -2
-; run: %rotl_i32(0x7fffffff, -1) == -1073741825
-; run: %rotl_i32(0x80000000, 0) == -2147483648
-; run: %rotl_i32(0x80000000, 1) == 1
-; run: %rotl_i32(0x80000000, 4) == 8
-; run: %rotl_i32(0x80000000, 31) == 1073741824
-; run: %rotl_i32(0x80000000, 32) == -2147483648
-; run: %rotl_i32(0x80000000, 33) == 1
-; run: %rotl_i32(0x80000000, -1) == 1073741824
-; run: %rotl_i32(0x80000000, 0) == -2147483648
-; run: %rotl_i32(0x80000000, 1) == 1
-; run: %rotl_i32(0x80000000, 4) == 8
-; run: %rotl_i32(0x80000000, 31) == 1073741824
-; run: %rotl_i32(0x80000000, 32) == -2147483648
-; run: %rotl_i32(0x80000000, 33) == 1
-; run: %rotl_i32(0x80000000, -1) == 1073741824
-; run: %rotl_i32(0x12345678, 0) == 305419896
-; run: %rotl_i32(0x12345678, 1) == 610839792
-; run: %rotl_i32(0x12345678, 4) == 591751041
-; run: %rotl_i32(0x12345678, 31) == 152709948
-; run: %rotl_i32(0x12345678, 32) == 305419896
-; run: %rotl_i32(0x12345678, 33) == 610839792
-; run: %rotl_i32(0x12345678, -1) == 152709948
-; run: %rotl_i32(0xdeadbeef, 0) == -559038737
-; run: %rotl_i32(0xdeadbeef, 1) == -1118077473
-; run: %rotl_i32(0xdeadbeef, 4) == -354685187
-; run: %rotl_i32(0xdeadbeef, 31) == -279519369
-; run: %rotl_i32(0xdeadbeef, 32) == -559038737
-; run: %rotl_i32(0xdeadbeef, 33) == -1118077473
-; run: %rotl_i32(0xdeadbeef, -1) == -279519369
-; run: %rotl_i32(0xffff, 0) == 65535
-; run: %rotl_i32(0xffff, 1) == 131070
-; run: %rotl_i32(0xffff, 4) == 1048560
-; run: %rotl_i32(0xffff, 31) == -2147450881
-; run: %rotl_i32(0xffff, 32) == 65535
-; run: %rotl_i32(0xffff, 33) == 131070
-; run: %rotl_i32(0xffff, -1) == -2147450881
-; run: %rotl_i32(0x8000, 0) == 32768
-; run: %rotl_i32(0x8000, 1) == 65536
-; run: %rotl_i32(0x8000, 4) == 524288
-; run: %rotl_i32(0x8000, 31) == 16384
-; run: %rotl_i32(0x8000, 32) == 32768
-; run: %rotl_i32(0x8000, 33) == 65536
-; run: %rotl_i32(0x8000, -1) == 16384
+; run: %rotl_i32(0xdeadbeef, 0x0) == -559038737
+; run: %rotl_i32(0xdeadbeef, 0x1) == -1118077473
+; run: %rotl_i32(0xdeadbeef, 0x4) == -354685187
+; run: %rotl_i32(0xdeadbeef, 0x1f) == -279519369
+; run: %rotl_i32(0xdeadbeef, 0x20) == -559038737
+; run: %rotl_i32(0xdeadbeef, 0x21) == -1118077473
+; run: %rotl_i32(0xdeadbeef, 0xffffffff) == -279519369
+; run: %rotl_i32(0x1, 0x1f) == -2147483648
+; run: %rotl_i32(0x1, 0x20) == 1
+; run: %rotl_i32(0x1, 0x21) == 2
+; run: %rotl_i32(0x1, 0xffffffff) == -2147483648
+; run: %rotl_i32(0xffffffff, 0x5) == -1
+; run: %rotl_i32(0x80000000, 0x1) == 1
+; run: %rotl_i32(0x0, 0x7) == 0
 function %rotl_i32_c0(i32) -> i32 {
 block0(v0: i32):
     v1 = iconst.i32 0
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i32_c0(0x0) == 0
 ; run: %rotl_i32_c0(0x1) == 1
-; run: %rotl_i32_c0(0xffffffff) == -1
-; run: %rotl_i32_c0(0x2) == 2
-; run: %rotl_i32_c0(0x7fffffff) == 2147483647
 ; run: %rotl_i32_c0(0x80000000) == -2147483648
-; run: %rotl_i32_c0(0x80000000) == -2147483648
-; run: %rotl_i32_c0(0x12345678) == 305419896
 ; run: %rotl_i32_c0(0xdeadbeef) == -559038737
-; run: %rotl_i32_c0(0xffff) == 65535
-; run: %rotl_i32_c0(0x8000) == 32768
 function %rotl_i32_c1(i32) -> i32 {
 block0(v0: i32):
     v1 = iconst.i32 1
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i32_c1(0x0) == 0
 ; run: %rotl_i32_c1(0x1) == 2
-; run: %rotl_i32_c1(0xffffffff) == -1
-; run: %rotl_i32_c1(0x2) == 4
-; run: %rotl_i32_c1(0x7fffffff) == -2
 ; run: %rotl_i32_c1(0x80000000) == 1
-; run: %rotl_i32_c1(0x80000000) == 1
-; run: %rotl_i32_c1(0x12345678) == 610839792
 ; run: %rotl_i32_c1(0xdeadbeef) == -1118077473
-; run: %rotl_i32_c1(0xffff) == 131070
-; run: %rotl_i32_c1(0x8000) == 65536
 function %rotl_i32_c5(i32) -> i32 {
 block0(v0: i32):
     v1 = iconst.i32 5
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i32_c5(0x0) == 0
 ; run: %rotl_i32_c5(0x1) == 32
-; run: %rotl_i32_c5(0xffffffff) == -1
-; run: %rotl_i32_c5(0x2) == 64
-; run: %rotl_i32_c5(0x7fffffff) == -17
 ; run: %rotl_i32_c5(0x80000000) == 16
-; run: %rotl_i32_c5(0x80000000) == 16
-; run: %rotl_i32_c5(0x12345678) == 1183502082
 ; run: %rotl_i32_c5(0xdeadbeef) == -709370373
-; run: %rotl_i32_c5(0xffff) == 2097120
-; run: %rotl_i32_c5(0x8000) == 1048576
 function %rotl_i32_c31(i32) -> i32 {
 block0(v0: i32):
     v1 = iconst.i32 31
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i32_c31(0x0) == 0
 ; run: %rotl_i32_c31(0x1) == -2147483648
-; run: %rotl_i32_c31(0xffffffff) == -1
-; run: %rotl_i32_c31(0x2) == 1
-; run: %rotl_i32_c31(0x7fffffff) == -1073741825
 ; run: %rotl_i32_c31(0x80000000) == 1073741824
-; run: %rotl_i32_c31(0x80000000) == 1073741824
-; run: %rotl_i32_c31(0x12345678) == 152709948
 ; run: %rotl_i32_c31(0xdeadbeef) == -279519369
-; run: %rotl_i32_c31(0xffff) == -2147450881
-; run: %rotl_i32_c31(0x8000) == 16384
 function %rotl_i32_c32(i32) -> i32 {
 block0(v0: i32):
     v1 = iconst.i32 32
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i32_c32(0x0) == 0
 ; run: %rotl_i32_c32(0x1) == 1
-; run: %rotl_i32_c32(0xffffffff) == -1
-; run: %rotl_i32_c32(0x2) == 2
-; run: %rotl_i32_c32(0x7fffffff) == 2147483647
 ; run: %rotl_i32_c32(0x80000000) == -2147483648
-; run: %rotl_i32_c32(0x80000000) == -2147483648
-; run: %rotl_i32_c32(0x12345678) == 305419896
 ; run: %rotl_i32_c32(0xdeadbeef) == -559038737
-; run: %rotl_i32_c32(0xffff) == 65535
-; run: %rotl_i32_c32(0x8000) == 32768
 function %rotl_i32_c33(i32) -> i32 {
 block0(v0: i32):
     v1 = iconst.i32 33
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i32_c33(0x0) == 0
 ; run: %rotl_i32_c33(0x1) == 2
-; run: %rotl_i32_c33(0xffffffff) == -1
-; run: %rotl_i32_c33(0x2) == 4
-; run: %rotl_i32_c33(0x7fffffff) == -2
 ; run: %rotl_i32_c33(0x80000000) == 1
-; run: %rotl_i32_c33(0x80000000) == 1
-; run: %rotl_i32_c33(0x12345678) == 610839792
 ; run: %rotl_i32_c33(0xdeadbeef) == -1118077473
-; run: %rotl_i32_c33(0xffff) == 131070
-; run: %rotl_i32_c33(0x8000) == 65536

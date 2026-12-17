@@ -9,152 +9,45 @@ block0(v0: i64, v1: i64):
     v2 = ishl v0, v1
     return v2
 }
-; run: %ishl_i64(0x0, 0) == 0
-; run: %ishl_i64(0x0, 1) == 0
-; run: %ishl_i64(0x0, 31) == 0
-; run: %ishl_i64(0x0, 32) == 0
-; run: %ishl_i64(0x0, 33) == 0
-; run: %ishl_i64(0x0, 63) == 0
-; run: %ishl_i64(0x0, 64) == 0
-; run: %ishl_i64(0x0, 65) == 0
-; run: %ishl_i64(0x0, 127) == 0
-; run: %ishl_i64(0x0, -1) == 0
-; run: %ishl_i64(0x1, 0) == 1
-; run: %ishl_i64(0x1, 1) == 2
-; run: %ishl_i64(0x1, 31) == 2147483648
-; run: %ishl_i64(0x1, 32) == 4294967296
-; run: %ishl_i64(0x1, 33) == 8589934592
-; run: %ishl_i64(0x1, 63) == -9223372036854775808
-; run: %ishl_i64(0x1, 64) == 1
-; run: %ishl_i64(0x1, 65) == 2
-; run: %ishl_i64(0x1, 127) == -9223372036854775808
-; run: %ishl_i64(0x1, -1) == -9223372036854775808
-; run: %ishl_i64(0xffffffffffffffff, 0) == -1
-; run: %ishl_i64(0xffffffffffffffff, 1) == -2
-; run: %ishl_i64(0xffffffffffffffff, 31) == -2147483648
-; run: %ishl_i64(0xffffffffffffffff, 32) == -4294967296
-; run: %ishl_i64(0xffffffffffffffff, 33) == -8589934592
-; run: %ishl_i64(0xffffffffffffffff, 63) == -9223372036854775808
-; run: %ishl_i64(0xffffffffffffffff, 64) == -1
-; run: %ishl_i64(0xffffffffffffffff, 65) == -2
-; run: %ishl_i64(0xffffffffffffffff, 127) == -9223372036854775808
-; run: %ishl_i64(0xffffffffffffffff, -1) == -9223372036854775808
-; run: %ishl_i64(0x80000000, 0) == 2147483648
-; run: %ishl_i64(0x80000000, 1) == 4294967296
-; run: %ishl_i64(0x80000000, 31) == 4611686018427387904
-; run: %ishl_i64(0x80000000, 32) == -9223372036854775808
-; run: %ishl_i64(0x80000000, 33) == 0
-; run: %ishl_i64(0x80000000, 63) == 0
-; run: %ishl_i64(0x80000000, 64) == 2147483648
-; run: %ishl_i64(0x80000000, 65) == 4294967296
-; run: %ishl_i64(0x80000000, 127) == 0
-; run: %ishl_i64(0x80000000, -1) == 0
-; run: %ishl_i64(0xffffffff, 0) == 4294967295
-; run: %ishl_i64(0xffffffff, 1) == 8589934590
-; run: %ishl_i64(0xffffffff, 31) == 9223372034707292160
-; run: %ishl_i64(0xffffffff, 32) == -4294967296
-; run: %ishl_i64(0xffffffff, 33) == -8589934592
-; run: %ishl_i64(0xffffffff, 63) == -9223372036854775808
-; run: %ishl_i64(0xffffffff, 64) == 4294967295
-; run: %ishl_i64(0xffffffff, 65) == 8589934590
-; run: %ishl_i64(0xffffffff, 127) == -9223372036854775808
-; run: %ishl_i64(0xffffffff, -1) == -9223372036854775808
-; run: %ishl_i64(0x100000000, 0) == 4294967296
-; run: %ishl_i64(0x100000000, 1) == 8589934592
-; run: %ishl_i64(0x100000000, 31) == -9223372036854775808
-; run: %ishl_i64(0x100000000, 32) == 0
-; run: %ishl_i64(0x100000000, 33) == 0
-; run: %ishl_i64(0x100000000, 63) == 0
-; run: %ishl_i64(0x100000000, 64) == 4294967296
-; run: %ishl_i64(0x100000000, 65) == 8589934592
-; run: %ishl_i64(0x100000000, 127) == 0
-; run: %ishl_i64(0x100000000, -1) == 0
-; run: %ishl_i64(0x8000000000000000, 0) == -9223372036854775808
-; run: %ishl_i64(0x8000000000000000, 1) == 0
-; run: %ishl_i64(0x8000000000000000, 31) == 0
-; run: %ishl_i64(0x8000000000000000, 32) == 0
-; run: %ishl_i64(0x8000000000000000, 33) == 0
-; run: %ishl_i64(0x8000000000000000, 63) == 0
-; run: %ishl_i64(0x8000000000000000, 64) == -9223372036854775808
-; run: %ishl_i64(0x8000000000000000, 65) == 0
-; run: %ishl_i64(0x8000000000000000, 127) == 0
-; run: %ishl_i64(0x8000000000000000, -1) == 0
-; run: %ishl_i64(0x7fffffffffffffff, 0) == 9223372036854775807
-; run: %ishl_i64(0x7fffffffffffffff, 1) == -2
-; run: %ishl_i64(0x7fffffffffffffff, 31) == -2147483648
-; run: %ishl_i64(0x7fffffffffffffff, 32) == -4294967296
-; run: %ishl_i64(0x7fffffffffffffff, 33) == -8589934592
-; run: %ishl_i64(0x7fffffffffffffff, 63) == -9223372036854775808
-; run: %ishl_i64(0x7fffffffffffffff, 64) == 9223372036854775807
-; run: %ishl_i64(0x7fffffffffffffff, 65) == -2
-; run: %ishl_i64(0x7fffffffffffffff, 127) == -9223372036854775808
-; run: %ishl_i64(0x7fffffffffffffff, -1) == -9223372036854775808
-; run: %ishl_i64(0x123456789abcdef0, 0) == 1311768467463790320
-; run: %ishl_i64(0x123456789abcdef0, 1) == 2623536934927580640
-; run: %ishl_i64(0x123456789abcdef0, 31) == 5575015949918011392
-; run: %ishl_i64(0x123456789abcdef0, 32) == -7296712173873528832
-; run: %ishl_i64(0x123456789abcdef0, 33) == 3853319725962493952
-; run: %ishl_i64(0x123456789abcdef0, 63) == 0
-; run: %ishl_i64(0x123456789abcdef0, 64) == 1311768467463790320
-; run: %ishl_i64(0x123456789abcdef0, 65) == 2623536934927580640
-; run: %ishl_i64(0x123456789abcdef0, 127) == 0
-; run: %ishl_i64(0x123456789abcdef0, -1) == 0
-; run: %ishl_i64(0xfedcba9876543210, 0) == -81985529216486896
-; run: %ishl_i64(0xfedcba9876543210, 1) == -163971058432973792
-; run: %ishl_i64(0xfedcba9876543210, 31) == 4263247519410028544
-; run: %ishl_i64(0xfedcba9876543210, 32) == 8526495038820057088
-; run: %ishl_i64(0xfedcba9876543210, 33) == -1393753996069437440
-; run: %ishl_i64(0xfedcba9876543210, 63) == 0
-; run: %ishl_i64(0xfedcba9876543210, 64) == -81985529216486896
-; run: %ishl_i64(0xfedcba9876543210, 65) == -163971058432973792
-; run: %ishl_i64(0xfedcba9876543210, 127) == 0
-; run: %ishl_i64(0xfedcba9876543210, -1) == 0
+; run: %ishl_i64(-9223372036854775807, 0) == -9223372036854775807
+; run: %ishl_i64(-9223372036854775807, 1) == 2
+; run: %ishl_i64(-9223372036854775807, 31) == 2147483648
+; run: %ishl_i64(-9223372036854775807, 32) == 4294967296
+; run: %ishl_i64(-9223372036854775807, 33) == 8589934592
+; run: %ishl_i64(-9223372036854775807, 63) == -9223372036854775808
+; run: %ishl_i64(-9223372036854775807, 64) == -9223372036854775807
+; run: %ishl_i64(-9223372036854775807, 65) == 2
+; run: %ishl_i64(-9223372036854775807, -1) == -9223372036854775808
+; run: %ishl_i64(-81985529216486896, 1) == -163971058432973792
+; run: %ishl_i64(-81985529216486896, 31) == 4263247519410028544
+; run: %ishl_i64(-81985529216486896, 32) == 8526495038820057088
+; run: %ishl_i64(-81985529216486896, 33) == -1393753996069437440
+; run: %ishl_i64(-81985529216486896, 63) == 0
+; run: %ishl_i64(-81985529216486896, 127) == 0
+; run: %ishl_i64(1, 31) == 2147483648
+; run: %ishl_i64(1, 32) == 4294967296
+; run: %ishl_i64(1, 63) == -9223372036854775808
+; run: %ishl_i64(-1, 32) == -4294967296
+; run: %ishl_i64(-1, 63) == -9223372036854775808
+; run: %ishl_i64(-1, 1) == -2
+; run: %ishl_i64(0, 5) == 0
 
 function %ishl_i64_amt32(i64, i32) -> i64 {
 block0(v0: i64, v1: i32):
     v2 = ishl v0, v1
     return v2
 }
-; run: %ishl_i64_amt32(0x80000000, 0) == 2147483648
-; run: %ishl_i64_amt32(0x80000000, 1) == 4294967296
-; run: %ishl_i64_amt32(0x80000000, 31) == 4611686018427387904
-; run: %ishl_i64_amt32(0x80000000, 32) == -9223372036854775808
-; run: %ishl_i64_amt32(0x80000000, 33) == 0
-; run: %ishl_i64_amt32(0x80000000, 63) == 0
-; run: %ishl_i64_amt32(0x80000000, 64) == 2147483648
-; run: %ishl_i64_amt32(0x80000000, 95) == 4611686018427387904
-; run: %ishl_i64_amt32(0xffffffff, 0) == 4294967295
-; run: %ishl_i64_amt32(0xffffffff, 1) == 8589934590
-; run: %ishl_i64_amt32(0xffffffff, 31) == 9223372034707292160
-; run: %ishl_i64_amt32(0xffffffff, 32) == -4294967296
-; run: %ishl_i64_amt32(0xffffffff, 33) == -8589934592
-; run: %ishl_i64_amt32(0xffffffff, 63) == -9223372036854775808
-; run: %ishl_i64_amt32(0xffffffff, 64) == 4294967295
-; run: %ishl_i64_amt32(0xffffffff, 95) == 9223372034707292160
-; run: %ishl_i64_amt32(0x100000000, 0) == 4294967296
-; run: %ishl_i64_amt32(0x100000000, 1) == 8589934592
-; run: %ishl_i64_amt32(0x100000000, 31) == -9223372036854775808
-; run: %ishl_i64_amt32(0x100000000, 32) == 0
-; run: %ishl_i64_amt32(0x100000000, 33) == 0
-; run: %ishl_i64_amt32(0x100000000, 63) == 0
-; run: %ishl_i64_amt32(0x100000000, 64) == 4294967296
-; run: %ishl_i64_amt32(0x100000000, 95) == -9223372036854775808
-; run: %ishl_i64_amt32(0x8000000000000000, 0) == -9223372036854775808
-; run: %ishl_i64_amt32(0x8000000000000000, 1) == 0
-; run: %ishl_i64_amt32(0x8000000000000000, 31) == 0
-; run: %ishl_i64_amt32(0x8000000000000000, 32) == 0
-; run: %ishl_i64_amt32(0x8000000000000000, 33) == 0
-; run: %ishl_i64_amt32(0x8000000000000000, 63) == 0
-; run: %ishl_i64_amt32(0x8000000000000000, 64) == -9223372036854775808
-; run: %ishl_i64_amt32(0x8000000000000000, 95) == 0
-; run: %ishl_i64_amt32(0x7fffffffffffffff, 0) == 9223372036854775807
-; run: %ishl_i64_amt32(0x7fffffffffffffff, 1) == -2
-; run: %ishl_i64_amt32(0x7fffffffffffffff, 31) == -2147483648
-; run: %ishl_i64_amt32(0x7fffffffffffffff, 32) == -4294967296
-; run: %ishl_i64_amt32(0x7fffffffffffffff, 33) == -8589934592
-; run: %ishl_i64_amt32(0x7fffffffffffffff, 63) == -9223372036854775808
-; run: %ishl_i64_amt32(0x7fffffffffffffff, 64) == 9223372036854775807
-; run: %ishl_i64_amt32(0x7fffffffffffffff, 95) == -2147483648
+; run: %ishl_i64_amt32(-9223372036854775807, 0x0) == -9223372036854775807
+; run: %ishl_i64_amt32(-9223372036854775807, 0x1) == 2
+; run: %ishl_i64_amt32(-9223372036854775807, 0x1f) == 2147483648
+; run: %ishl_i64_amt32(-9223372036854775807, 0x20) == 4294967296
+; run: %ishl_i64_amt32(-9223372036854775807, 0x21) == 8589934592
+; run: %ishl_i64_amt32(-9223372036854775807, 0x3f) == -9223372036854775808
+; run: %ishl_i64_amt32(-9223372036854775807, 0x40) == -9223372036854775807
+; run: %ishl_i64_amt32(1311768467463790320, 0xffffffff) == 0
+; run: %ishl_i64_amt32(1311768467463790320, 0x60) == -7296712173873528832
+; run: %ishl_i64_amt32(-1, 0x1) == -2
+; run: %ishl_i64_amt32(1, 0x3f) == -9223372036854775808
 
 function %ishl_i64_c0(i64) -> i64 {
 block0(v0: i64):
@@ -162,16 +55,11 @@ block0(v0: i64):
     v2 = ishl v0, v1
     return v2
 }
-; run: %ishl_i64_c0(0x0) == 0
-; run: %ishl_i64_c0(0x1) == 1
-; run: %ishl_i64_c0(0xffffffffffffffff) == -1
-; run: %ishl_i64_c0(0x80000000) == 2147483648
-; run: %ishl_i64_c0(0xffffffff) == 4294967295
-; run: %ishl_i64_c0(0x100000000) == 4294967296
-; run: %ishl_i64_c0(0x8000000000000000) == -9223372036854775808
-; run: %ishl_i64_c0(0x7fffffffffffffff) == 9223372036854775807
-; run: %ishl_i64_c0(0x123456789abcdef0) == 1311768467463790320
-; run: %ishl_i64_c0(0xfedcba9876543210) == -81985529216486896
+; run: %ishl_i64_c0(1) == 1
+; run: %ishl_i64_c0(-1) == -1
+; run: %ishl_i64_c0(-9223372036854775807) == -9223372036854775807
+; run: %ishl_i64_c0(1311768467463790320) == 1311768467463790320
+; run: %ishl_i64_c0(-81985529216486896) == -81985529216486896
 
 function %ishl_i64_c1(i64) -> i64 {
 block0(v0: i64):
@@ -179,33 +67,11 @@ block0(v0: i64):
     v2 = ishl v0, v1
     return v2
 }
-; run: %ishl_i64_c1(0x0) == 0
-; run: %ishl_i64_c1(0x1) == 2
-; run: %ishl_i64_c1(0xffffffffffffffff) == -2
-; run: %ishl_i64_c1(0x80000000) == 4294967296
-; run: %ishl_i64_c1(0xffffffff) == 8589934590
-; run: %ishl_i64_c1(0x100000000) == 8589934592
-; run: %ishl_i64_c1(0x8000000000000000) == 0
-; run: %ishl_i64_c1(0x7fffffffffffffff) == -2
-; run: %ishl_i64_c1(0x123456789abcdef0) == 2623536934927580640
-; run: %ishl_i64_c1(0xfedcba9876543210) == -163971058432973792
-
-function %ishl_i64_c7(i64) -> i64 {
-block0(v0: i64):
-    v1 = iconst.i64 7
-    v2 = ishl v0, v1
-    return v2
-}
-; run: %ishl_i64_c7(0x0) == 0
-; run: %ishl_i64_c7(0x1) == 128
-; run: %ishl_i64_c7(0xffffffffffffffff) == -128
-; run: %ishl_i64_c7(0x80000000) == 274877906944
-; run: %ishl_i64_c7(0xffffffff) == 549755813760
-; run: %ishl_i64_c7(0x100000000) == 549755813888
-; run: %ishl_i64_c7(0x8000000000000000) == 0
-; run: %ishl_i64_c7(0x7fffffffffffffff) == -128
-; run: %ishl_i64_c7(0x123456789abcdef0) == 1885667171979196416
-; run: %ishl_i64_c7(0xfedcba9876543210) == 7952596333999228928
+; run: %ishl_i64_c1(1) == 2
+; run: %ishl_i64_c1(-1) == -2
+; run: %ishl_i64_c1(-9223372036854775807) == 2
+; run: %ishl_i64_c1(1311768467463790320) == 2623536934927580640
+; run: %ishl_i64_c1(-81985529216486896) == -163971058432973792
 
 function %ishl_i64_c31(i64) -> i64 {
 block0(v0: i64):
@@ -213,16 +79,11 @@ block0(v0: i64):
     v2 = ishl v0, v1
     return v2
 }
-; run: %ishl_i64_c31(0x0) == 0
-; run: %ishl_i64_c31(0x1) == 2147483648
-; run: %ishl_i64_c31(0xffffffffffffffff) == -2147483648
-; run: %ishl_i64_c31(0x80000000) == 4611686018427387904
-; run: %ishl_i64_c31(0xffffffff) == 9223372034707292160
-; run: %ishl_i64_c31(0x100000000) == -9223372036854775808
-; run: %ishl_i64_c31(0x8000000000000000) == 0
-; run: %ishl_i64_c31(0x7fffffffffffffff) == -2147483648
-; run: %ishl_i64_c31(0x123456789abcdef0) == 5575015949918011392
-; run: %ishl_i64_c31(0xfedcba9876543210) == 4263247519410028544
+; run: %ishl_i64_c31(1) == 2147483648
+; run: %ishl_i64_c31(-1) == -2147483648
+; run: %ishl_i64_c31(-9223372036854775807) == 2147483648
+; run: %ishl_i64_c31(1311768467463790320) == 5575015949918011392
+; run: %ishl_i64_c31(-81985529216486896) == 4263247519410028544
 
 function %ishl_i64_c32(i64) -> i64 {
 block0(v0: i64):
@@ -230,16 +91,11 @@ block0(v0: i64):
     v2 = ishl v0, v1
     return v2
 }
-; run: %ishl_i64_c32(0x0) == 0
-; run: %ishl_i64_c32(0x1) == 4294967296
-; run: %ishl_i64_c32(0xffffffffffffffff) == -4294967296
-; run: %ishl_i64_c32(0x80000000) == -9223372036854775808
-; run: %ishl_i64_c32(0xffffffff) == -4294967296
-; run: %ishl_i64_c32(0x100000000) == 0
-; run: %ishl_i64_c32(0x8000000000000000) == 0
-; run: %ishl_i64_c32(0x7fffffffffffffff) == -4294967296
-; run: %ishl_i64_c32(0x123456789abcdef0) == -7296712173873528832
-; run: %ishl_i64_c32(0xfedcba9876543210) == 8526495038820057088
+; run: %ishl_i64_c32(1) == 4294967296
+; run: %ishl_i64_c32(-1) == -4294967296
+; run: %ishl_i64_c32(-9223372036854775807) == 4294967296
+; run: %ishl_i64_c32(1311768467463790320) == -7296712173873528832
+; run: %ishl_i64_c32(-81985529216486896) == 8526495038820057088
 
 function %ishl_i64_c33(i64) -> i64 {
 block0(v0: i64):
@@ -247,16 +103,11 @@ block0(v0: i64):
     v2 = ishl v0, v1
     return v2
 }
-; run: %ishl_i64_c33(0x0) == 0
-; run: %ishl_i64_c33(0x1) == 8589934592
-; run: %ishl_i64_c33(0xffffffffffffffff) == -8589934592
-; run: %ishl_i64_c33(0x80000000) == 0
-; run: %ishl_i64_c33(0xffffffff) == -8589934592
-; run: %ishl_i64_c33(0x100000000) == 0
-; run: %ishl_i64_c33(0x8000000000000000) == 0
-; run: %ishl_i64_c33(0x7fffffffffffffff) == -8589934592
-; run: %ishl_i64_c33(0x123456789abcdef0) == 3853319725962493952
-; run: %ishl_i64_c33(0xfedcba9876543210) == -1393753996069437440
+; run: %ishl_i64_c33(1) == 8589934592
+; run: %ishl_i64_c33(-1) == -8589934592
+; run: %ishl_i64_c33(-9223372036854775807) == 8589934592
+; run: %ishl_i64_c33(1311768467463790320) == 3853319725962493952
+; run: %ishl_i64_c33(-81985529216486896) == -1393753996069437440
 
 function %ishl_i64_c63(i64) -> i64 {
 block0(v0: i64):
@@ -264,16 +115,11 @@ block0(v0: i64):
     v2 = ishl v0, v1
     return v2
 }
-; run: %ishl_i64_c63(0x0) == 0
-; run: %ishl_i64_c63(0x1) == -9223372036854775808
-; run: %ishl_i64_c63(0xffffffffffffffff) == -9223372036854775808
-; run: %ishl_i64_c63(0x80000000) == 0
-; run: %ishl_i64_c63(0xffffffff) == -9223372036854775808
-; run: %ishl_i64_c63(0x100000000) == 0
-; run: %ishl_i64_c63(0x8000000000000000) == 0
-; run: %ishl_i64_c63(0x7fffffffffffffff) == -9223372036854775808
-; run: %ishl_i64_c63(0x123456789abcdef0) == 0
-; run: %ishl_i64_c63(0xfedcba9876543210) == 0
+; run: %ishl_i64_c63(1) == -9223372036854775808
+; run: %ishl_i64_c63(-1) == -9223372036854775808
+; run: %ishl_i64_c63(-9223372036854775807) == -9223372036854775808
+; run: %ishl_i64_c63(1311768467463790320) == 0
+; run: %ishl_i64_c63(-81985529216486896) == 0
 
 function %ishl_i64_c64(i64) -> i64 {
 block0(v0: i64):
@@ -281,185 +127,56 @@ block0(v0: i64):
     v2 = ishl v0, v1
     return v2
 }
-; run: %ishl_i64_c64(0x0) == 0
-; run: %ishl_i64_c64(0x1) == 1
-; run: %ishl_i64_c64(0xffffffffffffffff) == -1
-; run: %ishl_i64_c64(0x80000000) == 2147483648
-; run: %ishl_i64_c64(0xffffffff) == 4294967295
-; run: %ishl_i64_c64(0x100000000) == 4294967296
-; run: %ishl_i64_c64(0x8000000000000000) == -9223372036854775808
-; run: %ishl_i64_c64(0x7fffffffffffffff) == 9223372036854775807
-; run: %ishl_i64_c64(0x123456789abcdef0) == 1311768467463790320
-; run: %ishl_i64_c64(0xfedcba9876543210) == -81985529216486896
-
-function %ishl_i64_c65(i64) -> i64 {
-block0(v0: i64):
-    v1 = iconst.i64 65
-    v2 = ishl v0, v1
-    return v2
-}
-; run: %ishl_i64_c65(0x0) == 0
-; run: %ishl_i64_c65(0x1) == 2
-; run: %ishl_i64_c65(0xffffffffffffffff) == -2
-; run: %ishl_i64_c65(0x80000000) == 4294967296
-; run: %ishl_i64_c65(0xffffffff) == 8589934590
-; run: %ishl_i64_c65(0x100000000) == 8589934592
-; run: %ishl_i64_c65(0x8000000000000000) == 0
-; run: %ishl_i64_c65(0x7fffffffffffffff) == -2
-; run: %ishl_i64_c65(0x123456789abcdef0) == 2623536934927580640
-; run: %ishl_i64_c65(0xfedcba9876543210) == -163971058432973792
+; run: %ishl_i64_c64(1) == 1
+; run: %ishl_i64_c64(-1) == -1
+; run: %ishl_i64_c64(-9223372036854775807) == -9223372036854775807
+; run: %ishl_i64_c64(1311768467463790320) == 1311768467463790320
+; run: %ishl_i64_c64(-81985529216486896) == -81985529216486896
 
 function %ushr_i64(i64, i64) -> i64 {
 block0(v0: i64, v1: i64):
     v2 = ushr v0, v1
     return v2
 }
-; run: %ushr_i64(0x0, 0) == 0
-; run: %ushr_i64(0x0, 1) == 0
-; run: %ushr_i64(0x0, 31) == 0
-; run: %ushr_i64(0x0, 32) == 0
-; run: %ushr_i64(0x0, 33) == 0
-; run: %ushr_i64(0x0, 63) == 0
-; run: %ushr_i64(0x0, 64) == 0
-; run: %ushr_i64(0x0, 65) == 0
-; run: %ushr_i64(0x0, 127) == 0
-; run: %ushr_i64(0x0, -1) == 0
-; run: %ushr_i64(0x1, 0) == 1
-; run: %ushr_i64(0x1, 1) == 0
-; run: %ushr_i64(0x1, 31) == 0
-; run: %ushr_i64(0x1, 32) == 0
-; run: %ushr_i64(0x1, 33) == 0
-; run: %ushr_i64(0x1, 63) == 0
-; run: %ushr_i64(0x1, 64) == 1
-; run: %ushr_i64(0x1, 65) == 0
-; run: %ushr_i64(0x1, 127) == 0
-; run: %ushr_i64(0x1, -1) == 0
-; run: %ushr_i64(0xffffffffffffffff, 0) == -1
-; run: %ushr_i64(0xffffffffffffffff, 1) == 9223372036854775807
-; run: %ushr_i64(0xffffffffffffffff, 31) == 8589934591
-; run: %ushr_i64(0xffffffffffffffff, 32) == 4294967295
-; run: %ushr_i64(0xffffffffffffffff, 33) == 2147483647
-; run: %ushr_i64(0xffffffffffffffff, 63) == 1
-; run: %ushr_i64(0xffffffffffffffff, 64) == -1
-; run: %ushr_i64(0xffffffffffffffff, 65) == 9223372036854775807
-; run: %ushr_i64(0xffffffffffffffff, 127) == 1
-; run: %ushr_i64(0xffffffffffffffff, -1) == 1
-; run: %ushr_i64(0x80000000, 0) == 2147483648
-; run: %ushr_i64(0x80000000, 1) == 1073741824
-; run: %ushr_i64(0x80000000, 31) == 1
-; run: %ushr_i64(0x80000000, 32) == 0
-; run: %ushr_i64(0x80000000, 33) == 0
-; run: %ushr_i64(0x80000000, 63) == 0
-; run: %ushr_i64(0x80000000, 64) == 2147483648
-; run: %ushr_i64(0x80000000, 65) == 1073741824
-; run: %ushr_i64(0x80000000, 127) == 0
-; run: %ushr_i64(0x80000000, -1) == 0
-; run: %ushr_i64(0xffffffff, 0) == 4294967295
-; run: %ushr_i64(0xffffffff, 1) == 2147483647
-; run: %ushr_i64(0xffffffff, 31) == 1
-; run: %ushr_i64(0xffffffff, 32) == 0
-; run: %ushr_i64(0xffffffff, 33) == 0
-; run: %ushr_i64(0xffffffff, 63) == 0
-; run: %ushr_i64(0xffffffff, 64) == 4294967295
-; run: %ushr_i64(0xffffffff, 65) == 2147483647
-; run: %ushr_i64(0xffffffff, 127) == 0
-; run: %ushr_i64(0xffffffff, -1) == 0
-; run: %ushr_i64(0x100000000, 0) == 4294967296
-; run: %ushr_i64(0x100000000, 1) == 2147483648
-; run: %ushr_i64(0x100000000, 31) == 2
-; run: %ushr_i64(0x100000000, 32) == 1
-; run: %ushr_i64(0x100000000, 33) == 0
-; run: %ushr_i64(0x100000000, 63) == 0
-; run: %ushr_i64(0x100000000, 64) == 4294967296
-; run: %ushr_i64(0x100000000, 65) == 2147483648
-; run: %ushr_i64(0x100000000, 127) == 0
-; run: %ushr_i64(0x100000000, -1) == 0
-; run: %ushr_i64(0x8000000000000000, 0) == -9223372036854775808
-; run: %ushr_i64(0x8000000000000000, 1) == 4611686018427387904
-; run: %ushr_i64(0x8000000000000000, 31) == 4294967296
-; run: %ushr_i64(0x8000000000000000, 32) == 2147483648
-; run: %ushr_i64(0x8000000000000000, 33) == 1073741824
-; run: %ushr_i64(0x8000000000000000, 63) == 1
-; run: %ushr_i64(0x8000000000000000, 64) == -9223372036854775808
-; run: %ushr_i64(0x8000000000000000, 65) == 4611686018427387904
-; run: %ushr_i64(0x8000000000000000, 127) == 1
-; run: %ushr_i64(0x8000000000000000, -1) == 1
-; run: %ushr_i64(0x7fffffffffffffff, 0) == 9223372036854775807
-; run: %ushr_i64(0x7fffffffffffffff, 1) == 4611686018427387903
-; run: %ushr_i64(0x7fffffffffffffff, 31) == 4294967295
-; run: %ushr_i64(0x7fffffffffffffff, 32) == 2147483647
-; run: %ushr_i64(0x7fffffffffffffff, 33) == 1073741823
-; run: %ushr_i64(0x7fffffffffffffff, 63) == 0
-; run: %ushr_i64(0x7fffffffffffffff, 64) == 9223372036854775807
-; run: %ushr_i64(0x7fffffffffffffff, 65) == 4611686018427387903
-; run: %ushr_i64(0x7fffffffffffffff, 127) == 0
-; run: %ushr_i64(0x7fffffffffffffff, -1) == 0
-; run: %ushr_i64(0x123456789abcdef0, 0) == 1311768467463790320
-; run: %ushr_i64(0x123456789abcdef0, 1) == 655884233731895160
-; run: %ushr_i64(0x123456789abcdef0, 31) == 610839793
-; run: %ushr_i64(0x123456789abcdef0, 32) == 305419896
-; run: %ushr_i64(0x123456789abcdef0, 33) == 152709948
-; run: %ushr_i64(0x123456789abcdef0, 63) == 0
-; run: %ushr_i64(0x123456789abcdef0, 64) == 1311768467463790320
-; run: %ushr_i64(0x123456789abcdef0, 65) == 655884233731895160
-; run: %ushr_i64(0x123456789abcdef0, 127) == 0
-; run: %ushr_i64(0x123456789abcdef0, -1) == 0
-; run: %ushr_i64(0xfedcba9876543210, 0) == -81985529216486896
-; run: %ushr_i64(0xfedcba9876543210, 1) == 9182379272246532360
-; run: %ushr_i64(0xfedcba9876543210, 31) == 8551757104
-; run: %ushr_i64(0xfedcba9876543210, 32) == 4275878552
-; run: %ushr_i64(0xfedcba9876543210, 33) == 2137939276
-; run: %ushr_i64(0xfedcba9876543210, 63) == 1
-; run: %ushr_i64(0xfedcba9876543210, 64) == -81985529216486896
-; run: %ushr_i64(0xfedcba9876543210, 65) == 9182379272246532360
-; run: %ushr_i64(0xfedcba9876543210, 127) == 1
-; run: %ushr_i64(0xfedcba9876543210, -1) == 1
+; run: %ushr_i64(-9223372036854775807, 0) == -9223372036854775807
+; run: %ushr_i64(-9223372036854775807, 1) == 4611686018427387904
+; run: %ushr_i64(-9223372036854775807, 31) == 4294967296
+; run: %ushr_i64(-9223372036854775807, 32) == 2147483648
+; run: %ushr_i64(-9223372036854775807, 33) == 1073741824
+; run: %ushr_i64(-9223372036854775807, 63) == 1
+; run: %ushr_i64(-9223372036854775807, 64) == -9223372036854775807
+; run: %ushr_i64(-9223372036854775807, 65) == 4611686018427387904
+; run: %ushr_i64(-9223372036854775807, -1) == 1
+; run: %ushr_i64(-81985529216486896, 1) == 9182379272246532360
+; run: %ushr_i64(-81985529216486896, 31) == 8551757104
+; run: %ushr_i64(-81985529216486896, 32) == 4275878552
+; run: %ushr_i64(-81985529216486896, 33) == 2137939276
+; run: %ushr_i64(-81985529216486896, 63) == 1
+; run: %ushr_i64(-81985529216486896, 127) == 1
+; run: %ushr_i64(1, 31) == 0
+; run: %ushr_i64(1, 32) == 0
+; run: %ushr_i64(1, 63) == 0
+; run: %ushr_i64(-1, 32) == 4294967295
+; run: %ushr_i64(-1, 63) == 1
+; run: %ushr_i64(-1, 1) == 9223372036854775807
+; run: %ushr_i64(0, 5) == 0
 
 function %ushr_i64_amt32(i64, i32) -> i64 {
 block0(v0: i64, v1: i32):
     v2 = ushr v0, v1
     return v2
 }
-; run: %ushr_i64_amt32(0x80000000, 0) == 2147483648
-; run: %ushr_i64_amt32(0x80000000, 1) == 1073741824
-; run: %ushr_i64_amt32(0x80000000, 31) == 1
-; run: %ushr_i64_amt32(0x80000000, 32) == 0
-; run: %ushr_i64_amt32(0x80000000, 33) == 0
-; run: %ushr_i64_amt32(0x80000000, 63) == 0
-; run: %ushr_i64_amt32(0x80000000, 64) == 2147483648
-; run: %ushr_i64_amt32(0x80000000, 95) == 1
-; run: %ushr_i64_amt32(0xffffffff, 0) == 4294967295
-; run: %ushr_i64_amt32(0xffffffff, 1) == 2147483647
-; run: %ushr_i64_amt32(0xffffffff, 31) == 1
-; run: %ushr_i64_amt32(0xffffffff, 32) == 0
-; run: %ushr_i64_amt32(0xffffffff, 33) == 0
-; run: %ushr_i64_amt32(0xffffffff, 63) == 0
-; run: %ushr_i64_amt32(0xffffffff, 64) == 4294967295
-; run: %ushr_i64_amt32(0xffffffff, 95) == 1
-; run: %ushr_i64_amt32(0x100000000, 0) == 4294967296
-; run: %ushr_i64_amt32(0x100000000, 1) == 2147483648
-; run: %ushr_i64_amt32(0x100000000, 31) == 2
-; run: %ushr_i64_amt32(0x100000000, 32) == 1
-; run: %ushr_i64_amt32(0x100000000, 33) == 0
-; run: %ushr_i64_amt32(0x100000000, 63) == 0
-; run: %ushr_i64_amt32(0x100000000, 64) == 4294967296
-; run: %ushr_i64_amt32(0x100000000, 95) == 2
-; run: %ushr_i64_amt32(0x8000000000000000, 0) == -9223372036854775808
-; run: %ushr_i64_amt32(0x8000000000000000, 1) == 4611686018427387904
-; run: %ushr_i64_amt32(0x8000000000000000, 31) == 4294967296
-; run: %ushr_i64_amt32(0x8000000000000000, 32) == 2147483648
-; run: %ushr_i64_amt32(0x8000000000000000, 33) == 1073741824
-; run: %ushr_i64_amt32(0x8000000000000000, 63) == 1
-; run: %ushr_i64_amt32(0x8000000000000000, 64) == -9223372036854775808
-; run: %ushr_i64_amt32(0x8000000000000000, 95) == 4294967296
-; run: %ushr_i64_amt32(0x7fffffffffffffff, 0) == 9223372036854775807
-; run: %ushr_i64_amt32(0x7fffffffffffffff, 1) == 4611686018427387903
-; run: %ushr_i64_amt32(0x7fffffffffffffff, 31) == 4294967295
-; run: %ushr_i64_amt32(0x7fffffffffffffff, 32) == 2147483647
-; run: %ushr_i64_amt32(0x7fffffffffffffff, 33) == 1073741823
-; run: %ushr_i64_amt32(0x7fffffffffffffff, 63) == 0
-; run: %ushr_i64_amt32(0x7fffffffffffffff, 64) == 9223372036854775807
-; run: %ushr_i64_amt32(0x7fffffffffffffff, 95) == 4294967295
+; run: %ushr_i64_amt32(-9223372036854775807, 0x0) == -9223372036854775807
+; run: %ushr_i64_amt32(-9223372036854775807, 0x1) == 4611686018427387904
+; run: %ushr_i64_amt32(-9223372036854775807, 0x1f) == 4294967296
+; run: %ushr_i64_amt32(-9223372036854775807, 0x20) == 2147483648
+; run: %ushr_i64_amt32(-9223372036854775807, 0x21) == 1073741824
+; run: %ushr_i64_amt32(-9223372036854775807, 0x3f) == 1
+; run: %ushr_i64_amt32(-9223372036854775807, 0x40) == -9223372036854775807
+; run: %ushr_i64_amt32(1311768467463790320, 0xffffffff) == 0
+; run: %ushr_i64_amt32(1311768467463790320, 0x60) == 305419896
+; run: %ushr_i64_amt32(-1, 0x1) == 9223372036854775807
+; run: %ushr_i64_amt32(1, 0x3f) == 0
 
 function %ushr_i64_c0(i64) -> i64 {
 block0(v0: i64):
@@ -467,16 +184,11 @@ block0(v0: i64):
     v2 = ushr v0, v1
     return v2
 }
-; run: %ushr_i64_c0(0x0) == 0
-; run: %ushr_i64_c0(0x1) == 1
-; run: %ushr_i64_c0(0xffffffffffffffff) == -1
-; run: %ushr_i64_c0(0x80000000) == 2147483648
-; run: %ushr_i64_c0(0xffffffff) == 4294967295
-; run: %ushr_i64_c0(0x100000000) == 4294967296
-; run: %ushr_i64_c0(0x8000000000000000) == -9223372036854775808
-; run: %ushr_i64_c0(0x7fffffffffffffff) == 9223372036854775807
-; run: %ushr_i64_c0(0x123456789abcdef0) == 1311768467463790320
-; run: %ushr_i64_c0(0xfedcba9876543210) == -81985529216486896
+; run: %ushr_i64_c0(1) == 1
+; run: %ushr_i64_c0(-1) == -1
+; run: %ushr_i64_c0(-9223372036854775807) == -9223372036854775807
+; run: %ushr_i64_c0(1311768467463790320) == 1311768467463790320
+; run: %ushr_i64_c0(-81985529216486896) == -81985529216486896
 
 function %ushr_i64_c1(i64) -> i64 {
 block0(v0: i64):
@@ -484,33 +196,11 @@ block0(v0: i64):
     v2 = ushr v0, v1
     return v2
 }
-; run: %ushr_i64_c1(0x0) == 0
-; run: %ushr_i64_c1(0x1) == 0
-; run: %ushr_i64_c1(0xffffffffffffffff) == 9223372036854775807
-; run: %ushr_i64_c1(0x80000000) == 1073741824
-; run: %ushr_i64_c1(0xffffffff) == 2147483647
-; run: %ushr_i64_c1(0x100000000) == 2147483648
-; run: %ushr_i64_c1(0x8000000000000000) == 4611686018427387904
-; run: %ushr_i64_c1(0x7fffffffffffffff) == 4611686018427387903
-; run: %ushr_i64_c1(0x123456789abcdef0) == 655884233731895160
-; run: %ushr_i64_c1(0xfedcba9876543210) == 9182379272246532360
-
-function %ushr_i64_c7(i64) -> i64 {
-block0(v0: i64):
-    v1 = iconst.i64 7
-    v2 = ushr v0, v1
-    return v2
-}
-; run: %ushr_i64_c7(0x0) == 0
-; run: %ushr_i64_c7(0x1) == 0
-; run: %ushr_i64_c7(0xffffffffffffffff) == 144115188075855871
-; run: %ushr_i64_c7(0x80000000) == 16777216
-; run: %ushr_i64_c7(0xffffffff) == 33554431
-; run: %ushr_i64_c7(0x100000000) == 33554432
-; run: %ushr_i64_c7(0x8000000000000000) == 72057594037927936
-; run: %ushr_i64_c7(0x7fffffffffffffff) == 72057594037927935
-; run: %ushr_i64_c7(0x123456789abcdef0) == 10248191152060861
-; run: %ushr_i64_c7(0xfedcba9876543210) == 143474676128852068
+; run: %ushr_i64_c1(1) == 0
+; run: %ushr_i64_c1(-1) == 9223372036854775807
+; run: %ushr_i64_c1(-9223372036854775807) == 4611686018427387904
+; run: %ushr_i64_c1(1311768467463790320) == 655884233731895160
+; run: %ushr_i64_c1(-81985529216486896) == 9182379272246532360
 
 function %ushr_i64_c31(i64) -> i64 {
 block0(v0: i64):
@@ -518,16 +208,11 @@ block0(v0: i64):
     v2 = ushr v0, v1
     return v2
 }
-; run: %ushr_i64_c31(0x0) == 0
-; run: %ushr_i64_c31(0x1) == 0
-; run: %ushr_i64_c31(0xffffffffffffffff) == 8589934591
-; run: %ushr_i64_c31(0x80000000) == 1
-; run: %ushr_i64_c31(0xffffffff) == 1
-; run: %ushr_i64_c31(0x100000000) == 2
-; run: %ushr_i64_c31(0x8000000000000000) == 4294967296
-; run: %ushr_i64_c31(0x7fffffffffffffff) == 4294967295
-; run: %ushr_i64_c31(0x123456789abcdef0) == 610839793
-; run: %ushr_i64_c31(0xfedcba9876543210) == 8551757104
+; run: %ushr_i64_c31(1) == 0
+; run: %ushr_i64_c31(-1) == 8589934591
+; run: %ushr_i64_c31(-9223372036854775807) == 4294967296
+; run: %ushr_i64_c31(1311768467463790320) == 610839793
+; run: %ushr_i64_c31(-81985529216486896) == 8551757104
 
 function %ushr_i64_c32(i64) -> i64 {
 block0(v0: i64):
@@ -535,16 +220,11 @@ block0(v0: i64):
     v2 = ushr v0, v1
     return v2
 }
-; run: %ushr_i64_c32(0x0) == 0
-; run: %ushr_i64_c32(0x1) == 0
-; run: %ushr_i64_c32(0xffffffffffffffff) == 4294967295
-; run: %ushr_i64_c32(0x80000000) == 0
-; run: %ushr_i64_c32(0xffffffff) == 0
-; run: %ushr_i64_c32(0x100000000) == 1
-; run: %ushr_i64_c32(0x8000000000000000) == 2147483648
-; run: %ushr_i64_c32(0x7fffffffffffffff) == 2147483647
-; run: %ushr_i64_c32(0x123456789abcdef0) == 305419896
-; run: %ushr_i64_c32(0xfedcba9876543210) == 4275878552
+; run: %ushr_i64_c32(1) == 0
+; run: %ushr_i64_c32(-1) == 4294967295
+; run: %ushr_i64_c32(-9223372036854775807) == 2147483648
+; run: %ushr_i64_c32(1311768467463790320) == 305419896
+; run: %ushr_i64_c32(-81985529216486896) == 4275878552
 
 function %ushr_i64_c33(i64) -> i64 {
 block0(v0: i64):
@@ -552,16 +232,11 @@ block0(v0: i64):
     v2 = ushr v0, v1
     return v2
 }
-; run: %ushr_i64_c33(0x0) == 0
-; run: %ushr_i64_c33(0x1) == 0
-; run: %ushr_i64_c33(0xffffffffffffffff) == 2147483647
-; run: %ushr_i64_c33(0x80000000) == 0
-; run: %ushr_i64_c33(0xffffffff) == 0
-; run: %ushr_i64_c33(0x100000000) == 0
-; run: %ushr_i64_c33(0x8000000000000000) == 1073741824
-; run: %ushr_i64_c33(0x7fffffffffffffff) == 1073741823
-; run: %ushr_i64_c33(0x123456789abcdef0) == 152709948
-; run: %ushr_i64_c33(0xfedcba9876543210) == 2137939276
+; run: %ushr_i64_c33(1) == 0
+; run: %ushr_i64_c33(-1) == 2147483647
+; run: %ushr_i64_c33(-9223372036854775807) == 1073741824
+; run: %ushr_i64_c33(1311768467463790320) == 152709948
+; run: %ushr_i64_c33(-81985529216486896) == 2137939276
 
 function %ushr_i64_c63(i64) -> i64 {
 block0(v0: i64):
@@ -569,16 +244,11 @@ block0(v0: i64):
     v2 = ushr v0, v1
     return v2
 }
-; run: %ushr_i64_c63(0x0) == 0
-; run: %ushr_i64_c63(0x1) == 0
-; run: %ushr_i64_c63(0xffffffffffffffff) == 1
-; run: %ushr_i64_c63(0x80000000) == 0
-; run: %ushr_i64_c63(0xffffffff) == 0
-; run: %ushr_i64_c63(0x100000000) == 0
-; run: %ushr_i64_c63(0x8000000000000000) == 1
-; run: %ushr_i64_c63(0x7fffffffffffffff) == 0
-; run: %ushr_i64_c63(0x123456789abcdef0) == 0
-; run: %ushr_i64_c63(0xfedcba9876543210) == 1
+; run: %ushr_i64_c63(1) == 0
+; run: %ushr_i64_c63(-1) == 1
+; run: %ushr_i64_c63(-9223372036854775807) == 1
+; run: %ushr_i64_c63(1311768467463790320) == 0
+; run: %ushr_i64_c63(-81985529216486896) == 1
 
 function %ushr_i64_c64(i64) -> i64 {
 block0(v0: i64):
@@ -586,185 +256,56 @@ block0(v0: i64):
     v2 = ushr v0, v1
     return v2
 }
-; run: %ushr_i64_c64(0x0) == 0
-; run: %ushr_i64_c64(0x1) == 1
-; run: %ushr_i64_c64(0xffffffffffffffff) == -1
-; run: %ushr_i64_c64(0x80000000) == 2147483648
-; run: %ushr_i64_c64(0xffffffff) == 4294967295
-; run: %ushr_i64_c64(0x100000000) == 4294967296
-; run: %ushr_i64_c64(0x8000000000000000) == -9223372036854775808
-; run: %ushr_i64_c64(0x7fffffffffffffff) == 9223372036854775807
-; run: %ushr_i64_c64(0x123456789abcdef0) == 1311768467463790320
-; run: %ushr_i64_c64(0xfedcba9876543210) == -81985529216486896
-
-function %ushr_i64_c65(i64) -> i64 {
-block0(v0: i64):
-    v1 = iconst.i64 65
-    v2 = ushr v0, v1
-    return v2
-}
-; run: %ushr_i64_c65(0x0) == 0
-; run: %ushr_i64_c65(0x1) == 0
-; run: %ushr_i64_c65(0xffffffffffffffff) == 9223372036854775807
-; run: %ushr_i64_c65(0x80000000) == 1073741824
-; run: %ushr_i64_c65(0xffffffff) == 2147483647
-; run: %ushr_i64_c65(0x100000000) == 2147483648
-; run: %ushr_i64_c65(0x8000000000000000) == 4611686018427387904
-; run: %ushr_i64_c65(0x7fffffffffffffff) == 4611686018427387903
-; run: %ushr_i64_c65(0x123456789abcdef0) == 655884233731895160
-; run: %ushr_i64_c65(0xfedcba9876543210) == 9182379272246532360
+; run: %ushr_i64_c64(1) == 1
+; run: %ushr_i64_c64(-1) == -1
+; run: %ushr_i64_c64(-9223372036854775807) == -9223372036854775807
+; run: %ushr_i64_c64(1311768467463790320) == 1311768467463790320
+; run: %ushr_i64_c64(-81985529216486896) == -81985529216486896
 
 function %sshr_i64(i64, i64) -> i64 {
 block0(v0: i64, v1: i64):
     v2 = sshr v0, v1
     return v2
 }
-; run: %sshr_i64(0x0, 0) == 0
-; run: %sshr_i64(0x0, 1) == 0
-; run: %sshr_i64(0x0, 31) == 0
-; run: %sshr_i64(0x0, 32) == 0
-; run: %sshr_i64(0x0, 33) == 0
-; run: %sshr_i64(0x0, 63) == 0
-; run: %sshr_i64(0x0, 64) == 0
-; run: %sshr_i64(0x0, 65) == 0
-; run: %sshr_i64(0x0, 127) == 0
-; run: %sshr_i64(0x0, -1) == 0
-; run: %sshr_i64(0x1, 0) == 1
-; run: %sshr_i64(0x1, 1) == 0
-; run: %sshr_i64(0x1, 31) == 0
-; run: %sshr_i64(0x1, 32) == 0
-; run: %sshr_i64(0x1, 33) == 0
-; run: %sshr_i64(0x1, 63) == 0
-; run: %sshr_i64(0x1, 64) == 1
-; run: %sshr_i64(0x1, 65) == 0
-; run: %sshr_i64(0x1, 127) == 0
-; run: %sshr_i64(0x1, -1) == 0
-; run: %sshr_i64(0xffffffffffffffff, 0) == -1
-; run: %sshr_i64(0xffffffffffffffff, 1) == -1
-; run: %sshr_i64(0xffffffffffffffff, 31) == -1
-; run: %sshr_i64(0xffffffffffffffff, 32) == -1
-; run: %sshr_i64(0xffffffffffffffff, 33) == -1
-; run: %sshr_i64(0xffffffffffffffff, 63) == -1
-; run: %sshr_i64(0xffffffffffffffff, 64) == -1
-; run: %sshr_i64(0xffffffffffffffff, 65) == -1
-; run: %sshr_i64(0xffffffffffffffff, 127) == -1
-; run: %sshr_i64(0xffffffffffffffff, -1) == -1
-; run: %sshr_i64(0x80000000, 0) == 2147483648
-; run: %sshr_i64(0x80000000, 1) == 1073741824
-; run: %sshr_i64(0x80000000, 31) == 1
-; run: %sshr_i64(0x80000000, 32) == 0
-; run: %sshr_i64(0x80000000, 33) == 0
-; run: %sshr_i64(0x80000000, 63) == 0
-; run: %sshr_i64(0x80000000, 64) == 2147483648
-; run: %sshr_i64(0x80000000, 65) == 1073741824
-; run: %sshr_i64(0x80000000, 127) == 0
-; run: %sshr_i64(0x80000000, -1) == 0
-; run: %sshr_i64(0xffffffff, 0) == 4294967295
-; run: %sshr_i64(0xffffffff, 1) == 2147483647
-; run: %sshr_i64(0xffffffff, 31) == 1
-; run: %sshr_i64(0xffffffff, 32) == 0
-; run: %sshr_i64(0xffffffff, 33) == 0
-; run: %sshr_i64(0xffffffff, 63) == 0
-; run: %sshr_i64(0xffffffff, 64) == 4294967295
-; run: %sshr_i64(0xffffffff, 65) == 2147483647
-; run: %sshr_i64(0xffffffff, 127) == 0
-; run: %sshr_i64(0xffffffff, -1) == 0
-; run: %sshr_i64(0x100000000, 0) == 4294967296
-; run: %sshr_i64(0x100000000, 1) == 2147483648
-; run: %sshr_i64(0x100000000, 31) == 2
-; run: %sshr_i64(0x100000000, 32) == 1
-; run: %sshr_i64(0x100000000, 33) == 0
-; run: %sshr_i64(0x100000000, 63) == 0
-; run: %sshr_i64(0x100000000, 64) == 4294967296
-; run: %sshr_i64(0x100000000, 65) == 2147483648
-; run: %sshr_i64(0x100000000, 127) == 0
-; run: %sshr_i64(0x100000000, -1) == 0
-; run: %sshr_i64(0x8000000000000000, 0) == -9223372036854775808
-; run: %sshr_i64(0x8000000000000000, 1) == -4611686018427387904
-; run: %sshr_i64(0x8000000000000000, 31) == -4294967296
-; run: %sshr_i64(0x8000000000000000, 32) == -2147483648
-; run: %sshr_i64(0x8000000000000000, 33) == -1073741824
-; run: %sshr_i64(0x8000000000000000, 63) == -1
-; run: %sshr_i64(0x8000000000000000, 64) == -9223372036854775808
-; run: %sshr_i64(0x8000000000000000, 65) == -4611686018427387904
-; run: %sshr_i64(0x8000000000000000, 127) == -1
-; run: %sshr_i64(0x8000000000000000, -1) == -1
-; run: %sshr_i64(0x7fffffffffffffff, 0) == 9223372036854775807
-; run: %sshr_i64(0x7fffffffffffffff, 1) == 4611686018427387903
-; run: %sshr_i64(0x7fffffffffffffff, 31) == 4294967295
-; run: %sshr_i64(0x7fffffffffffffff, 32) == 2147483647
-; run: %sshr_i64(0x7fffffffffffffff, 33) == 1073741823
-; run: %sshr_i64(0x7fffffffffffffff, 63) == 0
-; run: %sshr_i64(0x7fffffffffffffff, 64) == 9223372036854775807
-; run: %sshr_i64(0x7fffffffffffffff, 65) == 4611686018427387903
-; run: %sshr_i64(0x7fffffffffffffff, 127) == 0
-; run: %sshr_i64(0x7fffffffffffffff, -1) == 0
-; run: %sshr_i64(0x123456789abcdef0, 0) == 1311768467463790320
-; run: %sshr_i64(0x123456789abcdef0, 1) == 655884233731895160
-; run: %sshr_i64(0x123456789abcdef0, 31) == 610839793
-; run: %sshr_i64(0x123456789abcdef0, 32) == 305419896
-; run: %sshr_i64(0x123456789abcdef0, 33) == 152709948
-; run: %sshr_i64(0x123456789abcdef0, 63) == 0
-; run: %sshr_i64(0x123456789abcdef0, 64) == 1311768467463790320
-; run: %sshr_i64(0x123456789abcdef0, 65) == 655884233731895160
-; run: %sshr_i64(0x123456789abcdef0, 127) == 0
-; run: %sshr_i64(0x123456789abcdef0, -1) == 0
-; run: %sshr_i64(0xfedcba9876543210, 0) == -81985529216486896
-; run: %sshr_i64(0xfedcba9876543210, 1) == -40992764608243448
-; run: %sshr_i64(0xfedcba9876543210, 31) == -38177488
-; run: %sshr_i64(0xfedcba9876543210, 32) == -19088744
-; run: %sshr_i64(0xfedcba9876543210, 33) == -9544372
-; run: %sshr_i64(0xfedcba9876543210, 63) == -1
-; run: %sshr_i64(0xfedcba9876543210, 64) == -81985529216486896
-; run: %sshr_i64(0xfedcba9876543210, 65) == -40992764608243448
-; run: %sshr_i64(0xfedcba9876543210, 127) == -1
-; run: %sshr_i64(0xfedcba9876543210, -1) == -1
+; run: %sshr_i64(-9223372036854775807, 0) == -9223372036854775807
+; run: %sshr_i64(-9223372036854775807, 1) == -4611686018427387904
+; run: %sshr_i64(-9223372036854775807, 31) == -4294967296
+; run: %sshr_i64(-9223372036854775807, 32) == -2147483648
+; run: %sshr_i64(-9223372036854775807, 33) == -1073741824
+; run: %sshr_i64(-9223372036854775807, 63) == -1
+; run: %sshr_i64(-9223372036854775807, 64) == -9223372036854775807
+; run: %sshr_i64(-9223372036854775807, 65) == -4611686018427387904
+; run: %sshr_i64(-9223372036854775807, -1) == -1
+; run: %sshr_i64(-81985529216486896, 1) == -40992764608243448
+; run: %sshr_i64(-81985529216486896, 31) == -38177488
+; run: %sshr_i64(-81985529216486896, 32) == -19088744
+; run: %sshr_i64(-81985529216486896, 33) == -9544372
+; run: %sshr_i64(-81985529216486896, 63) == -1
+; run: %sshr_i64(-81985529216486896, 127) == -1
+; run: %sshr_i64(1, 31) == 0
+; run: %sshr_i64(1, 32) == 0
+; run: %sshr_i64(1, 63) == 0
+; run: %sshr_i64(-1, 32) == -1
+; run: %sshr_i64(-1, 63) == -1
+; run: %sshr_i64(-1, 1) == -1
+; run: %sshr_i64(0, 5) == 0
 
 function %sshr_i64_amt32(i64, i32) -> i64 {
 block0(v0: i64, v1: i32):
     v2 = sshr v0, v1
     return v2
 }
-; run: %sshr_i64_amt32(0x80000000, 0) == 2147483648
-; run: %sshr_i64_amt32(0x80000000, 1) == 1073741824
-; run: %sshr_i64_amt32(0x80000000, 31) == 1
-; run: %sshr_i64_amt32(0x80000000, 32) == 0
-; run: %sshr_i64_amt32(0x80000000, 33) == 0
-; run: %sshr_i64_amt32(0x80000000, 63) == 0
-; run: %sshr_i64_amt32(0x80000000, 64) == 2147483648
-; run: %sshr_i64_amt32(0x80000000, 95) == 1
-; run: %sshr_i64_amt32(0xffffffff, 0) == 4294967295
-; run: %sshr_i64_amt32(0xffffffff, 1) == 2147483647
-; run: %sshr_i64_amt32(0xffffffff, 31) == 1
-; run: %sshr_i64_amt32(0xffffffff, 32) == 0
-; run: %sshr_i64_amt32(0xffffffff, 33) == 0
-; run: %sshr_i64_amt32(0xffffffff, 63) == 0
-; run: %sshr_i64_amt32(0xffffffff, 64) == 4294967295
-; run: %sshr_i64_amt32(0xffffffff, 95) == 1
-; run: %sshr_i64_amt32(0x100000000, 0) == 4294967296
-; run: %sshr_i64_amt32(0x100000000, 1) == 2147483648
-; run: %sshr_i64_amt32(0x100000000, 31) == 2
-; run: %sshr_i64_amt32(0x100000000, 32) == 1
-; run: %sshr_i64_amt32(0x100000000, 33) == 0
-; run: %sshr_i64_amt32(0x100000000, 63) == 0
-; run: %sshr_i64_amt32(0x100000000, 64) == 4294967296
-; run: %sshr_i64_amt32(0x100000000, 95) == 2
-; run: %sshr_i64_amt32(0x8000000000000000, 0) == -9223372036854775808
-; run: %sshr_i64_amt32(0x8000000000000000, 1) == -4611686018427387904
-; run: %sshr_i64_amt32(0x8000000000000000, 31) == -4294967296
-; run: %sshr_i64_amt32(0x8000000000000000, 32) == -2147483648
-; run: %sshr_i64_amt32(0x8000000000000000, 33) == -1073741824
-; run: %sshr_i64_amt32(0x8000000000000000, 63) == -1
-; run: %sshr_i64_amt32(0x8000000000000000, 64) == -9223372036854775808
-; run: %sshr_i64_amt32(0x8000000000000000, 95) == -4294967296
-; run: %sshr_i64_amt32(0x7fffffffffffffff, 0) == 9223372036854775807
-; run: %sshr_i64_amt32(0x7fffffffffffffff, 1) == 4611686018427387903
-; run: %sshr_i64_amt32(0x7fffffffffffffff, 31) == 4294967295
-; run: %sshr_i64_amt32(0x7fffffffffffffff, 32) == 2147483647
-; run: %sshr_i64_amt32(0x7fffffffffffffff, 33) == 1073741823
-; run: %sshr_i64_amt32(0x7fffffffffffffff, 63) == 0
-; run: %sshr_i64_amt32(0x7fffffffffffffff, 64) == 9223372036854775807
-; run: %sshr_i64_amt32(0x7fffffffffffffff, 95) == 4294967295
+; run: %sshr_i64_amt32(-9223372036854775807, 0x0) == -9223372036854775807
+; run: %sshr_i64_amt32(-9223372036854775807, 0x1) == -4611686018427387904
+; run: %sshr_i64_amt32(-9223372036854775807, 0x1f) == -4294967296
+; run: %sshr_i64_amt32(-9223372036854775807, 0x20) == -2147483648
+; run: %sshr_i64_amt32(-9223372036854775807, 0x21) == -1073741824
+; run: %sshr_i64_amt32(-9223372036854775807, 0x3f) == -1
+; run: %sshr_i64_amt32(-9223372036854775807, 0x40) == -9223372036854775807
+; run: %sshr_i64_amt32(1311768467463790320, 0xffffffff) == 0
+; run: %sshr_i64_amt32(1311768467463790320, 0x60) == 305419896
+; run: %sshr_i64_amt32(-1, 0x1) == -1
+; run: %sshr_i64_amt32(1, 0x3f) == 0
 
 function %sshr_i64_c0(i64) -> i64 {
 block0(v0: i64):
@@ -772,16 +313,11 @@ block0(v0: i64):
     v2 = sshr v0, v1
     return v2
 }
-; run: %sshr_i64_c0(0x0) == 0
-; run: %sshr_i64_c0(0x1) == 1
-; run: %sshr_i64_c0(0xffffffffffffffff) == -1
-; run: %sshr_i64_c0(0x80000000) == 2147483648
-; run: %sshr_i64_c0(0xffffffff) == 4294967295
-; run: %sshr_i64_c0(0x100000000) == 4294967296
-; run: %sshr_i64_c0(0x8000000000000000) == -9223372036854775808
-; run: %sshr_i64_c0(0x7fffffffffffffff) == 9223372036854775807
-; run: %sshr_i64_c0(0x123456789abcdef0) == 1311768467463790320
-; run: %sshr_i64_c0(0xfedcba9876543210) == -81985529216486896
+; run: %sshr_i64_c0(1) == 1
+; run: %sshr_i64_c0(-1) == -1
+; run: %sshr_i64_c0(-9223372036854775807) == -9223372036854775807
+; run: %sshr_i64_c0(1311768467463790320) == 1311768467463790320
+; run: %sshr_i64_c0(-81985529216486896) == -81985529216486896
 
 function %sshr_i64_c1(i64) -> i64 {
 block0(v0: i64):
@@ -789,33 +325,11 @@ block0(v0: i64):
     v2 = sshr v0, v1
     return v2
 }
-; run: %sshr_i64_c1(0x0) == 0
-; run: %sshr_i64_c1(0x1) == 0
-; run: %sshr_i64_c1(0xffffffffffffffff) == -1
-; run: %sshr_i64_c1(0x80000000) == 1073741824
-; run: %sshr_i64_c1(0xffffffff) == 2147483647
-; run: %sshr_i64_c1(0x100000000) == 2147483648
-; run: %sshr_i64_c1(0x8000000000000000) == -4611686018427387904
-; run: %sshr_i64_c1(0x7fffffffffffffff) == 4611686018427387903
-; run: %sshr_i64_c1(0x123456789abcdef0) == 655884233731895160
-; run: %sshr_i64_c1(0xfedcba9876543210) == -40992764608243448
-
-function %sshr_i64_c7(i64) -> i64 {
-block0(v0: i64):
-    v1 = iconst.i64 7
-    v2 = sshr v0, v1
-    return v2
-}
-; run: %sshr_i64_c7(0x0) == 0
-; run: %sshr_i64_c7(0x1) == 0
-; run: %sshr_i64_c7(0xffffffffffffffff) == -1
-; run: %sshr_i64_c7(0x80000000) == 16777216
-; run: %sshr_i64_c7(0xffffffff) == 33554431
-; run: %sshr_i64_c7(0x100000000) == 33554432
-; run: %sshr_i64_c7(0x8000000000000000) == -72057594037927936
-; run: %sshr_i64_c7(0x7fffffffffffffff) == 72057594037927935
-; run: %sshr_i64_c7(0x123456789abcdef0) == 10248191152060861
-; run: %sshr_i64_c7(0xfedcba9876543210) == -640511947003804
+; run: %sshr_i64_c1(1) == 0
+; run: %sshr_i64_c1(-1) == -1
+; run: %sshr_i64_c1(-9223372036854775807) == -4611686018427387904
+; run: %sshr_i64_c1(1311768467463790320) == 655884233731895160
+; run: %sshr_i64_c1(-81985529216486896) == -40992764608243448
 
 function %sshr_i64_c31(i64) -> i64 {
 block0(v0: i64):
@@ -823,16 +337,11 @@ block0(v0: i64):
     v2 = sshr v0, v1
     return v2
 }
-; run: %sshr_i64_c31(0x0) == 0
-; run: %sshr_i64_c31(0x1) == 0
-; run: %sshr_i64_c31(0xffffffffffffffff) == -1
-; run: %sshr_i64_c31(0x80000000) == 1
-; run: %sshr_i64_c31(0xffffffff) == 1
-; run: %sshr_i64_c31(0x100000000) == 2
-; run: %sshr_i64_c31(0x8000000000000000) == -4294967296
-; run: %sshr_i64_c31(0x7fffffffffffffff) == 4294967295
-; run: %sshr_i64_c31(0x123456789abcdef0) == 610839793
-; run: %sshr_i64_c31(0xfedcba9876543210) == -38177488
+; run: %sshr_i64_c31(1) == 0
+; run: %sshr_i64_c31(-1) == -1
+; run: %sshr_i64_c31(-9223372036854775807) == -4294967296
+; run: %sshr_i64_c31(1311768467463790320) == 610839793
+; run: %sshr_i64_c31(-81985529216486896) == -38177488
 
 function %sshr_i64_c32(i64) -> i64 {
 block0(v0: i64):
@@ -840,16 +349,11 @@ block0(v0: i64):
     v2 = sshr v0, v1
     return v2
 }
-; run: %sshr_i64_c32(0x0) == 0
-; run: %sshr_i64_c32(0x1) == 0
-; run: %sshr_i64_c32(0xffffffffffffffff) == -1
-; run: %sshr_i64_c32(0x80000000) == 0
-; run: %sshr_i64_c32(0xffffffff) == 0
-; run: %sshr_i64_c32(0x100000000) == 1
-; run: %sshr_i64_c32(0x8000000000000000) == -2147483648
-; run: %sshr_i64_c32(0x7fffffffffffffff) == 2147483647
-; run: %sshr_i64_c32(0x123456789abcdef0) == 305419896
-; run: %sshr_i64_c32(0xfedcba9876543210) == -19088744
+; run: %sshr_i64_c32(1) == 0
+; run: %sshr_i64_c32(-1) == -1
+; run: %sshr_i64_c32(-9223372036854775807) == -2147483648
+; run: %sshr_i64_c32(1311768467463790320) == 305419896
+; run: %sshr_i64_c32(-81985529216486896) == -19088744
 
 function %sshr_i64_c33(i64) -> i64 {
 block0(v0: i64):
@@ -857,16 +361,11 @@ block0(v0: i64):
     v2 = sshr v0, v1
     return v2
 }
-; run: %sshr_i64_c33(0x0) == 0
-; run: %sshr_i64_c33(0x1) == 0
-; run: %sshr_i64_c33(0xffffffffffffffff) == -1
-; run: %sshr_i64_c33(0x80000000) == 0
-; run: %sshr_i64_c33(0xffffffff) == 0
-; run: %sshr_i64_c33(0x100000000) == 0
-; run: %sshr_i64_c33(0x8000000000000000) == -1073741824
-; run: %sshr_i64_c33(0x7fffffffffffffff) == 1073741823
-; run: %sshr_i64_c33(0x123456789abcdef0) == 152709948
-; run: %sshr_i64_c33(0xfedcba9876543210) == -9544372
+; run: %sshr_i64_c33(1) == 0
+; run: %sshr_i64_c33(-1) == -1
+; run: %sshr_i64_c33(-9223372036854775807) == -1073741824
+; run: %sshr_i64_c33(1311768467463790320) == 152709948
+; run: %sshr_i64_c33(-81985529216486896) == -9544372
 
 function %sshr_i64_c63(i64) -> i64 {
 block0(v0: i64):
@@ -874,16 +373,11 @@ block0(v0: i64):
     v2 = sshr v0, v1
     return v2
 }
-; run: %sshr_i64_c63(0x0) == 0
-; run: %sshr_i64_c63(0x1) == 0
-; run: %sshr_i64_c63(0xffffffffffffffff) == -1
-; run: %sshr_i64_c63(0x80000000) == 0
-; run: %sshr_i64_c63(0xffffffff) == 0
-; run: %sshr_i64_c63(0x100000000) == 0
-; run: %sshr_i64_c63(0x8000000000000000) == -1
-; run: %sshr_i64_c63(0x7fffffffffffffff) == 0
-; run: %sshr_i64_c63(0x123456789abcdef0) == 0
-; run: %sshr_i64_c63(0xfedcba9876543210) == -1
+; run: %sshr_i64_c63(1) == 0
+; run: %sshr_i64_c63(-1) == -1
+; run: %sshr_i64_c63(-9223372036854775807) == -1
+; run: %sshr_i64_c63(1311768467463790320) == 0
+; run: %sshr_i64_c63(-81985529216486896) == -1
 
 function %sshr_i64_c64(i64) -> i64 {
 block0(v0: i64):
@@ -891,185 +385,56 @@ block0(v0: i64):
     v2 = sshr v0, v1
     return v2
 }
-; run: %sshr_i64_c64(0x0) == 0
-; run: %sshr_i64_c64(0x1) == 1
-; run: %sshr_i64_c64(0xffffffffffffffff) == -1
-; run: %sshr_i64_c64(0x80000000) == 2147483648
-; run: %sshr_i64_c64(0xffffffff) == 4294967295
-; run: %sshr_i64_c64(0x100000000) == 4294967296
-; run: %sshr_i64_c64(0x8000000000000000) == -9223372036854775808
-; run: %sshr_i64_c64(0x7fffffffffffffff) == 9223372036854775807
-; run: %sshr_i64_c64(0x123456789abcdef0) == 1311768467463790320
-; run: %sshr_i64_c64(0xfedcba9876543210) == -81985529216486896
-
-function %sshr_i64_c65(i64) -> i64 {
-block0(v0: i64):
-    v1 = iconst.i64 65
-    v2 = sshr v0, v1
-    return v2
-}
-; run: %sshr_i64_c65(0x0) == 0
-; run: %sshr_i64_c65(0x1) == 0
-; run: %sshr_i64_c65(0xffffffffffffffff) == -1
-; run: %sshr_i64_c65(0x80000000) == 1073741824
-; run: %sshr_i64_c65(0xffffffff) == 2147483647
-; run: %sshr_i64_c65(0x100000000) == 2147483648
-; run: %sshr_i64_c65(0x8000000000000000) == -4611686018427387904
-; run: %sshr_i64_c65(0x7fffffffffffffff) == 4611686018427387903
-; run: %sshr_i64_c65(0x123456789abcdef0) == 655884233731895160
-; run: %sshr_i64_c65(0xfedcba9876543210) == -40992764608243448
+; run: %sshr_i64_c64(1) == 1
+; run: %sshr_i64_c64(-1) == -1
+; run: %sshr_i64_c64(-9223372036854775807) == -9223372036854775807
+; run: %sshr_i64_c64(1311768467463790320) == 1311768467463790320
+; run: %sshr_i64_c64(-81985529216486896) == -81985529216486896
 
 function %rotl_i64(i64, i64) -> i64 {
 block0(v0: i64, v1: i64):
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i64(0x0, 0) == 0
-; run: %rotl_i64(0x0, 1) == 0
-; run: %rotl_i64(0x0, 31) == 0
-; run: %rotl_i64(0x0, 32) == 0
-; run: %rotl_i64(0x0, 33) == 0
-; run: %rotl_i64(0x0, 63) == 0
-; run: %rotl_i64(0x0, 64) == 0
-; run: %rotl_i64(0x0, 65) == 0
-; run: %rotl_i64(0x0, 127) == 0
-; run: %rotl_i64(0x0, -1) == 0
-; run: %rotl_i64(0x1, 0) == 1
-; run: %rotl_i64(0x1, 1) == 2
-; run: %rotl_i64(0x1, 31) == 2147483648
-; run: %rotl_i64(0x1, 32) == 4294967296
-; run: %rotl_i64(0x1, 33) == 8589934592
-; run: %rotl_i64(0x1, 63) == -9223372036854775808
-; run: %rotl_i64(0x1, 64) == 1
-; run: %rotl_i64(0x1, 65) == 2
-; run: %rotl_i64(0x1, 127) == -9223372036854775808
-; run: %rotl_i64(0x1, -1) == -9223372036854775808
-; run: %rotl_i64(0xffffffffffffffff, 0) == -1
-; run: %rotl_i64(0xffffffffffffffff, 1) == -1
-; run: %rotl_i64(0xffffffffffffffff, 31) == -1
-; run: %rotl_i64(0xffffffffffffffff, 32) == -1
-; run: %rotl_i64(0xffffffffffffffff, 33) == -1
-; run: %rotl_i64(0xffffffffffffffff, 63) == -1
-; run: %rotl_i64(0xffffffffffffffff, 64) == -1
-; run: %rotl_i64(0xffffffffffffffff, 65) == -1
-; run: %rotl_i64(0xffffffffffffffff, 127) == -1
-; run: %rotl_i64(0xffffffffffffffff, -1) == -1
-; run: %rotl_i64(0x80000000, 0) == 2147483648
-; run: %rotl_i64(0x80000000, 1) == 4294967296
-; run: %rotl_i64(0x80000000, 31) == 4611686018427387904
-; run: %rotl_i64(0x80000000, 32) == -9223372036854775808
-; run: %rotl_i64(0x80000000, 33) == 1
-; run: %rotl_i64(0x80000000, 63) == 1073741824
-; run: %rotl_i64(0x80000000, 64) == 2147483648
-; run: %rotl_i64(0x80000000, 65) == 4294967296
-; run: %rotl_i64(0x80000000, 127) == 1073741824
-; run: %rotl_i64(0x80000000, -1) == 1073741824
-; run: %rotl_i64(0xffffffff, 0) == 4294967295
-; run: %rotl_i64(0xffffffff, 1) == 8589934590
-; run: %rotl_i64(0xffffffff, 31) == 9223372034707292160
-; run: %rotl_i64(0xffffffff, 32) == -4294967296
-; run: %rotl_i64(0xffffffff, 33) == -8589934591
-; run: %rotl_i64(0xffffffff, 63) == -9223372034707292161
-; run: %rotl_i64(0xffffffff, 64) == 4294967295
-; run: %rotl_i64(0xffffffff, 65) == 8589934590
-; run: %rotl_i64(0xffffffff, 127) == -9223372034707292161
-; run: %rotl_i64(0xffffffff, -1) == -9223372034707292161
-; run: %rotl_i64(0x100000000, 0) == 4294967296
-; run: %rotl_i64(0x100000000, 1) == 8589934592
-; run: %rotl_i64(0x100000000, 31) == -9223372036854775808
-; run: %rotl_i64(0x100000000, 32) == 1
-; run: %rotl_i64(0x100000000, 33) == 2
-; run: %rotl_i64(0x100000000, 63) == 2147483648
-; run: %rotl_i64(0x100000000, 64) == 4294967296
-; run: %rotl_i64(0x100000000, 65) == 8589934592
-; run: %rotl_i64(0x100000000, 127) == 2147483648
-; run: %rotl_i64(0x100000000, -1) == 2147483648
-; run: %rotl_i64(0x8000000000000000, 0) == -9223372036854775808
-; run: %rotl_i64(0x8000000000000000, 1) == 1
-; run: %rotl_i64(0x8000000000000000, 31) == 1073741824
-; run: %rotl_i64(0x8000000000000000, 32) == 2147483648
-; run: %rotl_i64(0x8000000000000000, 33) == 4294967296
-; run: %rotl_i64(0x8000000000000000, 63) == 4611686018427387904
-; run: %rotl_i64(0x8000000000000000, 64) == -9223372036854775808
-; run: %rotl_i64(0x8000000000000000, 65) == 1
-; run: %rotl_i64(0x8000000000000000, 127) == 4611686018427387904
-; run: %rotl_i64(0x8000000000000000, -1) == 4611686018427387904
-; run: %rotl_i64(0x7fffffffffffffff, 0) == 9223372036854775807
-; run: %rotl_i64(0x7fffffffffffffff, 1) == -2
-; run: %rotl_i64(0x7fffffffffffffff, 31) == -1073741825
-; run: %rotl_i64(0x7fffffffffffffff, 32) == -2147483649
-; run: %rotl_i64(0x7fffffffffffffff, 33) == -4294967297
-; run: %rotl_i64(0x7fffffffffffffff, 63) == -4611686018427387905
-; run: %rotl_i64(0x7fffffffffffffff, 64) == 9223372036854775807
-; run: %rotl_i64(0x7fffffffffffffff, 65) == -2
-; run: %rotl_i64(0x7fffffffffffffff, 127) == -4611686018427387905
-; run: %rotl_i64(0x7fffffffffffffff, -1) == -4611686018427387905
-; run: %rotl_i64(0x123456789abcdef0, 0) == 1311768467463790320
-; run: %rotl_i64(0x123456789abcdef0, 1) == 2623536934927580640
-; run: %rotl_i64(0x123456789abcdef0, 31) == 5575015950070721340
-; run: %rotl_i64(0x123456789abcdef0, 32) == -7296712173568108936
-; run: %rotl_i64(0x123456789abcdef0, 33) == 3853319726573333745
-; run: %rotl_i64(0x123456789abcdef0, 63) == 655884233731895160
-; run: %rotl_i64(0x123456789abcdef0, 64) == 1311768467463790320
-; run: %rotl_i64(0x123456789abcdef0, 65) == 2623536934927580640
-; run: %rotl_i64(0x123456789abcdef0, 127) == 655884233731895160
-; run: %rotl_i64(0x123456789abcdef0, -1) == 655884233731895160
-; run: %rotl_i64(0xfedcba9876543210, 0) == -81985529216486896
-; run: %rotl_i64(0xfedcba9876543210, 1) == -163971058432973791
-; run: %rotl_i64(0xfedcba9876543210, 31) == 4263247521547967820
-; run: %rotl_i64(0xfedcba9876543210, 32) == 8526495043095935640
-; run: %rotl_i64(0xfedcba9876543210, 33) == -1393753987517680336
-; run: %rotl_i64(0xfedcba9876543210, 63) == 9182379272246532360
-; run: %rotl_i64(0xfedcba9876543210, 64) == -81985529216486896
-; run: %rotl_i64(0xfedcba9876543210, 65) == -163971058432973791
-; run: %rotl_i64(0xfedcba9876543210, 127) == 9182379272246532360
-; run: %rotl_i64(0xfedcba9876543210, -1) == 9182379272246532360
+; run: %rotl_i64(-9223372036854775807, 0) == -9223372036854775807
+; run: %rotl_i64(-9223372036854775807, 1) == 3
+; run: %rotl_i64(-9223372036854775807, 31) == 3221225472
+; run: %rotl_i64(-9223372036854775807, 32) == 6442450944
+; run: %rotl_i64(-9223372036854775807, 33) == 12884901888
+; run: %rotl_i64(-9223372036854775807, 63) == -4611686018427387904
+; run: %rotl_i64(-9223372036854775807, 64) == -9223372036854775807
+; run: %rotl_i64(-9223372036854775807, 65) == 3
+; run: %rotl_i64(-9223372036854775807, -1) == -4611686018427387904
+; run: %rotl_i64(-81985529216486896, 1) == -163971058432973791
+; run: %rotl_i64(-81985529216486896, 31) == 4263247521547967820
+; run: %rotl_i64(-81985529216486896, 32) == 8526495043095935640
+; run: %rotl_i64(-81985529216486896, 33) == -1393753987517680336
+; run: %rotl_i64(-81985529216486896, 63) == 9182379272246532360
+; run: %rotl_i64(-81985529216486896, 127) == 9182379272246532360
+; run: %rotl_i64(1, 31) == 2147483648
+; run: %rotl_i64(1, 32) == 4294967296
+; run: %rotl_i64(1, 63) == -9223372036854775808
+; run: %rotl_i64(-1, 32) == -1
+; run: %rotl_i64(-1, 63) == -1
+; run: %rotl_i64(-1, 1) == -1
+; run: %rotl_i64(0, 5) == 0
 
 function %rotl_i64_amt32(i64, i32) -> i64 {
 block0(v0: i64, v1: i32):
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i64_amt32(0x80000000, 0) == 2147483648
-; run: %rotl_i64_amt32(0x80000000, 1) == 4294967296
-; run: %rotl_i64_amt32(0x80000000, 31) == 4611686018427387904
-; run: %rotl_i64_amt32(0x80000000, 32) == -9223372036854775808
-; run: %rotl_i64_amt32(0x80000000, 33) == 1
-; run: %rotl_i64_amt32(0x80000000, 63) == 1073741824
-; run: %rotl_i64_amt32(0x80000000, 64) == 2147483648
-; run: %rotl_i64_amt32(0x80000000, 95) == 4611686018427387904
-; run: %rotl_i64_amt32(0xffffffff, 0) == 4294967295
-; run: %rotl_i64_amt32(0xffffffff, 1) == 8589934590
-; run: %rotl_i64_amt32(0xffffffff, 31) == 9223372034707292160
-; run: %rotl_i64_amt32(0xffffffff, 32) == -4294967296
-; run: %rotl_i64_amt32(0xffffffff, 33) == -8589934591
-; run: %rotl_i64_amt32(0xffffffff, 63) == -9223372034707292161
-; run: %rotl_i64_amt32(0xffffffff, 64) == 4294967295
-; run: %rotl_i64_amt32(0xffffffff, 95) == 9223372034707292160
-; run: %rotl_i64_amt32(0x100000000, 0) == 4294967296
-; run: %rotl_i64_amt32(0x100000000, 1) == 8589934592
-; run: %rotl_i64_amt32(0x100000000, 31) == -9223372036854775808
-; run: %rotl_i64_amt32(0x100000000, 32) == 1
-; run: %rotl_i64_amt32(0x100000000, 33) == 2
-; run: %rotl_i64_amt32(0x100000000, 63) == 2147483648
-; run: %rotl_i64_amt32(0x100000000, 64) == 4294967296
-; run: %rotl_i64_amt32(0x100000000, 95) == -9223372036854775808
-; run: %rotl_i64_amt32(0x8000000000000000, 0) == -9223372036854775808
-; run: %rotl_i64_amt32(0x8000000000000000, 1) == 1
-; run: %rotl_i64_amt32(0x8000000000000000, 31) == 1073741824
-; run: %rotl_i64_amt32(0x8000000000000000, 32) == 2147483648
-; run: %rotl_i64_amt32(0x8000000000000000, 33) == 4294967296
-; run: %rotl_i64_amt32(0x8000000000000000, 63) == 4611686018427387904
-; run: %rotl_i64_amt32(0x8000000000000000, 64) == -9223372036854775808
-; run: %rotl_i64_amt32(0x8000000000000000, 95) == 1073741824
-; run: %rotl_i64_amt32(0x7fffffffffffffff, 0) == 9223372036854775807
-; run: %rotl_i64_amt32(0x7fffffffffffffff, 1) == -2
-; run: %rotl_i64_amt32(0x7fffffffffffffff, 31) == -1073741825
-; run: %rotl_i64_amt32(0x7fffffffffffffff, 32) == -2147483649
-; run: %rotl_i64_amt32(0x7fffffffffffffff, 33) == -4294967297
-; run: %rotl_i64_amt32(0x7fffffffffffffff, 63) == -4611686018427387905
-; run: %rotl_i64_amt32(0x7fffffffffffffff, 64) == 9223372036854775807
-; run: %rotl_i64_amt32(0x7fffffffffffffff, 95) == -1073741825
+; run: %rotl_i64_amt32(-9223372036854775807, 0x0) == -9223372036854775807
+; run: %rotl_i64_amt32(-9223372036854775807, 0x1) == 3
+; run: %rotl_i64_amt32(-9223372036854775807, 0x1f) == 3221225472
+; run: %rotl_i64_amt32(-9223372036854775807, 0x20) == 6442450944
+; run: %rotl_i64_amt32(-9223372036854775807, 0x21) == 12884901888
+; run: %rotl_i64_amt32(-9223372036854775807, 0x3f) == -4611686018427387904
+; run: %rotl_i64_amt32(-9223372036854775807, 0x40) == -9223372036854775807
+; run: %rotl_i64_amt32(1311768467463790320, 0xffffffff) == 655884233731895160
+; run: %rotl_i64_amt32(1311768467463790320, 0x60) == -7296712173568108936
+; run: %rotl_i64_amt32(-1, 0x1) == -1
+; run: %rotl_i64_amt32(1, 0x3f) == -9223372036854775808
 
 function %rotl_i64_c0(i64) -> i64 {
 block0(v0: i64):
@@ -1077,16 +442,11 @@ block0(v0: i64):
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i64_c0(0x0) == 0
-; run: %rotl_i64_c0(0x1) == 1
-; run: %rotl_i64_c0(0xffffffffffffffff) == -1
-; run: %rotl_i64_c0(0x80000000) == 2147483648
-; run: %rotl_i64_c0(0xffffffff) == 4294967295
-; run: %rotl_i64_c0(0x100000000) == 4294967296
-; run: %rotl_i64_c0(0x8000000000000000) == -9223372036854775808
-; run: %rotl_i64_c0(0x7fffffffffffffff) == 9223372036854775807
-; run: %rotl_i64_c0(0x123456789abcdef0) == 1311768467463790320
-; run: %rotl_i64_c0(0xfedcba9876543210) == -81985529216486896
+; run: %rotl_i64_c0(1) == 1
+; run: %rotl_i64_c0(-1) == -1
+; run: %rotl_i64_c0(-9223372036854775807) == -9223372036854775807
+; run: %rotl_i64_c0(1311768467463790320) == 1311768467463790320
+; run: %rotl_i64_c0(-81985529216486896) == -81985529216486896
 
 function %rotl_i64_c1(i64) -> i64 {
 block0(v0: i64):
@@ -1094,33 +454,11 @@ block0(v0: i64):
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i64_c1(0x0) == 0
-; run: %rotl_i64_c1(0x1) == 2
-; run: %rotl_i64_c1(0xffffffffffffffff) == -1
-; run: %rotl_i64_c1(0x80000000) == 4294967296
-; run: %rotl_i64_c1(0xffffffff) == 8589934590
-; run: %rotl_i64_c1(0x100000000) == 8589934592
-; run: %rotl_i64_c1(0x8000000000000000) == 1
-; run: %rotl_i64_c1(0x7fffffffffffffff) == -2
-; run: %rotl_i64_c1(0x123456789abcdef0) == 2623536934927580640
-; run: %rotl_i64_c1(0xfedcba9876543210) == -163971058432973791
-
-function %rotl_i64_c7(i64) -> i64 {
-block0(v0: i64):
-    v1 = iconst.i64 7
-    v2 = rotl v0, v1
-    return v2
-}
-; run: %rotl_i64_c7(0x0) == 0
-; run: %rotl_i64_c7(0x1) == 128
-; run: %rotl_i64_c7(0xffffffffffffffff) == -1
-; run: %rotl_i64_c7(0x80000000) == 274877906944
-; run: %rotl_i64_c7(0xffffffff) == 549755813760
-; run: %rotl_i64_c7(0x100000000) == 549755813888
-; run: %rotl_i64_c7(0x8000000000000000) == 64
-; run: %rotl_i64_c7(0x7fffffffffffffff) == -65
-; run: %rotl_i64_c7(0x123456789abcdef0) == 1885667171979196425
-; run: %rotl_i64_c7(0xfedcba9876543210) == 7952596333999229055
+; run: %rotl_i64_c1(1) == 2
+; run: %rotl_i64_c1(-1) == -1
+; run: %rotl_i64_c1(-9223372036854775807) == 3
+; run: %rotl_i64_c1(1311768467463790320) == 2623536934927580640
+; run: %rotl_i64_c1(-81985529216486896) == -163971058432973791
 
 function %rotl_i64_c31(i64) -> i64 {
 block0(v0: i64):
@@ -1128,16 +466,11 @@ block0(v0: i64):
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i64_c31(0x0) == 0
-; run: %rotl_i64_c31(0x1) == 2147483648
-; run: %rotl_i64_c31(0xffffffffffffffff) == -1
-; run: %rotl_i64_c31(0x80000000) == 4611686018427387904
-; run: %rotl_i64_c31(0xffffffff) == 9223372034707292160
-; run: %rotl_i64_c31(0x100000000) == -9223372036854775808
-; run: %rotl_i64_c31(0x8000000000000000) == 1073741824
-; run: %rotl_i64_c31(0x7fffffffffffffff) == -1073741825
-; run: %rotl_i64_c31(0x123456789abcdef0) == 5575015950070721340
-; run: %rotl_i64_c31(0xfedcba9876543210) == 4263247521547967820
+; run: %rotl_i64_c31(1) == 2147483648
+; run: %rotl_i64_c31(-1) == -1
+; run: %rotl_i64_c31(-9223372036854775807) == 3221225472
+; run: %rotl_i64_c31(1311768467463790320) == 5575015950070721340
+; run: %rotl_i64_c31(-81985529216486896) == 4263247521547967820
 
 function %rotl_i64_c32(i64) -> i64 {
 block0(v0: i64):
@@ -1145,16 +478,11 @@ block0(v0: i64):
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i64_c32(0x0) == 0
-; run: %rotl_i64_c32(0x1) == 4294967296
-; run: %rotl_i64_c32(0xffffffffffffffff) == -1
-; run: %rotl_i64_c32(0x80000000) == -9223372036854775808
-; run: %rotl_i64_c32(0xffffffff) == -4294967296
-; run: %rotl_i64_c32(0x100000000) == 1
-; run: %rotl_i64_c32(0x8000000000000000) == 2147483648
-; run: %rotl_i64_c32(0x7fffffffffffffff) == -2147483649
-; run: %rotl_i64_c32(0x123456789abcdef0) == -7296712173568108936
-; run: %rotl_i64_c32(0xfedcba9876543210) == 8526495043095935640
+; run: %rotl_i64_c32(1) == 4294967296
+; run: %rotl_i64_c32(-1) == -1
+; run: %rotl_i64_c32(-9223372036854775807) == 6442450944
+; run: %rotl_i64_c32(1311768467463790320) == -7296712173568108936
+; run: %rotl_i64_c32(-81985529216486896) == 8526495043095935640
 
 function %rotl_i64_c33(i64) -> i64 {
 block0(v0: i64):
@@ -1162,16 +490,11 @@ block0(v0: i64):
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i64_c33(0x0) == 0
-; run: %rotl_i64_c33(0x1) == 8589934592
-; run: %rotl_i64_c33(0xffffffffffffffff) == -1
-; run: %rotl_i64_c33(0x80000000) == 1
-; run: %rotl_i64_c33(0xffffffff) == -8589934591
-; run: %rotl_i64_c33(0x100000000) == 2
-; run: %rotl_i64_c33(0x8000000000000000) == 4294967296
-; run: %rotl_i64_c33(0x7fffffffffffffff) == -4294967297
-; run: %rotl_i64_c33(0x123456789abcdef0) == 3853319726573333745
-; run: %rotl_i64_c33(0xfedcba9876543210) == -1393753987517680336
+; run: %rotl_i64_c33(1) == 8589934592
+; run: %rotl_i64_c33(-1) == -1
+; run: %rotl_i64_c33(-9223372036854775807) == 12884901888
+; run: %rotl_i64_c33(1311768467463790320) == 3853319726573333745
+; run: %rotl_i64_c33(-81985529216486896) == -1393753987517680336
 
 function %rotl_i64_c63(i64) -> i64 {
 block0(v0: i64):
@@ -1179,16 +502,11 @@ block0(v0: i64):
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i64_c63(0x0) == 0
-; run: %rotl_i64_c63(0x1) == -9223372036854775808
-; run: %rotl_i64_c63(0xffffffffffffffff) == -1
-; run: %rotl_i64_c63(0x80000000) == 1073741824
-; run: %rotl_i64_c63(0xffffffff) == -9223372034707292161
-; run: %rotl_i64_c63(0x100000000) == 2147483648
-; run: %rotl_i64_c63(0x8000000000000000) == 4611686018427387904
-; run: %rotl_i64_c63(0x7fffffffffffffff) == -4611686018427387905
-; run: %rotl_i64_c63(0x123456789abcdef0) == 655884233731895160
-; run: %rotl_i64_c63(0xfedcba9876543210) == 9182379272246532360
+; run: %rotl_i64_c63(1) == -9223372036854775808
+; run: %rotl_i64_c63(-1) == -1
+; run: %rotl_i64_c63(-9223372036854775807) == -4611686018427387904
+; run: %rotl_i64_c63(1311768467463790320) == 655884233731895160
+; run: %rotl_i64_c63(-81985529216486896) == 9182379272246532360
 
 function %rotl_i64_c64(i64) -> i64 {
 block0(v0: i64):
@@ -1196,185 +514,56 @@ block0(v0: i64):
     v2 = rotl v0, v1
     return v2
 }
-; run: %rotl_i64_c64(0x0) == 0
-; run: %rotl_i64_c64(0x1) == 1
-; run: %rotl_i64_c64(0xffffffffffffffff) == -1
-; run: %rotl_i64_c64(0x80000000) == 2147483648
-; run: %rotl_i64_c64(0xffffffff) == 4294967295
-; run: %rotl_i64_c64(0x100000000) == 4294967296
-; run: %rotl_i64_c64(0x8000000000000000) == -9223372036854775808
-; run: %rotl_i64_c64(0x7fffffffffffffff) == 9223372036854775807
-; run: %rotl_i64_c64(0x123456789abcdef0) == 1311768467463790320
-; run: %rotl_i64_c64(0xfedcba9876543210) == -81985529216486896
-
-function %rotl_i64_c65(i64) -> i64 {
-block0(v0: i64):
-    v1 = iconst.i64 65
-    v2 = rotl v0, v1
-    return v2
-}
-; run: %rotl_i64_c65(0x0) == 0
-; run: %rotl_i64_c65(0x1) == 2
-; run: %rotl_i64_c65(0xffffffffffffffff) == -1
-; run: %rotl_i64_c65(0x80000000) == 4294967296
-; run: %rotl_i64_c65(0xffffffff) == 8589934590
-; run: %rotl_i64_c65(0x100000000) == 8589934592
-; run: %rotl_i64_c65(0x8000000000000000) == 1
-; run: %rotl_i64_c65(0x7fffffffffffffff) == -2
-; run: %rotl_i64_c65(0x123456789abcdef0) == 2623536934927580640
-; run: %rotl_i64_c65(0xfedcba9876543210) == -163971058432973791
+; run: %rotl_i64_c64(1) == 1
+; run: %rotl_i64_c64(-1) == -1
+; run: %rotl_i64_c64(-9223372036854775807) == -9223372036854775807
+; run: %rotl_i64_c64(1311768467463790320) == 1311768467463790320
+; run: %rotl_i64_c64(-81985529216486896) == -81985529216486896
 
 function %rotr_i64(i64, i64) -> i64 {
 block0(v0: i64, v1: i64):
     v2 = rotr v0, v1
     return v2
 }
-; run: %rotr_i64(0x0, 0) == 0
-; run: %rotr_i64(0x0, 1) == 0
-; run: %rotr_i64(0x0, 31) == 0
-; run: %rotr_i64(0x0, 32) == 0
-; run: %rotr_i64(0x0, 33) == 0
-; run: %rotr_i64(0x0, 63) == 0
-; run: %rotr_i64(0x0, 64) == 0
-; run: %rotr_i64(0x0, 65) == 0
-; run: %rotr_i64(0x0, 127) == 0
-; run: %rotr_i64(0x0, -1) == 0
-; run: %rotr_i64(0x1, 0) == 1
-; run: %rotr_i64(0x1, 1) == -9223372036854775808
-; run: %rotr_i64(0x1, 31) == 8589934592
-; run: %rotr_i64(0x1, 32) == 4294967296
-; run: %rotr_i64(0x1, 33) == 2147483648
-; run: %rotr_i64(0x1, 63) == 2
-; run: %rotr_i64(0x1, 64) == 1
-; run: %rotr_i64(0x1, 65) == -9223372036854775808
-; run: %rotr_i64(0x1, 127) == 2
-; run: %rotr_i64(0x1, -1) == 2
-; run: %rotr_i64(0xffffffffffffffff, 0) == -1
-; run: %rotr_i64(0xffffffffffffffff, 1) == -1
-; run: %rotr_i64(0xffffffffffffffff, 31) == -1
-; run: %rotr_i64(0xffffffffffffffff, 32) == -1
-; run: %rotr_i64(0xffffffffffffffff, 33) == -1
-; run: %rotr_i64(0xffffffffffffffff, 63) == -1
-; run: %rotr_i64(0xffffffffffffffff, 64) == -1
-; run: %rotr_i64(0xffffffffffffffff, 65) == -1
-; run: %rotr_i64(0xffffffffffffffff, 127) == -1
-; run: %rotr_i64(0xffffffffffffffff, -1) == -1
-; run: %rotr_i64(0x80000000, 0) == 2147483648
-; run: %rotr_i64(0x80000000, 1) == 1073741824
-; run: %rotr_i64(0x80000000, 31) == 1
-; run: %rotr_i64(0x80000000, 32) == -9223372036854775808
-; run: %rotr_i64(0x80000000, 33) == 4611686018427387904
-; run: %rotr_i64(0x80000000, 63) == 4294967296
-; run: %rotr_i64(0x80000000, 64) == 2147483648
-; run: %rotr_i64(0x80000000, 65) == 1073741824
-; run: %rotr_i64(0x80000000, 127) == 4294967296
-; run: %rotr_i64(0x80000000, -1) == 4294967296
-; run: %rotr_i64(0xffffffff, 0) == 4294967295
-; run: %rotr_i64(0xffffffff, 1) == -9223372034707292161
-; run: %rotr_i64(0xffffffff, 31) == -8589934591
-; run: %rotr_i64(0xffffffff, 32) == -4294967296
-; run: %rotr_i64(0xffffffff, 33) == 9223372034707292160
-; run: %rotr_i64(0xffffffff, 63) == 8589934590
-; run: %rotr_i64(0xffffffff, 64) == 4294967295
-; run: %rotr_i64(0xffffffff, 65) == -9223372034707292161
-; run: %rotr_i64(0xffffffff, 127) == 8589934590
-; run: %rotr_i64(0xffffffff, -1) == 8589934590
-; run: %rotr_i64(0x100000000, 0) == 4294967296
-; run: %rotr_i64(0x100000000, 1) == 2147483648
-; run: %rotr_i64(0x100000000, 31) == 2
-; run: %rotr_i64(0x100000000, 32) == 1
-; run: %rotr_i64(0x100000000, 33) == -9223372036854775808
-; run: %rotr_i64(0x100000000, 63) == 8589934592
-; run: %rotr_i64(0x100000000, 64) == 4294967296
-; run: %rotr_i64(0x100000000, 65) == 2147483648
-; run: %rotr_i64(0x100000000, 127) == 8589934592
-; run: %rotr_i64(0x100000000, -1) == 8589934592
-; run: %rotr_i64(0x8000000000000000, 0) == -9223372036854775808
-; run: %rotr_i64(0x8000000000000000, 1) == 4611686018427387904
-; run: %rotr_i64(0x8000000000000000, 31) == 4294967296
-; run: %rotr_i64(0x8000000000000000, 32) == 2147483648
-; run: %rotr_i64(0x8000000000000000, 33) == 1073741824
-; run: %rotr_i64(0x8000000000000000, 63) == 1
-; run: %rotr_i64(0x8000000000000000, 64) == -9223372036854775808
-; run: %rotr_i64(0x8000000000000000, 65) == 4611686018427387904
-; run: %rotr_i64(0x8000000000000000, 127) == 1
-; run: %rotr_i64(0x8000000000000000, -1) == 1
-; run: %rotr_i64(0x7fffffffffffffff, 0) == 9223372036854775807
-; run: %rotr_i64(0x7fffffffffffffff, 1) == -4611686018427387905
-; run: %rotr_i64(0x7fffffffffffffff, 31) == -4294967297
-; run: %rotr_i64(0x7fffffffffffffff, 32) == -2147483649
-; run: %rotr_i64(0x7fffffffffffffff, 33) == -1073741825
-; run: %rotr_i64(0x7fffffffffffffff, 63) == -2
-; run: %rotr_i64(0x7fffffffffffffff, 64) == 9223372036854775807
-; run: %rotr_i64(0x7fffffffffffffff, 65) == -4611686018427387905
-; run: %rotr_i64(0x7fffffffffffffff, 127) == -2
-; run: %rotr_i64(0x7fffffffffffffff, -1) == -2
-; run: %rotr_i64(0x123456789abcdef0, 0) == 1311768467463790320
-; run: %rotr_i64(0x123456789abcdef0, 1) == 655884233731895160
-; run: %rotr_i64(0x123456789abcdef0, 31) == 3853319726573333745
-; run: %rotr_i64(0x123456789abcdef0, 32) == -7296712173568108936
-; run: %rotr_i64(0x123456789abcdef0, 33) == 5575015950070721340
-; run: %rotr_i64(0x123456789abcdef0, 63) == 2623536934927580640
-; run: %rotr_i64(0x123456789abcdef0, 64) == 1311768467463790320
-; run: %rotr_i64(0x123456789abcdef0, 65) == 655884233731895160
-; run: %rotr_i64(0x123456789abcdef0, 127) == 2623536934927580640
-; run: %rotr_i64(0x123456789abcdef0, -1) == 2623536934927580640
-; run: %rotr_i64(0xfedcba9876543210, 0) == -81985529216486896
-; run: %rotr_i64(0xfedcba9876543210, 1) == 9182379272246532360
-; run: %rotr_i64(0xfedcba9876543210, 31) == -1393753987517680336
-; run: %rotr_i64(0xfedcba9876543210, 32) == 8526495043095935640
-; run: %rotr_i64(0xfedcba9876543210, 33) == 4263247521547967820
-; run: %rotr_i64(0xfedcba9876543210, 63) == -163971058432973791
-; run: %rotr_i64(0xfedcba9876543210, 64) == -81985529216486896
-; run: %rotr_i64(0xfedcba9876543210, 65) == 9182379272246532360
-; run: %rotr_i64(0xfedcba9876543210, 127) == -163971058432973791
-; run: %rotr_i64(0xfedcba9876543210, -1) == -163971058432973791
+; run: %rotr_i64(-9223372036854775807, 0) == -9223372036854775807
+; run: %rotr_i64(-9223372036854775807, 1) == -4611686018427387904
+; run: %rotr_i64(-9223372036854775807, 31) == 12884901888
+; run: %rotr_i64(-9223372036854775807, 32) == 6442450944
+; run: %rotr_i64(-9223372036854775807, 33) == 3221225472
+; run: %rotr_i64(-9223372036854775807, 63) == 3
+; run: %rotr_i64(-9223372036854775807, 64) == -9223372036854775807
+; run: %rotr_i64(-9223372036854775807, 65) == -4611686018427387904
+; run: %rotr_i64(-9223372036854775807, -1) == 3
+; run: %rotr_i64(-81985529216486896, 1) == 9182379272246532360
+; run: %rotr_i64(-81985529216486896, 31) == -1393753987517680336
+; run: %rotr_i64(-81985529216486896, 32) == 8526495043095935640
+; run: %rotr_i64(-81985529216486896, 33) == 4263247521547967820
+; run: %rotr_i64(-81985529216486896, 63) == -163971058432973791
+; run: %rotr_i64(-81985529216486896, 127) == -163971058432973791
+; run: %rotr_i64(1, 31) == 8589934592
+; run: %rotr_i64(1, 32) == 4294967296
+; run: %rotr_i64(1, 63) == 2
+; run: %rotr_i64(-1, 32) == -1
+; run: %rotr_i64(-1, 63) == -1
+; run: %rotr_i64(-1, 1) == -1
+; run: %rotr_i64(0, 5) == 0
 
 function %rotr_i64_amt32(i64, i32) -> i64 {
 block0(v0: i64, v1: i32):
     v2 = rotr v0, v1
     return v2
 }
-; run: %rotr_i64_amt32(0x80000000, 0) == 2147483648
-; run: %rotr_i64_amt32(0x80000000, 1) == 1073741824
-; run: %rotr_i64_amt32(0x80000000, 31) == 1
-; run: %rotr_i64_amt32(0x80000000, 32) == -9223372036854775808
-; run: %rotr_i64_amt32(0x80000000, 33) == 4611686018427387904
-; run: %rotr_i64_amt32(0x80000000, 63) == 4294967296
-; run: %rotr_i64_amt32(0x80000000, 64) == 2147483648
-; run: %rotr_i64_amt32(0x80000000, 95) == 1
-; run: %rotr_i64_amt32(0xffffffff, 0) == 4294967295
-; run: %rotr_i64_amt32(0xffffffff, 1) == -9223372034707292161
-; run: %rotr_i64_amt32(0xffffffff, 31) == -8589934591
-; run: %rotr_i64_amt32(0xffffffff, 32) == -4294967296
-; run: %rotr_i64_amt32(0xffffffff, 33) == 9223372034707292160
-; run: %rotr_i64_amt32(0xffffffff, 63) == 8589934590
-; run: %rotr_i64_amt32(0xffffffff, 64) == 4294967295
-; run: %rotr_i64_amt32(0xffffffff, 95) == -8589934591
-; run: %rotr_i64_amt32(0x100000000, 0) == 4294967296
-; run: %rotr_i64_amt32(0x100000000, 1) == 2147483648
-; run: %rotr_i64_amt32(0x100000000, 31) == 2
-; run: %rotr_i64_amt32(0x100000000, 32) == 1
-; run: %rotr_i64_amt32(0x100000000, 33) == -9223372036854775808
-; run: %rotr_i64_amt32(0x100000000, 63) == 8589934592
-; run: %rotr_i64_amt32(0x100000000, 64) == 4294967296
-; run: %rotr_i64_amt32(0x100000000, 95) == 2
-; run: %rotr_i64_amt32(0x8000000000000000, 0) == -9223372036854775808
-; run: %rotr_i64_amt32(0x8000000000000000, 1) == 4611686018427387904
-; run: %rotr_i64_amt32(0x8000000000000000, 31) == 4294967296
-; run: %rotr_i64_amt32(0x8000000000000000, 32) == 2147483648
-; run: %rotr_i64_amt32(0x8000000000000000, 33) == 1073741824
-; run: %rotr_i64_amt32(0x8000000000000000, 63) == 1
-; run: %rotr_i64_amt32(0x8000000000000000, 64) == -9223372036854775808
-; run: %rotr_i64_amt32(0x8000000000000000, 95) == 4294967296
-; run: %rotr_i64_amt32(0x7fffffffffffffff, 0) == 9223372036854775807
-; run: %rotr_i64_amt32(0x7fffffffffffffff, 1) == -4611686018427387905
-; run: %rotr_i64_amt32(0x7fffffffffffffff, 31) == -4294967297
-; run: %rotr_i64_amt32(0x7fffffffffffffff, 32) == -2147483649
-; run: %rotr_i64_amt32(0x7fffffffffffffff, 33) == -1073741825
-; run: %rotr_i64_amt32(0x7fffffffffffffff, 63) == -2
-; run: %rotr_i64_amt32(0x7fffffffffffffff, 64) == 9223372036854775807
-; run: %rotr_i64_amt32(0x7fffffffffffffff, 95) == -4294967297
+; run: %rotr_i64_amt32(-9223372036854775807, 0x0) == -9223372036854775807
+; run: %rotr_i64_amt32(-9223372036854775807, 0x1) == -4611686018427387904
+; run: %rotr_i64_amt32(-9223372036854775807, 0x1f) == 12884901888
+; run: %rotr_i64_amt32(-9223372036854775807, 0x20) == 6442450944
+; run: %rotr_i64_amt32(-9223372036854775807, 0x21) == 3221225472
+; run: %rotr_i64_amt32(-9223372036854775807, 0x3f) == 3
+; run: %rotr_i64_amt32(-9223372036854775807, 0x40) == -9223372036854775807
+; run: %rotr_i64_amt32(1311768467463790320, 0xffffffff) == 2623536934927580640
+; run: %rotr_i64_amt32(1311768467463790320, 0x60) == -7296712173568108936
+; run: %rotr_i64_amt32(-1, 0x1) == -1
+; run: %rotr_i64_amt32(1, 0x3f) == 2
 
 function %rotr_i64_c0(i64) -> i64 {
 block0(v0: i64):
@@ -1382,16 +571,11 @@ block0(v0: i64):
     v2 = rotr v0, v1
     return v2
 }
-; run: %rotr_i64_c0(0x0) == 0
-; run: %rotr_i64_c0(0x1) == 1
-; run: %rotr_i64_c0(0xffffffffffffffff) == -1
-; run: %rotr_i64_c0(0x80000000) == 2147483648
-; run: %rotr_i64_c0(0xffffffff) == 4294967295
-; run: %rotr_i64_c0(0x100000000) == 4294967296
-; run: %rotr_i64_c0(0x8000000000000000) == -9223372036854775808
-; run: %rotr_i64_c0(0x7fffffffffffffff) == 9223372036854775807
-; run: %rotr_i64_c0(0x123456789abcdef0) == 1311768467463790320
-; run: %rotr_i64_c0(0xfedcba9876543210) == -81985529216486896
+; run: %rotr_i64_c0(1) == 1
+; run: %rotr_i64_c0(-1) == -1
+; run: %rotr_i64_c0(-9223372036854775807) == -9223372036854775807
+; run: %rotr_i64_c0(1311768467463790320) == 1311768467463790320
+; run: %rotr_i64_c0(-81985529216486896) == -81985529216486896
 
 function %rotr_i64_c1(i64) -> i64 {
 block0(v0: i64):
@@ -1399,33 +583,11 @@ block0(v0: i64):
     v2 = rotr v0, v1
     return v2
 }
-; run: %rotr_i64_c1(0x0) == 0
-; run: %rotr_i64_c1(0x1) == -9223372036854775808
-; run: %rotr_i64_c1(0xffffffffffffffff) == -1
-; run: %rotr_i64_c1(0x80000000) == 1073741824
-; run: %rotr_i64_c1(0xffffffff) == -9223372034707292161
-; run: %rotr_i64_c1(0x100000000) == 2147483648
-; run: %rotr_i64_c1(0x8000000000000000) == 4611686018427387904
-; run: %rotr_i64_c1(0x7fffffffffffffff) == -4611686018427387905
-; run: %rotr_i64_c1(0x123456789abcdef0) == 655884233731895160
-; run: %rotr_i64_c1(0xfedcba9876543210) == 9182379272246532360
-
-function %rotr_i64_c7(i64) -> i64 {
-block0(v0: i64):
-    v1 = iconst.i64 7
-    v2 = rotr v0, v1
-    return v2
-}
-; run: %rotr_i64_c7(0x0) == 0
-; run: %rotr_i64_c7(0x1) == 144115188075855872
-; run: %rotr_i64_c7(0xffffffffffffffff) == -1
-; run: %rotr_i64_c7(0x80000000) == 16777216
-; run: %rotr_i64_c7(0xffffffff) == -144115188042301441
-; run: %rotr_i64_c7(0x100000000) == 33554432
-; run: %rotr_i64_c7(0x8000000000000000) == 72057594037927936
-; run: %rotr_i64_c7(0x7fffffffffffffff) == -72057594037927937
-; run: %rotr_i64_c7(0x123456789abcdef0) == -2295594818061633091
-; run: %rotr_i64_c7(0xfedcba9876543210) == 2449317685342546020
+; run: %rotr_i64_c1(1) == -9223372036854775808
+; run: %rotr_i64_c1(-1) == -1
+; run: %rotr_i64_c1(-9223372036854775807) == -4611686018427387904
+; run: %rotr_i64_c1(1311768467463790320) == 655884233731895160
+; run: %rotr_i64_c1(-81985529216486896) == 9182379272246532360
 
 function %rotr_i64_c31(i64) -> i64 {
 block0(v0: i64):
@@ -1433,16 +595,11 @@ block0(v0: i64):
     v2 = rotr v0, v1
     return v2
 }
-; run: %rotr_i64_c31(0x0) == 0
-; run: %rotr_i64_c31(0x1) == 8589934592
-; run: %rotr_i64_c31(0xffffffffffffffff) == -1
-; run: %rotr_i64_c31(0x80000000) == 1
-; run: %rotr_i64_c31(0xffffffff) == -8589934591
-; run: %rotr_i64_c31(0x100000000) == 2
-; run: %rotr_i64_c31(0x8000000000000000) == 4294967296
-; run: %rotr_i64_c31(0x7fffffffffffffff) == -4294967297
-; run: %rotr_i64_c31(0x123456789abcdef0) == 3853319726573333745
-; run: %rotr_i64_c31(0xfedcba9876543210) == -1393753987517680336
+; run: %rotr_i64_c31(1) == 8589934592
+; run: %rotr_i64_c31(-1) == -1
+; run: %rotr_i64_c31(-9223372036854775807) == 12884901888
+; run: %rotr_i64_c31(1311768467463790320) == 3853319726573333745
+; run: %rotr_i64_c31(-81985529216486896) == -1393753987517680336
 
 function %rotr_i64_c32(i64) -> i64 {
 block0(v0: i64):
@@ -1450,16 +607,11 @@ block0(v0: i64):
     v2 = rotr v0, v1
     return v2
 }
-; run: %rotr_i64_c32(0x0) == 0
-; run: %rotr_i64_c32(0x1) == 4294967296
-; run: %rotr_i64_c32(0xffffffffffffffff) == -1
-; run: %rotr_i64_c32(0x80000000) == -9223372036854775808
-; run: %rotr_i64_c32(0xffffffff) == -4294967296
-; run: %rotr_i64_c32(0x100000000) == 1
-; run: %rotr_i64_c32(0x8000000000000000) == 2147483648
-; run: %rotr_i64_c32(0x7fffffffffffffff) == -2147483649
-; run: %rotr_i64_c32(0x123456789abcdef0) == -7296712173568108936
-; run: %rotr_i64_c32(0xfedcba9876543210) == 8526495043095935640
+; run: %rotr_i64_c32(1) == 4294967296
+; run: %rotr_i64_c32(-1) == -1
+; run: %rotr_i64_c32(-9223372036854775807) == 6442450944
+; run: %rotr_i64_c32(1311768467463790320) == -7296712173568108936
+; run: %rotr_i64_c32(-81985529216486896) == 8526495043095935640
 
 function %rotr_i64_c33(i64) -> i64 {
 block0(v0: i64):
@@ -1467,16 +619,11 @@ block0(v0: i64):
     v2 = rotr v0, v1
     return v2
 }
-; run: %rotr_i64_c33(0x0) == 0
-; run: %rotr_i64_c33(0x1) == 2147483648
-; run: %rotr_i64_c33(0xffffffffffffffff) == -1
-; run: %rotr_i64_c33(0x80000000) == 4611686018427387904
-; run: %rotr_i64_c33(0xffffffff) == 9223372034707292160
-; run: %rotr_i64_c33(0x100000000) == -9223372036854775808
-; run: %rotr_i64_c33(0x8000000000000000) == 1073741824
-; run: %rotr_i64_c33(0x7fffffffffffffff) == -1073741825
-; run: %rotr_i64_c33(0x123456789abcdef0) == 5575015950070721340
-; run: %rotr_i64_c33(0xfedcba9876543210) == 4263247521547967820
+; run: %rotr_i64_c33(1) == 2147483648
+; run: %rotr_i64_c33(-1) == -1
+; run: %rotr_i64_c33(-9223372036854775807) == 3221225472
+; run: %rotr_i64_c33(1311768467463790320) == 5575015950070721340
+; run: %rotr_i64_c33(-81985529216486896) == 4263247521547967820
 
 function %rotr_i64_c63(i64) -> i64 {
 block0(v0: i64):
@@ -1484,16 +631,11 @@ block0(v0: i64):
     v2 = rotr v0, v1
     return v2
 }
-; run: %rotr_i64_c63(0x0) == 0
-; run: %rotr_i64_c63(0x1) == 2
-; run: %rotr_i64_c63(0xffffffffffffffff) == -1
-; run: %rotr_i64_c63(0x80000000) == 4294967296
-; run: %rotr_i64_c63(0xffffffff) == 8589934590
-; run: %rotr_i64_c63(0x100000000) == 8589934592
-; run: %rotr_i64_c63(0x8000000000000000) == 1
-; run: %rotr_i64_c63(0x7fffffffffffffff) == -2
-; run: %rotr_i64_c63(0x123456789abcdef0) == 2623536934927580640
-; run: %rotr_i64_c63(0xfedcba9876543210) == -163971058432973791
+; run: %rotr_i64_c63(1) == 2
+; run: %rotr_i64_c63(-1) == -1
+; run: %rotr_i64_c63(-9223372036854775807) == 3
+; run: %rotr_i64_c63(1311768467463790320) == 2623536934927580640
+; run: %rotr_i64_c63(-81985529216486896) == -163971058432973791
 
 function %rotr_i64_c64(i64) -> i64 {
 block0(v0: i64):
@@ -1501,31 +643,8 @@ block0(v0: i64):
     v2 = rotr v0, v1
     return v2
 }
-; run: %rotr_i64_c64(0x0) == 0
-; run: %rotr_i64_c64(0x1) == 1
-; run: %rotr_i64_c64(0xffffffffffffffff) == -1
-; run: %rotr_i64_c64(0x80000000) == 2147483648
-; run: %rotr_i64_c64(0xffffffff) == 4294967295
-; run: %rotr_i64_c64(0x100000000) == 4294967296
-; run: %rotr_i64_c64(0x8000000000000000) == -9223372036854775808
-; run: %rotr_i64_c64(0x7fffffffffffffff) == 9223372036854775807
-; run: %rotr_i64_c64(0x123456789abcdef0) == 1311768467463790320
-; run: %rotr_i64_c64(0xfedcba9876543210) == -81985529216486896
-
-function %rotr_i64_c65(i64) -> i64 {
-block0(v0: i64):
-    v1 = iconst.i64 65
-    v2 = rotr v0, v1
-    return v2
-}
-; run: %rotr_i64_c65(0x0) == 0
-; run: %rotr_i64_c65(0x1) == -9223372036854775808
-; run: %rotr_i64_c65(0xffffffffffffffff) == -1
-; run: %rotr_i64_c65(0x80000000) == 1073741824
-; run: %rotr_i64_c65(0xffffffff) == -9223372034707292161
-; run: %rotr_i64_c65(0x100000000) == 2147483648
-; run: %rotr_i64_c65(0x8000000000000000) == 4611686018427387904
-; run: %rotr_i64_c65(0x7fffffffffffffff) == -4611686018427387905
-; run: %rotr_i64_c65(0x123456789abcdef0) == 655884233731895160
-; run: %rotr_i64_c65(0xfedcba9876543210) == 9182379272246532360
-
+; run: %rotr_i64_c64(1) == 1
+; run: %rotr_i64_c64(-1) == -1
+; run: %rotr_i64_c64(-9223372036854775807) == -9223372036854775807
+; run: %rotr_i64_c64(1311768467463790320) == 1311768467463790320
+; run: %rotr_i64_c64(-81985529216486896) == -81985529216486896

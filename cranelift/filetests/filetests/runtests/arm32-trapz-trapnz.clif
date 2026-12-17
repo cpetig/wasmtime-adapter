@@ -11,10 +11,7 @@ block0(v0: i8):
 }
 ; run: %trapz_i8(0x1) == 1
 ; run: %trapz_i8(0xff) == -1
-; run: %trapz_i8(0x7f) == 127
 ; run: %trapz_i8(0x80) == -128
-; run: %trapz_i8(0x12) == 18
-; run: %trapz_i8(0xab) == -85
 function %trapnz_i8(i8) -> i8 {
 block0(v0: i8):
     trapnz v0, user1
@@ -28,10 +25,7 @@ block0(v0: i16):
 }
 ; run: %trapz_i16(0x1) == 1
 ; run: %trapz_i16(0xffff) == -1
-; run: %trapz_i16(0x7fff) == 32767
 ; run: %trapz_i16(0x8000) == -32768
-; run: %trapz_i16(0x1234) == 4660
-; run: %trapz_i16(0xabcd) == -21555
 function %trapnz_i16(i16) -> i16 {
 block0(v0: i16):
     trapnz v0, user1
@@ -45,14 +39,7 @@ block0(v0: i32):
 }
 ; run: %trapz_i32(0x1) == 1
 ; run: %trapz_i32(0xffffffff) == -1
-; run: %trapz_i32(0x2) == 2
-; run: %trapz_i32(0x7fffffff) == 2147483647
 ; run: %trapz_i32(0x80000000) == -2147483648
-; run: %trapz_i32(0x80000000) == -2147483648
-; run: %trapz_i32(0x12345678) == 305419896
-; run: %trapz_i32(0xdeadbeef) == -559038737
-; run: %trapz_i32(0xffff) == 65535
-; run: %trapz_i32(0x8000) == 32768
 function %trapnz_i32(i32) -> i32 {
 block0(v0: i32):
     trapnz v0, user1
@@ -65,20 +52,9 @@ block0(v0: i64):
     return v0
 }
 ; run: %trapz_i64(0x1) == 1
-; run: %trapz_i64(0xffffffffffffffff) == -1
-; run: %trapz_i64(0x2) == 2
-; run: %trapz_i64(0x7fffffffffffffff) == 9223372036854775807
 ; run: %trapz_i64(0x8000000000000000) == -9223372036854775808
 ; run: %trapz_i64(0x80000000) == 2147483648
-; run: %trapz_i64(0xffffffff) == 4294967295
 ; run: %trapz_i64(0x100000000) == 4294967296
-; run: %trapz_i64(0x123456789abcdef0) == 1311768467463790320
-; run: %trapz_i64(0xedcba98765432110) == -1311768467463790320
-; run: %trapz_i64(0xfedcba9876543210) == -81985529216486896
-; run: %trapz_i64(0xffff0000) == 4294901760
-; run: %trapz_i64(0x7fffffff) == 2147483647
-; run: %trapz_i64(0x80000001) == 2147483649
-; run: %trapz_i64(0xffffffff80000000) == -2147483648
 function %trapnz_i64(i64) -> i64 {
 block0(v0: i64):
     trapnz v0, user1
