@@ -253,7 +253,12 @@ impl Tunables {
 
         // Pulley targets never use signals-based-traps and also can't benefit
         // from guard pages, so disable them.
-        if target.is_pulley() {
+        //
+        // The 32-bit Arm backend likewise doesn't (yet) have a signal-based
+        // trap implementation in the runtime, so explicit bounds checks are
+        // used and guard regions are pointless.
+        if target.is_pulley() || matches!(target.architecture, target_lexicon::Architecture::Arm(_))
+        {
             ret.signals_based_traps = false;
             ret.memory_guard_size = 0;
             ret.gc_heap_guard_size = 0;

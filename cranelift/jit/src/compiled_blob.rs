@@ -555,6 +555,40 @@ impl CompiledBlob {
                     }
                 }
 
+                Reloc::Arm32PCRelAddr | Reloc::Arm32ThumbPCRelAddr => {
+                    // `movw; movt; add rd, [rd,] pc` with the offset of the
+                    // target from the `add`'s `pc` in the two immediates.
+                    let what = relocation_target_addr(name, addend);
+                    let thumb = kind == Reloc::Arm32ThumbPCRelAddr;
+                    let pc = at.expose_provenance() + if thumb { 8 + 4 } else { 8 + 8 };
+                    let mut offset = what.wrapping_sub(pc) as u32;
+                    if thumb {
+                        // Thumb function addresses have bit 0 set.
+                        offset |= 1;
+                    }
+                    for (i, imm16) in [offset & 0xffff, offset >> 16].into_iter().enumerate() {
+                        unsafe {
+                            if thumb {
+                                let p = at.byte_add(i * 4).cast::<u16>();
+                                let hw1 = read_unaligned(p);
+                                let hw2 = read_unaligned(p.add(1));
+                                let (imm4, i_bit) =
+                                    ((imm16 >> 12) as u16 & 0xf, (imm16 >> 11) as u16 & 1);
+                                let (imm3, imm8) = ((imm16 >> 8) as u16 & 7, imm16 as u16 & 0xff);
+                                write_unaligned(p, (hw1 & 0xfbf0) | (i_bit << 10) | imm4);
+                                write_unaligned(p.add(1), (hw2 & 0x0f00) | (imm3 << 12) | imm8);
+                            } else {
+                                let p = at.byte_add(i * 4).cast::<u32>();
+                                let insn = read_unaligned(p);
+                                write_unaligned(
+                                    p,
+                                    (insn & 0xfff0_f000) | ((imm16 >> 12) << 16) | (imm16 & 0xfff),
+                                );
+                            }
+                        }
+                    }
+                }
+
                 Reloc::PulleyPcRel => {
                     let what = relocation_target_addr(name, addend);
                     let pcrel = pcrel_offset(what, at).unwrap();

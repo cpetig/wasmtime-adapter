@@ -368,6 +368,18 @@ impl Engine {
                 return true;
             }
 
+            // 32-bit Arm hosts can execute both A32 and Thumb-2 code (a
+            // `thumb*` triple selects the latter), as all calls into compiled
+            // code use interworking branches.
+            if matches!(host.architecture, target_lexicon::Architecture::Arm(_))
+                && matches!(target.architecture, target_lexicon::Architecture::Arm(_))
+                && host.operating_system == target.operating_system
+                && host.environment == target.environment
+                && host.endianness() == target.endianness()
+            {
+                return true;
+            }
+
             // ... otherwise everything else is considered not a match.
             false
         };
@@ -464,7 +476,12 @@ information about this check\
             // runtime.
             "libcall_call_conv" => *value == FlagValue::Enum("isa_default"),
             "preserve_frame_pointers" => *value == FlagValue::Bool(true),
-            "enable_probestack" => *value == FlagValue::Bool(true),
+            // Cranelift's arm32 backend has no stack probes (yet); Wasm stack
+            // overflow is detected by explicit limit checks regardless.
+            "enable_probestack" => {
+                *value == FlagValue::Bool(true)
+                    || (cfg!(target_arch = "arm") && *value == FlagValue::Bool(false))
+            }
             "probestack_strategy" => *value == FlagValue::Enum("inline"),
             "enable_multi_ret_implicit_sret" => *value == FlagValue::Bool(true),
 
@@ -640,6 +657,13 @@ information about this check\
             "has_avx512vnni" => "avx512vnni",
             "has_lzcnt" => "lzcnt",
             "has_gfni" => "gfni",
+
+            // arm32 features to detect
+            "has_idiv" => "idiv",
+            // Interworking (`bx`/`blx`) lets A32 and T32 code freely call each
+            // other, and Wasmtime enters all compiled code through such
+            // calls, so either code mode works regardless of the host's own.
+            "thumb_mode" => return Ok(()),
 
             // pulley features
             "big_endian" if cfg!(target_endian = "big") => return Ok(()),

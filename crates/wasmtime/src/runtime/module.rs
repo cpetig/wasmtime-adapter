@@ -1155,9 +1155,13 @@ impl Module {
         );
 
         let ptr = self
-            .compiled_module()
-            .wasm_to_array_trampoline(trampoline_module_ty)
-            .as_ptr()
+            .inner
+            .code
+            .code_ptr_to_func_ptr(
+                self.compiled_module()
+                    .wasm_to_array_trampoline(trampoline_module_ty)
+                    .as_ptr(),
+            )
             .cast::<VMWasmCallFunction>()
             .cast_mut();
         Some(NonNull::new(ptr).unwrap())
