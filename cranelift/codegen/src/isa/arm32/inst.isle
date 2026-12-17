@@ -266,6 +266,17 @@
     ;; `udiv rd, rn, rm` — unsigned divide.
     (UDiv (rd WritableReg) (rn Reg) (rm Reg))
 
+    ;; 64-bit unsigned divide *and* remainder, as an inline loop (no libcall).
+    ;; `(q_lo, q_hi)` receives the quotient (and is allocated to the same
+    ;; registers as the dividend `(n_lo, n_hi)`) and `(r_lo, r_hi)` the
+    ;; remainder. The divisor `(d_lo, d_hi)` must be non-zero (the caller emits
+    ;; the trap check). With `fast`, a dividend and divisor that both fit in 32
+    ;; bits are divided with a single `udiv` instead of the loop. `cnt` and
+    ;; `tmp` are scratch registers (`r12` is used as well).
+    (UDivRem64 (q_lo WritableReg) (q_hi WritableReg) (r_lo WritableReg) (r_hi WritableReg)
+               (n_lo Reg) (n_hi Reg) (d_lo Reg) (d_hi Reg)
+               (cnt WritableReg) (tmp WritableReg) (fast bool))
+
     ;; A single-operand bit operation (`clz`/`rev`/`rev16`/`rbit`).
     (BitRR (op BitOp) (rd WritableReg) (rm Reg))
     ;; A sign/zero extension (`sxtb`/`sxth`/`uxtb`/`uxth`).
@@ -582,6 +593,21 @@
 (extern constructor gen_urem gen_urem)
 (decl gen_srem (Reg Reg) Reg)
 (extern constructor gen_srem gen_srem)
+
+;; 64-bit divide (`rem` false) or remainder (`rem` true), signed or not, with
+;; the divide-by-zero (and signed overflow) traps; open-coded, no libcall.
+(decl gen_div64 (bool bool ValueRegs ValueRegs) ValueRegs)
+(extern constructor gen_div64 gen_div64)
+
+;; Float -> i32/i64 conversions (`fcvt_to_{s,u}int{,_sat}`): the destination
+;; type, signedness, whether it saturates (otherwise it traps), the source
+;; float type, and the source.
+(decl gen_fcvt_to_int (Type bool bool Type Reg) ValueRegs)
+(extern constructor gen_fcvt_to_int gen_fcvt_to_int)
+
+;; i64 -> f32/f64 (`fcvt_from_{s,u}int`): the destination type, signedness.
+(decl gen_fcvt_from_int64 (Type bool ValueRegs) Reg)
+(extern constructor gen_fcvt_from_int64 gen_fcvt_from_int64)
 
 ;;;; Bit operations and extends ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

@@ -12,7 +12,9 @@ use crate::ir::{
     BlockCall, ExternalName, Inst, InstructionData, MemFlags, Opcode, TrapCode, Value, ValueList,
 };
 use crate::isa::arm32::Arm32Backend;
-use crate::isa::arm32::inst::{ALUOp, CmpOp, Cond, ExtOp, ReturnCallInfo, ShiftOp, VfpArgs};
+use crate::isa::arm32::inst::{
+    ALUOp, BfxOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize, ReturnCallInfo, ShiftOp, VfpArgs,
+};
 #[expect(
     unused_imports,
     reason = "used on other backends, used here to suppress warning elsewhere"
@@ -151,6 +153,250 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
         let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
         self.lower_ctx.emit(MInst::ExtRR { op, rd, rm: r });
         rd.to_reg()
+    }
+
+    /// Conditionally negate the 64-bit value `(lo, hi)`: given `s`, which is
+    /// all-ones or zero, computes `(x ^ s) - s`.
+    fn negate64_if(&mut self, lo: Reg, hi: Reg, s: Reg) -> (Reg, Reg) {
+        let lo = self.alu_raw(ALUOp::Eor, false, lo, s);
+        let hi = self.alu_raw(ALUOp::Eor, false, hi, s);
+        let lo = self.alu_raw(ALUOp::Sub, true, lo, s);
+        let hi = self.alu_raw(ALUOp::Sbc, false, hi, s);
+        (lo, hi)
+    }
+
+    /// A 64-bit float constant, built from two GPR halves.
+    fn f64_const_raw(&mut self, bits: u64) -> Reg {
+        let lo = generated_code::Context::gen_constant(self, bits & 0xffff_ffff);
+        let hi = generated_code::Context::gen_constant(self, bits >> 32);
+        let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::MovToFpu64 {
+            rd,
+            rt_lo: lo,
+            rt_hi: hi,
+        });
+        rd.to_reg()
+    }
+
+    /// Emit an `f64` three-register VFP operation.
+    fn fp_rrr_raw(&mut self, op: FpuOp3, a: Reg, b: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::FpuRRR {
+            op,
+            size: FpuSize::F64,
+            rd,
+            rn: a,
+            rm: b,
+        });
+        rd.to_reg()
+    }
+
+    /// `vcvt.s32/u32.f64` (round toward zero, saturating, NaN is 0) into a GPR.
+    fn fp_to_i32_raw(&mut self, signed: bool, x: Reg) -> Reg {
+        let s = self.lower_ctx.alloc_tmp(F32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::VcvtToInt {
+            signed,
+            size: FpuSize::F64,
+            rd: s,
+            rm: x,
+        });
+        self.mov_from_s_raw(s.to_reg())
+    }
+
+    /// Convert a 32-bit integer in a GPR exactly to an `f64`.
+    fn i32_to_f64_raw(&mut self, signed: bool, x: Reg) -> Reg {
+        let s = self.mov_to_s_raw(x);
+        let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::VcvtFromInt {
+            signed,
+            size: FpuSize::F64,
+            rd,
+            rm: s,
+        });
+        rd.to_reg()
+    }
+
+    /// `vcmp a, b` and trap with `code` if `cond` holds.
+    fn fp_trap_if(&mut self, a: Reg, b: Reg, cond: Cond, code: TrapCode) {
+        self.lower_ctx.emit(MInst::VcmpMrs {
+            size: FpuSize::F64,
+            rn: a,
+            rm: b,
+        });
+        self.lower_ctx.emit(MInst::TrapIf { cond, code });
+    }
+
+    /// `cmp rn, #imm`.
+    fn cmp_imm_raw(&mut self, rn: Reg, imm: u32) {
+        self.lower_ctx.emit(MInst::CmpRImm {
+            op: CmpOp::Cmp,
+            rn,
+            imm,
+        });
+    }
+
+    /// `rd = cond ? if_true : if_false` on the current flags.
+    fn csel_raw(&mut self, cond: Cond, if_true: Reg, if_false: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::CSel {
+            cond,
+            rd,
+            rn: if_true,
+            rm: if_false,
+        });
+        rd.to_reg()
+    }
+
+    /// Convert the `f64` `a` to an unsigned 64-bit integer `(lo, hi)`,
+    /// rounding toward zero and saturating (to 0 for NaN and negative values,
+    /// to `u64::MAX` for large ones), without branches.
+    ///
+    /// `hi = trunc(a * 2^-32)` and `lo = trunc(a - hi * 2^32)`; every step but
+    /// the truncations is exact, and the saturating 32-bit conversions give
+    /// the right clamping for both halves.
+    fn f64_to_u64_raw(&mut self, a: Reg) -> (Reg, Reg) {
+        let inv = self.f64_const_raw(0x3DF0_0000_0000_0000); // 2^-32
+        let scaled = self.fp_rrr_raw(FpuOp3::Vmul, a, inv);
+        let hi = self.fp_to_i32_raw(false, scaled);
+        let hi_f = self.i32_to_f64_raw(false, hi);
+        let two32 = self.f64_const_raw(0x41F0_0000_0000_0000); // 2^32
+        let hi_scaled = self.fp_rrr_raw(FpuOp3::Vmul, hi_f, two32);
+        let rest = self.fp_rrr_raw(FpuOp3::Vsub, a, hi_scaled);
+        let lo = self.fp_to_i32_raw(false, rest);
+        (lo, hi)
+    }
+
+    /// Float-to-integer conversion (`fcvt_to_{s,u}int{,_sat}`) to `dst` (i32 or
+    /// i64) from an `f32` or `f64` in `x`. The non-saturating forms trap on NaN
+    /// and on out-of-range inputs.
+    fn lower_fcvt_to_int(
+        &mut self,
+        dst: Type,
+        signed: bool,
+        sat: bool,
+        src: Type,
+        x: Reg,
+    ) -> ValueRegs {
+        let x = if src == F32 {
+            let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+            self.lower_ctx.emit(MInst::VcvtFF {
+                to_f64: true,
+                rd,
+                rm: x,
+            });
+            rd.to_reg()
+        } else {
+            x
+        };
+
+        if !sat {
+            // Trap on NaN, then on `x` outside the representable range. (The
+            // bounds are exclusive except for the i64 lower bound; the
+            // truncated value must be in range.)
+            self.fp_trap_if(x, x, Cond::Vs, TrapCode::BAD_CONVERSION_TO_INTEGER);
+            let (low, low_cond, high) = match (dst, signed) {
+                (I32, true) => (0xC1E0_0000_0020_0000, Cond::Ls, 0x41E0_0000_0000_0000),
+                (I32, false) => (0xBFF0_0000_0000_0000, Cond::Ls, 0x41F0_0000_0000_0000),
+                (I64, true) => (0xC3E0_0000_0000_0000, Cond::Mi, 0x43E0_0000_0000_0000),
+                (I64, false) => (0xBFF0_0000_0000_0000, Cond::Ls, 0x43F0_0000_0000_0000),
+                _ => unreachable!(),
+            };
+            let low = self.f64_const_raw(low);
+            self.fp_trap_if(x, low, low_cond, TrapCode::INTEGER_OVERFLOW);
+            let high = self.f64_const_raw(high);
+            self.fp_trap_if(x, high, Cond::Ge, TrapCode::INTEGER_OVERFLOW);
+        }
+
+        if dst == I32 {
+            return ValueRegs::one(self.fp_to_i32_raw(signed, x));
+        }
+
+        if !signed {
+            let (lo, hi) = self.f64_to_u64_raw(x);
+            return ValueRegs::two(lo, hi);
+        }
+
+        // Signed: convert the magnitude, clamp it when saturating, and then
+        // negate according to the sign of the input.
+        let (_, xhi) = self.mov_from_d_raw(x);
+        let sign = self.shift_raw(ShiftOp::Asr, xhi, 31);
+        let abs = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::FpuRR {
+            op: FpuOp2::Vabs,
+            size: FpuSize::F64,
+            rd: abs,
+            rm: x,
+        });
+        let (mut lo, mut hi) = self.f64_to_u64_raw(abs.to_reg());
+        if sat {
+            // A magnitude of 2^63 or more (`hi < 0` as signed) becomes
+            // `i64::MAX` (positive) or the magnitude 2^63 (negative).
+            let max_hi = generated_code::Context::gen_constant(self, 0x7fff_ffff);
+            let clamp_hi = self.alu_raw(ALUOp::Eor, false, max_hi, sign);
+            let clamp_lo = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+            self.lower_ctx.emit(MInst::MvnReg {
+                rd: clamp_lo,
+                rm: sign,
+            });
+            self.cmp_imm_raw(hi, 0);
+            lo = self.csel_raw(Cond::Lt, clamp_lo.to_reg(), lo);
+            hi = self.csel_raw(Cond::Lt, clamp_hi, hi);
+        }
+        let (lo, hi) = self.negate64_if(lo, hi, sign);
+        ValueRegs::two(lo, hi)
+    }
+
+    /// `fcvt_from_{s,u}int` of an i64 into an `f32` or `f64`, correctly rounded.
+    ///
+    /// The value is `hi * 2^32 + lo` computed in `f64`: both terms are exact
+    /// and the sum is rounded once, which is the correct result for `f64`. For
+    /// `f32` the second rounding (the `fdemote`) would double-round, so a
+    /// value of 2^53 or more first has its low 11 bits folded into a sticky
+    /// bit (round-to-odd), which makes the `f64` step exact and keeps the
+    /// value on the same side of every `f32` rounding boundary.
+    fn lower_fcvt_from_int64(&mut self, dst: Type, signed: bool, x: ValueRegs) -> Reg {
+        let (mut lo, hi) = (x.regs()[0], x.regs()[1]);
+        if dst == F32 {
+            let low_bits = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+            self.lower_ctx.emit(MInst::Bfx {
+                op: BfxOp::Ubfx,
+                rd: low_bits,
+                rn: lo,
+                lsb: 0,
+                width: 11,
+            });
+            let zero = generated_code::Context::gen_constant(self, 0);
+            let sticky_bit = generated_code::Context::gen_constant(self, 0x800);
+            let cleared = self.alu_imm_raw(ALUOp::Bic, lo, 0x700);
+            let cleared = self.alu_imm_raw(ALUOp::Bic, cleared, 0xff);
+            self.cmp_imm_raw(low_bits.to_reg(), 0);
+            let sticky = self.csel_raw(Cond::Ne, sticky_bit, zero);
+            let folded = self.orr_raw(cleared, sticky);
+            // Fold only when the magnitude is 2^53 or more.
+            if signed {
+                let biased = self.alu_imm_raw(ALUOp::Add, hi, 0x20_0000);
+                self.cmp_imm_raw(biased, 0x40_0000);
+            } else {
+                self.cmp_imm_raw(hi, 0x20_0000);
+            }
+            lo = self.csel_raw(Cond::Hs, folded, lo);
+        }
+        let hi_f = self.i32_to_f64_raw(signed, hi);
+        let lo_f = self.i32_to_f64_raw(false, lo);
+        let two32 = self.f64_const_raw(0x41F0_0000_0000_0000);
+        let hi_scaled = self.fp_rrr_raw(FpuOp3::Vmul, hi_f, two32);
+        let sum = self.fp_rrr_raw(FpuOp3::Vadd, hi_scaled, lo_f);
+        if dst == F32 {
+            let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+            self.lower_ctx.emit(MInst::VcvtFF {
+                to_f64: false,
+                rd,
+                rm: sum,
+            });
+            rd.to_reg()
+        } else {
+            sum
+        }
     }
 
     /// Emit `cmp divisor, #0; trapif eq, int_divz`.
@@ -454,6 +700,84 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         self.mls_raw(q.to_reg(), y, x)
     }
 
+    /// 64-bit divide or remainder, open-coded with the `UDivRem64` loop.
+    ///
+    /// Traps on a zero divisor and (for a signed divide) on `INT64_MIN / -1`.
+    /// Signed operations divide the magnitudes and then fix up the signs:
+    /// the quotient is negated if the operand signs differ, the remainder
+    /// takes the sign of the dividend (so `INT64_MIN % -1` is 0).
+    fn gen_div64(&mut self, signed: bool, rem: bool, x: ValueRegs, y: ValueRegs) -> ValueRegs {
+        let (xlo, xhi) = (x.regs()[0], x.regs()[1]);
+        let (ylo, yhi) = (y.regs()[0], y.regs()[1]);
+
+        // Trap if the divisor is zero.
+        let _ = self.alu_raw(ALUOp::Orr, true, ylo, yhi);
+        self.lower_ctx.emit(MInst::TrapIf {
+            cond: Cond::Eq,
+            code: TrapCode::INTEGER_DIVISION_BY_ZERO,
+        });
+
+        let (mut nlo, mut nhi, mut dlo, mut dhi) = (xlo, xhi, ylo, yhi);
+        let (mut sn, mut sd) = (None, None);
+        if signed {
+            if !rem {
+                // Overflow only for `INT64_MIN / -1`: trap when
+                // `(xlo | (xhi ^ INT_MIN)) | (ylo & yhi) + 1` is zero.
+                let t = self.alu_imm_raw(ALUOp::Eor, xhi, 0x8000_0000);
+                let t = self.alu_raw(ALUOp::Orr, false, t, xlo);
+                let u = self.alu_raw(ALUOp::And, false, ylo, yhi);
+                let u = self.alu_imm_raw(ALUOp::Add, u, 1);
+                let _ = self.alu_raw(ALUOp::Orr, true, t, u);
+                self.lower_ctx.emit(MInst::TrapIf {
+                    cond: Cond::Eq,
+                    code: TrapCode::INTEGER_OVERFLOW,
+                });
+            }
+            let s1 = self.shift_raw(ShiftOp::Asr, xhi, 31);
+            let s2 = self.shift_raw(ShiftOp::Asr, yhi, 31);
+            (nlo, nhi) = self.negate64_if(xlo, xhi, s1);
+            (dlo, dhi) = self.negate64_if(ylo, yhi, s2);
+            sn = Some(s1);
+            sd = Some(s2);
+        }
+
+        let q_lo = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let q_hi = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let r_lo = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let r_hi = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let cnt = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let tmp = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::UDivRem64 {
+            q_lo,
+            q_hi,
+            r_lo,
+            r_hi,
+            n_lo: nlo,
+            n_hi: nhi,
+            d_lo: dlo,
+            d_hi: dhi,
+            cnt,
+            tmp,
+            fast: self.backend.has_idiv(),
+        });
+
+        let (lo, hi) = if rem {
+            (r_lo.to_reg(), r_hi.to_reg())
+        } else {
+            (q_lo.to_reg(), q_hi.to_reg())
+        };
+        if !signed {
+            return ValueRegs::two(lo, hi);
+        }
+        let sign = if rem {
+            sn.unwrap()
+        } else {
+            self.alu_raw(ALUOp::Eor, false, sn.unwrap(), sd.unwrap())
+        };
+        let (lo, hi) = self.negate64_if(lo, hi, sign);
+        ValueRegs::two(lo, hi)
+    }
+
     /// Emit the compare sequence for a 64-bit `icmp` and return the ARM
     /// condition code that tests its result.
     ///
@@ -567,6 +891,21 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             rm: rb,
         });
         self.cond_from_intcc(cc)
+    }
+
+    fn gen_fcvt_to_int(
+        &mut self,
+        dst: Type,
+        signed: bool,
+        sat: bool,
+        src: Type,
+        x: Reg,
+    ) -> ValueRegs {
+        self.lower_fcvt_to_int(dst, signed, sat, src, x)
+    }
+
+    fn gen_fcvt_from_int64(&mut self, dst: Type, signed: bool, x: ValueRegs) -> Reg {
+        self.lower_fcvt_from_int64(dst, signed, x)
     }
 
     /// `udiv` with a divide-by-zero trap check.

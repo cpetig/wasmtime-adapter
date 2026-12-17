@@ -345,6 +345,23 @@
 (rule (lower (fcvt_to_uint_sat $I32 x @ (value_type $F64)))
   (vcvt_to_int false (FpuSize.F64) (put_in_reg x)))
 
+;; i64 -> float (correctly rounded; see `lower_fcvt_from_int64`).
+(rule (lower (fcvt_from_sint ty @ (ty_scalar_float _) x @ (value_type $I64)))
+  (gen_fcvt_from_int64 ty true (put_in_regs x)))
+(rule (lower (fcvt_from_uint ty @ (ty_scalar_float _) x @ (value_type $I64)))
+  (gen_fcvt_from_int64 ty false (put_in_regs x)))
+
+;; float -> i32/i64, trapping on NaN and overflow.
+(rule (lower (fcvt_to_sint ty @ (ty_32_or_64 _) x @ (value_type sty)))
+  (gen_fcvt_to_int ty true false sty (put_in_reg x)))
+(rule (lower (fcvt_to_uint ty @ (ty_32_or_64 _) x @ (value_type sty)))
+  (gen_fcvt_to_int ty false false sty (put_in_reg x)))
+;; float -> i64, saturating.
+(rule (lower (fcvt_to_sint_sat $I64 x @ (value_type sty)))
+  (gen_fcvt_to_int $I64 true true sty (put_in_reg x)))
+(rule (lower (fcvt_to_uint_sat $I64 x @ (value_type sty)))
+  (gen_fcvt_to_int $I64 false true sty (put_in_reg x)))
+
 ;; fmin/fmax (WebAssembly NaN-propagating).
 (rule (lower (fmin $F32 x y))
   (gen_fminmax false (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
@@ -392,6 +409,13 @@
 (rule (lower (srem $I32 x y))
   (if-let true (use_idiv))
   (gen_srem (put_in_reg x) (put_in_reg y)))
+
+;; 64-bit divides: an inline shift-subtract loop (with a `udiv` fast path when
+;; both operands fit in 32 bits and the hardware has it).
+(rule (lower (udiv $I64 x y)) (gen_div64 false false (put_in_regs x) (put_in_regs y)))
+(rule (lower (sdiv $I64 x y)) (gen_div64 true false (put_in_regs x) (put_in_regs y)))
+(rule (lower (urem $I64 x y)) (gen_div64 false true (put_in_regs x) (put_in_regs y)))
+(rule (lower (srem $I64 x y)) (gen_div64 true true (put_in_regs x) (put_in_regs y)))
 
 ;;;; Counting / byte-swap / bit-reverse ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

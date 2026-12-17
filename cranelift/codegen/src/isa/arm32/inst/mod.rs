@@ -172,6 +172,34 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
         }
         Inst::Udf { .. } | Inst::TrapIf { .. } | Inst::Barrier { .. } => {}
 
+        Inst::UDivRem64 {
+            q_lo,
+            q_hi,
+            r_lo,
+            r_hi,
+            n_lo,
+            n_hi,
+            d_lo,
+            d_hi,
+            cnt,
+            tmp,
+            ..
+        } => {
+            // The quotient is computed in place in the dividend's registers
+            // (operands 0 and 1); the divisor must stay live (and distinct
+            // from the quotient) throughout, hence late uses. Everything else
+            // is written before the last read of an input.
+            collector.reg_use(n_lo);
+            collector.reg_use(n_hi);
+            collector.reg_late_use(d_lo);
+            collector.reg_late_use(d_hi);
+            collector.reg_reuse_def(q_lo, 0);
+            collector.reg_reuse_def(q_hi, 1);
+            collector.reg_early_def(r_lo);
+            collector.reg_early_def(r_hi);
+            collector.reg_early_def(cnt);
+            collector.reg_early_def(tmp);
+        }
         Inst::AtomicRmw {
             rd,
             addr,
@@ -891,6 +919,25 @@ impl Inst {
                 r(*addr),
                 r(*expected),
                 r(*new)
+            ),
+            Inst::UDivRem64 {
+                q_lo,
+                q_hi,
+                r_lo,
+                r_hi,
+                d_lo,
+                d_hi,
+                fast,
+                ..
+            } => alloc::format!(
+                "udivrem64{} {}, {}, {}, {}, {}, {}",
+                if *fast { ".fast" } else { "" },
+                r(q_lo.to_reg()),
+                r(q_hi.to_reg()),
+                r(r_lo.to_reg()),
+                r(r_hi.to_reg()),
+                r(*d_lo),
+                r(*d_hi)
             ),
             Inst::AtomicRmw64 {
                 op,
