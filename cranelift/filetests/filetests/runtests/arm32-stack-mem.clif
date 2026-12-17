@@ -1,6 +1,447 @@
 test run
 target armv7 has_idiv
 
+function %uload8_i64_o0(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = uload8.i64 v2+0
+    return v3
+}
+; run: %uload8_i64_o0(0x0) == 0
+; run: %uload8_i64_o0(0xffffffffffffffff) == 255
+; run: %uload8_i64_o0(0x80) == 128
+; run: %uload8_i64_o0(0x8000) == 0
+; run: %uload8_i64_o0(0x80000000) == 0
+; run: %uload8_i64_o0(0x123456789abcdef0) == 240
+
+function %uload8_i64_o1(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = uload8.i64 v2+1
+    return v3
+}
+; run: %uload8_i64_o1(0x0) == 0
+; run: %uload8_i64_o1(0xffffffffffffffff) == 255
+; run: %uload8_i64_o1(0x80) == 0
+; run: %uload8_i64_o1(0x8000) == 128
+; run: %uload8_i64_o1(0x80000000) == 0
+; run: %uload8_i64_o1(0x123456789abcdef0) == 222
+
+function %uload8_i64_o3(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = uload8.i64 v2+3
+    return v3
+}
+; run: %uload8_i64_o3(0x0) == 0
+; run: %uload8_i64_o3(0xffffffffffffffff) == 255
+; run: %uload8_i64_o3(0x80) == 0
+; run: %uload8_i64_o3(0x8000) == 0
+; run: %uload8_i64_o3(0x80000000) == 128
+; run: %uload8_i64_o3(0x123456789abcdef0) == 154
+
+function %sload8_i64_o0(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = sload8.i64 v2+0
+    return v3
+}
+; run: %sload8_i64_o0(0x0) == 0
+; run: %sload8_i64_o0(0xffffffffffffffff) == -1
+; run: %sload8_i64_o0(0x80) == -128
+; run: %sload8_i64_o0(0x8000) == 0
+; run: %sload8_i64_o0(0x80000000) == 0
+; run: %sload8_i64_o0(0x123456789abcdef0) == -16
+
+function %sload8_i64_o1(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = sload8.i64 v2+1
+    return v3
+}
+; run: %sload8_i64_o1(0x0) == 0
+; run: %sload8_i64_o1(0xffffffffffffffff) == -1
+; run: %sload8_i64_o1(0x80) == 0
+; run: %sload8_i64_o1(0x8000) == -128
+; run: %sload8_i64_o1(0x80000000) == 0
+; run: %sload8_i64_o1(0x123456789abcdef0) == -34
+
+function %sload8_i64_o3(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = sload8.i64 v2+3
+    return v3
+}
+; run: %sload8_i64_o3(0x0) == 0
+; run: %sload8_i64_o3(0xffffffffffffffff) == -1
+; run: %sload8_i64_o3(0x80) == 0
+; run: %sload8_i64_o3(0x8000) == 0
+; run: %sload8_i64_o3(0x80000000) == -128
+; run: %sload8_i64_o3(0x123456789abcdef0) == -102
+
+function %uload16_i64_o0(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = uload16.i64 v2+0
+    return v3
+}
+; run: %uload16_i64_o0(0x0) == 0
+; run: %uload16_i64_o0(0xffffffffffffffff) == 65535
+; run: %uload16_i64_o0(0x80) == 128
+; run: %uload16_i64_o0(0x8000) == 32768
+; run: %uload16_i64_o0(0x80000000) == 0
+; run: %uload16_i64_o0(0x123456789abcdef0) == 57072
+
+function %uload16_i64_o1(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = uload16.i64 v2+1
+    return v3
+}
+; run: %uload16_i64_o1(0x0) == 0
+; run: %uload16_i64_o1(0xffffffffffffffff) == 65535
+; run: %uload16_i64_o1(0x80) == 0
+; run: %uload16_i64_o1(0x8000) == 128
+; run: %uload16_i64_o1(0x80000000) == 0
+; run: %uload16_i64_o1(0x123456789abcdef0) == 48350
+
+function %uload16_i64_o3(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = uload16.i64 v2+3
+    return v3
+}
+; run: %uload16_i64_o3(0x0) == 0
+; run: %uload16_i64_o3(0xffffffffffffffff) == 65535
+; run: %uload16_i64_o3(0x80) == 0
+; run: %uload16_i64_o3(0x8000) == 0
+; run: %uload16_i64_o3(0x80000000) == 128
+; run: %uload16_i64_o3(0x123456789abcdef0) == 30874
+
+function %sload16_i64_o0(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = sload16.i64 v2+0
+    return v3
+}
+; run: %sload16_i64_o0(0x0) == 0
+; run: %sload16_i64_o0(0xffffffffffffffff) == -1
+; run: %sload16_i64_o0(0x80) == 128
+; run: %sload16_i64_o0(0x8000) == -32768
+; run: %sload16_i64_o0(0x80000000) == 0
+; run: %sload16_i64_o0(0x123456789abcdef0) == -8464
+
+function %sload16_i64_o1(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = sload16.i64 v2+1
+    return v3
+}
+; run: %sload16_i64_o1(0x0) == 0
+; run: %sload16_i64_o1(0xffffffffffffffff) == -1
+; run: %sload16_i64_o1(0x80) == 0
+; run: %sload16_i64_o1(0x8000) == 128
+; run: %sload16_i64_o1(0x80000000) == 0
+; run: %sload16_i64_o1(0x123456789abcdef0) == -17186
+
+function %sload16_i64_o3(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = sload16.i64 v2+3
+    return v3
+}
+; run: %sload16_i64_o3(0x0) == 0
+; run: %sload16_i64_o3(0xffffffffffffffff) == -1
+; run: %sload16_i64_o3(0x80) == 0
+; run: %sload16_i64_o3(0x8000) == 0
+; run: %sload16_i64_o3(0x80000000) == 128
+; run: %sload16_i64_o3(0x123456789abcdef0) == 30874
+
+function %uload32_i64_o0(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = uload32.i64 v2+0
+    return v3
+}
+; run: %uload32_i64_o0(0x0) == 0
+; run: %uload32_i64_o0(0xffffffffffffffff) == 4294967295
+; run: %uload32_i64_o0(0x80) == 128
+; run: %uload32_i64_o0(0x8000) == 32768
+; run: %uload32_i64_o0(0x80000000) == 2147483648
+; run: %uload32_i64_o0(0x123456789abcdef0) == 2596069104
+
+function %uload32_i64_o1(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = uload32.i64 v2+1
+    return v3
+}
+; run: %uload32_i64_o1(0x0) == 0
+; run: %uload32_i64_o1(0xffffffffffffffff) == 4294967295
+; run: %uload32_i64_o1(0x80) == 0
+; run: %uload32_i64_o1(0x8000) == 128
+; run: %uload32_i64_o1(0x80000000) == 8388608
+; run: %uload32_i64_o1(0x123456789abcdef0) == 2023406814
+
+function %uload32_i64_o3(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = uload32.i64 v2+3
+    return v3
+}
+; run: %uload32_i64_o3(0x0) == 0
+; run: %uload32_i64_o3(0xffffffffffffffff) == 4294967295
+; run: %uload32_i64_o3(0x80) == 0
+; run: %uload32_i64_o3(0x8000) == 0
+; run: %uload32_i64_o3(0x80000000) == 128
+; run: %uload32_i64_o3(0x123456789abcdef0) == 878082202
+
+function %sload32_i64_o0(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = sload32.i64 v2+0
+    return v3
+}
+; run: %sload32_i64_o0(0x0) == 0
+; run: %sload32_i64_o0(0xffffffffffffffff) == -1
+; run: %sload32_i64_o0(0x80) == 128
+; run: %sload32_i64_o0(0x8000) == 32768
+; run: %sload32_i64_o0(0x80000000) == -2147483648
+; run: %sload32_i64_o0(0x123456789abcdef0) == -1698898192
+
+function %sload32_i64_o1(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = sload32.i64 v2+1
+    return v3
+}
+; run: %sload32_i64_o1(0x0) == 0
+; run: %sload32_i64_o1(0xffffffffffffffff) == -1
+; run: %sload32_i64_o1(0x80) == 0
+; run: %sload32_i64_o1(0x8000) == 128
+; run: %sload32_i64_o1(0x80000000) == 8388608
+; run: %sload32_i64_o1(0x123456789abcdef0) == 2023406814
+
+function %sload32_i64_o3(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    store.i64 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = sload32.i64 v2+3
+    return v3
+}
+; run: %sload32_i64_o3(0x0) == 0
+; run: %sload32_i64_o3(0xffffffffffffffff) == -1
+; run: %sload32_i64_o3(0x80) == 0
+; run: %sload32_i64_o3(0x8000) == 0
+; run: %sload32_i64_o3(0x80000000) == 128
+; run: %sload32_i64_o3(0x123456789abcdef0) == 878082202
+
+function %istore8_i64_o0(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    v5 = iconst.i64 -6148914691236517206
+    store.i64 v5, v1
+    istore8 v0, v1+0
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore8_i64_o0(0x0) == -6148914691236517376
+; run: %istore8_i64_o0(0xffffffffffffffff) == -6148914691236517121
+; run: %istore8_i64_o0(0x80) == -6148914691236517248
+; run: %istore8_i64_o0(0x8000) == -6148914691236517376
+; run: %istore8_i64_o0(0x80000000) == -6148914691236517376
+; run: %istore8_i64_o0(0x123456789abcdef0) == -6148914691236517136
+
+function %istore8_i64_o1(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    v5 = iconst.i64 -6148914691236517206
+    store.i64 v5, v1
+    istore8 v0, v1+1
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore8_i64_o1(0x0) == -6148914691236560726
+; run: %istore8_i64_o1(0xffffffffffffffff) == -6148914691236495446
+; run: %istore8_i64_o1(0x80) == -6148914691236527958
+; run: %istore8_i64_o1(0x8000) == -6148914691236560726
+; run: %istore8_i64_o1(0x80000000) == -6148914691236560726
+; run: %istore8_i64_o1(0x123456789abcdef0) == -6148914691236499286
+
+function %istore8_i64_o4(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    v5 = iconst.i64 -6148914691236517206
+    store.i64 v5, v1
+    istore8 v0, v1+4
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore8_i64_o4(0x0) == -6148915421380957526
+; run: %istore8_i64_o4(0xffffffffffffffff) == -6148914326164297046
+; run: %istore8_i64_o4(0x80) == -6148914871625143638
+; run: %istore8_i64_o4(0x8000) == -6148915421380957526
+; run: %istore8_i64_o4(0x80000000) == -6148915421380957526
+; run: %istore8_i64_o4(0x123456789abcdef0) == -6148914390588806486
+
+function %istore16_i64_o0(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    v5 = iconst.i64 -6148914691236517206
+    store.i64 v5, v1
+    istore16 v0, v1+0
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore16_i64_o0(0x0) == -6148914691236560896
+; run: %istore16_i64_o0(0xffffffffffffffff) == -6148914691236495361
+; run: %istore16_i64_o0(0x80) == -6148914691236560768
+; run: %istore16_i64_o0(0x8000) == -6148914691236528128
+; run: %istore16_i64_o0(0x80000000) == -6148914691236560896
+; run: %istore16_i64_o0(0x123456789abcdef0) == -6148914691236503824
+
+function %istore16_i64_o1(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    v5 = iconst.i64 -6148914691236517206
+    store.i64 v5, v1
+    istore16 v0, v1+1
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore16_i64_o1(0x0) == -6148914691247701846
+; run: %istore16_i64_o1(0xffffffffffffffff) == -6148914691230924886
+; run: %istore16_i64_o1(0x80) == -6148914691247669078
+; run: %istore16_i64_o1(0x8000) == -6148914691239313238
+; run: %istore16_i64_o1(0x80000000) == -6148914691247701846
+; run: %istore16_i64_o1(0x123456789abcdef0) == -6148914691233091414
+
+function %istore16_i64_o4(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    v5 = iconst.i64 -6148914691236517206
+    store.i64 v5, v1
+    istore16 v0, v1+4
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore16_i64_o4(0x0) == -6149102338357679446
+; run: %istore16_i64_o4(0xffffffffffffffff) == -6148820867675936086
+; run: %istore16_i64_o4(0x80) == -6149101788601865558
+; run: %istore16_i64_o4(0x8000) == -6148961600869324118
+; run: %istore16_i64_o4(0x80000000) == -6149102338357679446
+; run: %istore16_i64_o4(0x123456789abcdef0) == -6148857215984162134
+
+function %istore32_i64_o0(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    v5 = iconst.i64 -6148914691236517206
+    store.i64 v5, v1
+    istore32 v0, v1+0
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore32_i64_o0(0x0) == -6148914694099828736
+; run: %istore32_i64_o0(0xffffffffffffffff) == -6148914689804861441
+; run: %istore32_i64_o0(0x80) == -6148914694099828608
+; run: %istore32_i64_o0(0x8000) == -6148914694099795968
+; run: %istore32_i64_o0(0x80000000) == -6148914691952345088
+; run: %istore32_i64_o0(0x123456789abcdef0) == -6148914691503759632
+
+function %istore32_i64_o1(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    v5 = iconst.i64 -6148914691236517206
+    store.i64 v5, v1
+    istore32 v0, v1+1
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore32_i64_o1(0x0) == -6148915424244268886
+; run: %istore32_i64_o1(0xffffffffffffffff) == -6148914324732641366
+; run: %istore32_i64_o1(0x80) == -6148915424244236118
+; run: %istore32_i64_o1(0x8000) == -6148915424235880278
+; run: %istore32_i64_o1(0x80000000) == -6148914874488454998
+; run: %istore32_i64_o1(0x123456789abcdef0) == -6148914759650578262
+
+function %istore32_i64_o4(i64) -> i64 {
+    ss0 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss0
+    v5 = iconst.i64 -6148914691236517206
+    store.i64 v5, v1
+    istore32 v0, v1+4
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore32_i64_o4(0x0) == 2863311530
+; run: %istore32_i64_o4(0xffffffffffffffff) == -1431655766
+; run: %istore32_i64_o4(0x80) == 552619125418
+; run: %istore32_i64_o4(0x8000) == 140740351666858
+; run: %istore32_i64_o4(0x80000000) == -9223372033991464278
+; run: %istore32_i64_o4(0x123456789abcdef0) == -7296712171010217302
+
 function %istore8_i32(i32) -> i32 {
     ss0 = explicit_slot 16
 block0(v0: i32):

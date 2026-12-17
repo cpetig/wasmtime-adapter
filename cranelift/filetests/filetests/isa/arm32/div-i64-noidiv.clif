@@ -1,0 +1,260 @@
+test compile precise-output
+target arm
+
+function %udiv_i64(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = udiv v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r4, r5, r6, r7, r10, fp, lr}
+;   add fp, sp, #20
+;   sub sp, sp, #4
+; block0:
+;   mov r4, r1
+;   orrs r1, r2, r3
+;   bne 1f ; udf ; 1: ; int_divz
+;   mov r7, r4
+;   mov r1, r7
+;   udivrem64 r0, r1, r10, r6, r2, r3
+;   add sp, sp, #4
+;   pop {r4, r5, r6, r7, r10, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, r6, r7, sl, fp, lr}
+;   add fp, sp, #0x14
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov r4, r1
+;   orrs r1, r2, r3
+;   bne #0x1c
+;   udf #0 ; trap: int_divz
+;   mov r7, r4
+;   mov r1, r7
+;   cmp r3, #0
+;   blt #0x70
+;   mov sl, #0
+;   mov r6, #0
+;   mov r5, #0x40
+;   adcs r0, r0, r0
+;   adcs r1, r1, r1
+;   adcs sl, sl, sl
+;   adc r6, r6, r6
+;   subs r4, sl, r2
+;   sbcs ip, r6, r3
+;   movhs sl, r4
+;   movhs r6, ip
+;   sub r5, r5, #1
+;   teq r5, #0
+;   bne #0x38
+;   adcs r0, r0, r0
+;   adc r1, r1, r1
+;   b #0x90
+;   subs r4, r0, r2
+;   sbcs ip, r1, r3
+;   mov sl, r0
+;   mov r6, r1
+;   movhs sl, r4
+;   movhs r6, ip
+;   mov r1, #0
+;   adc r0, r1, r1
+;   add sp, sp, #4
+;   pop {r4, r5, r6, r7, sl, fp, pc}
+
+function %sdiv_i64(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = sdiv v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r4, r5, r6, r7, r8, r9, r10, fp, lr}
+;   add fp, sp, #28
+;   sub sp, sp, #4
+; block0:
+;   orrs r5, r2, r3
+;   bne 1f ; udf ; 1: ; int_divz
+;   eor r8, r1, #2147483648
+;   orr r10, r8, r0
+;   mov r5, r0
+;   and r0, r2, r3
+;   add r0, r0, #1
+;   orrs r0, r10, r0
+;   bne 1f ; udf ; 1: ; int_ovf
+;   asr r0, r1, #31
+;   asr r4, r3, #31
+;   eor r6, r5, r0
+;   eor r5, r1, r0
+;   subs r1, r6, r0
+;   sbc r5, r5, r0
+;   eor r6, r2, r4
+;   eor r2, r3, r4
+;   subs r3, r6, r4
+;   sbc r6, r2, r4
+;   mov r2, r5
+;   udivrem64 r1, r2, r10, r9, r3, r6
+;   eor r0, r0, r4
+;   eor r1, r1, r0
+;   eor r2, r2, r0
+;   subs r3, r1, r0
+;   sbc r1, r2, r0
+;   mov r0, r3
+;   add sp, sp, #4
+;   pop {r4, r5, r6, r7, r8, r9, r10, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, r6, r7, r8, sb, sl, fp, lr}
+;   add fp, sp, #0x1c
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   orrs r5, r2, r3
+;   bne #0x18
+;   udf #0 ; trap: int_divz
+;   eor r8, r1, #0x80000000
+;   orr sl, r8, r0
+;   mov r5, r0
+;   and r0, r2, r3
+;   add r0, r0, #1
+;   orrs r0, sl, r0
+;   bne #0x38
+;   udf #0 ; trap: int_ovf
+;   asr r0, r1, #0x1f
+;   asr r4, r3, #0x1f
+;   eor r6, r5, r0
+;   eor r5, r1, r0
+;   subs r1, r6, r0
+;   sbc r5, r5, r0
+;   eor r6, r2, r4
+;   eor r2, r3, r4
+;   subs r3, r6, r4
+;   sbc r6, r2, r4
+;   mov r2, r5
+;   cmp r6, #0
+;   blt #0xb0
+;   mov sl, #0
+;   mov sb, #0
+;   mov r8, #0x40
+;   adcs r1, r1, r1
+;   adcs r2, r2, r2
+;   adcs sl, sl, sl
+;   adc sb, sb, sb
+;   subs r7, sl, r3
+;   sbcs ip, sb, r6
+;   movhs sl, r7
+;   movhs sb, ip
+;   sub r8, r8, #1
+;   teq r8, #0
+;   bne #0x78
+;   adcs r1, r1, r1
+;   adc r2, r2, r2
+;   b #0xd0
+;   subs r7, r1, r3
+;   sbcs ip, r2, r6
+;   mov sl, r1
+;   mov sb, r2
+;   movhs sl, r7
+;   movhs sb, ip
+;   mov r2, #0
+;   adc r1, r2, r2
+;   eor r0, r0, r4
+;   eor r1, r1, r0
+;   eor r2, r2, r0
+;   subs r3, r1, r0
+;   sbc r1, r2, r0
+;   mov r0, r3
+;   add sp, sp, #4
+;   pop {r4, r5, r6, r7, r8, sb, sl, fp, pc}
+
+function %srem_i64(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = srem v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r4, r5, r6, r7, r8, r9, fp, lr}
+;   add fp, sp, #24
+; block0:
+;   mov r4, r0
+;   orrs r0, r2, r3
+;   bne 1f ; udf ; 1: ; int_divz
+;   asr r8, r1, #31
+;   mov r5, r1
+;   asr r1, r3, #31
+;   mov r0, r4
+;   eor r4, r0, r8
+;   mov r0, r5
+;   eor r0, r0, r8
+;   subs r4, r4, r8
+;   sbc r5, r0, r8
+;   eor r2, r2, r1
+;   eor r0, r3, r1
+;   subs r2, r2, r1
+;   sbc r0, r0, r1
+;   mov r9, r5
+;   udivrem64 r4, r9, r7, r1, r2, r0
+;   eor r0, r7, r8
+;   eor r1, r1, r8
+;   subs r0, r0, r8
+;   sbc r1, r1, r8
+;   pop {r4, r5, r6, r7, r8, r9, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, r6, r7, r8, sb, fp, lr}
+;   add fp, sp, #0x18
+; block1: ; offset 0x8
+;   mov r4, r0
+;   orrs r0, r2, r3
+;   bne #0x18
+;   udf #0 ; trap: int_divz
+;   asr r8, r1, #0x1f
+;   mov r5, r1
+;   asr r1, r3, #0x1f
+;   mov r0, r4
+;   eor r4, r0, r8
+;   mov r0, r5
+;   eor r0, r0, r8
+;   subs r4, r4, r8
+;   sbc r5, r0, r8
+;   eor r2, r2, r1
+;   eor r0, r3, r1
+;   subs r2, r2, r1
+;   sbc r0, r0, r1
+;   mov sb, r5
+;   cmp r0, #0
+;   blt #0x9c
+;   mov r7, #0
+;   mov r1, #0
+;   mov r6, #0x40
+;   adcs r4, r4, r4
+;   adcs sb, sb, sb
+;   adcs r7, r7, r7
+;   adc r1, r1, r1
+;   subs r3, r7, r2
+;   sbcs ip, r1, r0
+;   movhs r7, r3
+;   movhs r1, ip
+;   sub r6, r6, #1
+;   teq r6, #0
+;   bne #0x64
+;   adcs r4, r4, r4
+;   adc sb, sb, sb
+;   b #0xbc
+;   subs r3, r4, r2
+;   sbcs ip, sb, r0
+;   mov r7, r4
+;   mov r1, sb
+;   movhs r7, r3
+;   movhs r1, ip
+;   mov sb, #0
+;   adc r4, sb, sb
+;   eor r0, r7, r8
+;   eor r1, r1, r8
+;   subs r0, r0, r8
+;   sbc r1, r1, r8
+;   pop {r4, r5, r6, r7, r8, sb, fp, pc}
+

@@ -47,6 +47,12 @@ impl ABIMachineSpec for Arm32MachineDeps {
         add_ret_area_ptr: bool,
         mut args: ArgsAccumulator,
     ) -> CodegenResult<(u32, Option<usize>)> {
+        if call_conv == isa::CallConv::Winch {
+            return Err(crate::CodegenError::Unsupported(
+                "the Winch calling convention on arm32".into(),
+            ));
+        }
+
         // Integer arguments/returns go in r0-r3 (r0-r1 for returns), the rest on
         // the stack. This is a simplified AAPCS.
         let (x_start, x_end) = match args_or_rets {
@@ -76,6 +82,18 @@ impl ABIMachineSpec for Arm32MachineDeps {
             }
 
             let (rcs, reg_tys) = Inst::rc_for_type(&param.value_type)?;
+
+            // AAPCS: a 64-bit value passed in registers must start in an
+            // even-numbered register (an r0:r1 / r2:r3 pair). If the aligned
+            // pair would not fully fit, it goes entirely on the (8-aligned)
+            // stack, so bump `next_x_reg` past the argument registers.
+            if rcs.len() == 2 {
+                next_x_reg = align_to(u32::from(next_x_reg), 2) as u8;
+                if next_x_reg + 1 > x_end {
+                    next_x_reg = x_end + 1;
+                    next_stack = align_to(next_stack, 8);
+                }
+            }
 
             let mut slots = ABIArgSlotVec::new();
             for (rc, reg_ty) in rcs.iter().zip(reg_tys.iter()) {

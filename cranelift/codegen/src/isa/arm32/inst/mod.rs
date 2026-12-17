@@ -1,7 +1,7 @@
 //! This module defines arm32 (AArch32 / A32) machine instruction types.
 
 use crate::binemit::{Addend, CodeOffset, Reloc};
-use crate::ir::types::{I8, I16, I32};
+use crate::ir::types::{I8, I16, I32, I64};
 use crate::ir::{Type, types};
 use crate::isa::FunctionAlignment;
 use crate::isa::arm32::abi::Arm32MachineDeps;
@@ -147,6 +147,34 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
         }
         Inst::Udf { .. } | Inst::TrapIf { .. } | Inst::Barrier { .. } => {}
 
+        Inst::UDivRem64 {
+            q_lo,
+            q_hi,
+            r_lo,
+            r_hi,
+            n_lo,
+            n_hi,
+            d_lo,
+            d_hi,
+            cnt,
+            tmp,
+            ..
+        } => {
+            // The quotient is computed in place in the dividend's registers
+            // (operands 0 and 1); the divisor must stay live (and distinct
+            // from the quotient) throughout, hence late uses. Everything else
+            // is written before the last read of an input.
+            collector.reg_use(n_lo);
+            collector.reg_use(n_hi);
+            collector.reg_late_use(d_lo);
+            collector.reg_late_use(d_hi);
+            collector.reg_reuse_def(q_lo, 0);
+            collector.reg_reuse_def(q_hi, 1);
+            collector.reg_early_def(r_lo);
+            collector.reg_early_def(r_hi);
+            collector.reg_early_def(cnt);
+            collector.reg_early_def(tmp);
+        }
         Inst::AtomicRmw {
             rd,
             addr,
@@ -181,6 +209,71 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             }
         }
 
+        // The 64-bit atomics pin every operand to a fixed even/odd register
+        // layout: r0/r1 (old value), r2/r3 (new/store value), r4 (addr),
+        // r5/r6 (operand/expected), r7 (store-exclusive result). A32's paired
+        // exclusive instructions require consecutive even/odd pairs, which
+        // regalloc2 cannot express, so the pairs must be fixed physical
+        // registers.
+        Inst::AtomicRmw64 {
+            rd_lo,
+            rd_hi,
+            addr,
+            operand_lo,
+            operand_hi,
+            tmp_new_lo,
+            tmp_new_hi,
+            tmp_res,
+            ..
+        } => {
+            collector.reg_fixed_use(addr, xreg(4));
+            collector.reg_fixed_use(operand_lo, xreg(5));
+            collector.reg_fixed_use(operand_hi, xreg(6));
+            collector.reg_fixed_def(rd_lo, xreg(0));
+            collector.reg_fixed_def(rd_hi, xreg(1));
+            collector.reg_fixed_def(tmp_new_lo, xreg(2));
+            collector.reg_fixed_def(tmp_new_hi, xreg(3));
+            collector.reg_fixed_def(tmp_res, xreg(7));
+        }
+        Inst::AtomicCas64 {
+            rd_lo,
+            rd_hi,
+            addr,
+            expected_lo,
+            expected_hi,
+            new_lo,
+            new_hi,
+            tmp_res,
+        } => {
+            collector.reg_fixed_use(addr, xreg(4));
+            collector.reg_fixed_use(expected_lo, xreg(5));
+            collector.reg_fixed_use(expected_hi, xreg(6));
+            collector.reg_fixed_use(new_lo, xreg(2));
+            collector.reg_fixed_use(new_hi, xreg(3));
+            collector.reg_fixed_def(rd_lo, xreg(0));
+            collector.reg_fixed_def(rd_hi, xreg(1));
+            collector.reg_fixed_def(tmp_res, xreg(7));
+        }
+        Inst::AtomicLoad64 { rd_lo, rd_hi, addr } => {
+            collector.reg_fixed_use(addr, xreg(4));
+            collector.reg_fixed_def(rd_lo, xreg(0));
+            collector.reg_fixed_def(rd_hi, xreg(1));
+        }
+        Inst::AtomicStore64 {
+            addr,
+            src_lo,
+            src_hi,
+            scratch_lo,
+            scratch_hi,
+            tmp_res,
+        } => {
+            collector.reg_fixed_use(addr, xreg(4));
+            collector.reg_fixed_use(src_lo, xreg(2));
+            collector.reg_fixed_use(src_hi, xreg(3));
+            collector.reg_fixed_def(scratch_lo, xreg(0));
+            collector.reg_fixed_def(scratch_hi, xreg(1));
+            collector.reg_fixed_def(tmp_res, xreg(7));
+        }
         Inst::LoadEx { rt, rn, .. } => {
             use_if_virtual(collector, rn);
             def_if_virtual(collector, rt);
@@ -369,8 +462,10 @@ impl MachInst for Inst {
             I8 => Ok((&[RegClass::Int], &[I8])),
             I16 => Ok((&[RegClass::Int], &[I16])),
             I32 => Ok((&[RegClass::Int], &[I32])),
+            // 64-bit values are held in a pair of 32-bit integer registers.
+            I64 => Ok((&[RegClass::Int, RegClass::Int], &[I32, I32])),
             _ => Err(CodegenError::Unsupported(alloc::format!(
-                "Unsupported type on arm32 (only i8/i16/i32 are implemented so far): {ty}"
+                "Unsupported type on arm32 (only i8/i16/i32/i64 are implemented so far): {ty}"
             ))),
         }
     }
@@ -567,6 +662,78 @@ impl Inst {
                 r(*expected),
                 r(*new)
             ),
+            Inst::UDivRem64 {
+                q_lo,
+                q_hi,
+                r_lo,
+                r_hi,
+                d_lo,
+                d_hi,
+                fast,
+                ..
+            } => alloc::format!(
+                "udivrem64{} {}, {}, {}, {}, {}, {}",
+                if *fast { ".fast" } else { "" },
+                r(q_lo.to_reg()),
+                r(q_hi.to_reg()),
+                r(r_lo.to_reg()),
+                r(r_hi.to_reg()),
+                r(*d_lo),
+                r(*d_hi)
+            ),
+            Inst::AtomicRmw64 {
+                op,
+                rd_lo,
+                rd_hi,
+                addr,
+                operand_lo,
+                operand_hi,
+                ..
+            } => alloc::format!(
+                "atomic_rmw.{op:?}.i64 {}, {}, [{}], {}, {}",
+                r(rd_lo.to_reg()),
+                r(rd_hi.to_reg()),
+                r(*addr),
+                r(*operand_lo),
+                r(*operand_hi)
+            ),
+            Inst::AtomicCas64 {
+                rd_lo,
+                rd_hi,
+                addr,
+                expected_lo,
+                expected_hi,
+                new_lo,
+                new_hi,
+                ..
+            } => alloc::format!(
+                "atomic_cas.i64 {}, {}, [{}], {}, {}, {}, {}",
+                r(rd_lo.to_reg()),
+                r(rd_hi.to_reg()),
+                r(*addr),
+                r(*expected_lo),
+                r(*expected_hi),
+                r(*new_lo),
+                r(*new_hi)
+            ),
+            Inst::AtomicLoad64 { rd_lo, rd_hi, addr } => alloc::format!(
+                "atomic_load.i64 {}, {}, [{}]",
+                r(rd_lo.to_reg()),
+                r(rd_hi.to_reg()),
+                r(*addr)
+            ),
+            Inst::AtomicStore64 {
+                addr,
+                src_lo,
+                src_hi,
+                ..
+            } => alloc::format!(
+                "atomic_store.i64 {}, {}, [{}]",
+                r(*src_lo),
+                r(*src_hi),
+                r(*addr)
+            ),
+
             Inst::CmpRR { op, rn, rm } => {
                 alloc::format!("{} {}, {}", op.name(), r(*rn), r(*rm))
             }

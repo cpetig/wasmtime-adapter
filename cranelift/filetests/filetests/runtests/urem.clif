@@ -9,6 +9,8 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+target armv7
+target armv7 has_idiv
 
 set opt_level=speed
 target aarch64
@@ -20,6 +22,8 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+target armv7
+target armv7 has_idiv
 
 function %urem_i64(i64, i64) -> i64 {
 block0(v0: i64,v1: i64):

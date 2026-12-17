@@ -23,6 +23,7 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+target armv7 has_idiv
 
 
 function %simplify_bor_xxy(i32, i32) -> i32 {

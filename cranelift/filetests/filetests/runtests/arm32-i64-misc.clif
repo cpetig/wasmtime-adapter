@@ -1,0 +1,141 @@
+test interpret
+test run
+target x86_64
+target armv7 has_idiv
+
+function %ineg_i64(i64) -> i64 {
+block0(v0: i64):
+    v1 = ineg v0
+    return v1
+}
+; run: %ineg_i64(0) == 0
+; run: %ineg_i64(1) == -1
+; run: %ineg_i64(-1) == 1
+; run: %ineg_i64(9223372036854775807) == -9223372036854775807
+; run: %ineg_i64(-9223372036854775808) == -9223372036854775808
+; run: %ineg_i64(2147483648) == -2147483648
+; run: %ineg_i64(4294967295) == -4294967295
+; run: %ineg_i64(4294967296) == -4294967296
+; run: %ineg_i64(1311768467463790320) == -1311768467463790320
+; run: %ineg_i64(-1311768467463790320) == 1311768467463790320
+; run: %ineg_i64(-2147483648) == 2147483648
+function %band_i64(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = band v0, v1
+    return v2
+}
+; run: %band_i64(0, -9223372036854775808) == 0
+; run: %band_i64(-1, 4294967296) == 4294967296
+; run: %band_i64(-1, 1311768467463790320) == 1311768467463790320
+; run: %band_i64(1, 4294967295) == 1
+; run: %band_i64(2147483648, 4294967296) == 0
+; run: %band_i64(1311768467463790320, -1311768467463790320) == 16
+; run: %band_i64(-1, -81985529216486896) == -81985529216486896
+; run: %band_i64(0, -1) == 0
+; run: %band_i64(-1, -1) == -1
+function %bor_i64(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = bor v0, v1
+    return v2
+}
+; run: %bor_i64(0, -9223372036854775808) == -9223372036854775808
+; run: %bor_i64(-1, 4294967296) == -1
+; run: %bor_i64(-1, 1311768467463790320) == -1
+; run: %bor_i64(1, 4294967295) == 4294967295
+; run: %bor_i64(2147483648, 4294967296) == 6442450944
+; run: %bor_i64(1311768467463790320, -1311768467463790320) == -16
+; run: %bor_i64(-1, -81985529216486896) == -1
+; run: %bor_i64(0, -1) == -1
+; run: %bor_i64(-1, -1) == -1
+function %bxor_i64(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = bxor v0, v1
+    return v2
+}
+; run: %bxor_i64(0, -9223372036854775808) == -9223372036854775808
+; run: %bxor_i64(-1, 4294967296) == -4294967297
+; run: %bxor_i64(-1, 1311768467463790320) == -1311768467463790321
+; run: %bxor_i64(1, 4294967295) == 4294967294
+; run: %bxor_i64(2147483648, 4294967296) == 6442450944
+; run: %bxor_i64(1311768467463790320, -1311768467463790320) == -32
+; run: %bxor_i64(-1, -81985529216486896) == 81985529216486895
+; run: %bxor_i64(0, -1) == -1
+; run: %bxor_i64(-1, -1) == 0
+function %bnot_i64(i64) -> i64 {
+block0(v0: i64):
+    v1 = bnot v0
+    return v1
+}
+; run: %bnot_i64(0) == -1
+; run: %bnot_i64(1) == -2
+; run: %bnot_i64(-1) == 0
+; run: %bnot_i64(9223372036854775807) == -9223372036854775808
+; run: %bnot_i64(-9223372036854775808) == 9223372036854775807
+; run: %bnot_i64(2147483648) == -2147483649
+; run: %bnot_i64(4294967295) == -4294967296
+; run: %bnot_i64(4294967296) == -4294967297
+; run: %bnot_i64(1311768467463790320) == -1311768467463790321
+; run: %bnot_i64(-1311768467463790320) == 1311768467463790319
+; run: %bnot_i64(-2147483648) == 2147483647
+function %uextend_i8_i64(i8) -> i64 {
+block0(v0: i8):
+    v1 = uextend.i64 v0
+    return v1
+}
+; run: %uextend_i8_i64(0x0) == 0
+; run: %uextend_i8_i64(0x1) == 1
+; run: %uextend_i8_i64(0x7f) == 127
+; run: %uextend_i8_i64(0x80) == 128
+; run: %uextend_i8_i64(0xff) == 255
+function %sextend_i8_i64(i8) -> i64 {
+block0(v0: i8):
+    v1 = sextend.i64 v0
+    return v1
+}
+; run: %sextend_i8_i64(0x0) == 0
+; run: %sextend_i8_i64(0x1) == 1
+; run: %sextend_i8_i64(0x7f) == 127
+; run: %sextend_i8_i64(0x80) == -128
+; run: %sextend_i8_i64(0xff) == -1
+function %ireduce_i64_i8(i64) -> i8 {
+block0(v0: i64):
+    v1 = ireduce.i8 v0
+    return v1
+}
+; run: %ireduce_i64_i8(0) == 0
+; run: %ireduce_i64_i8(-1) == -1
+; run: %ireduce_i64_i8(2147483648) == 0
+; run: %ireduce_i64_i8(1311768467463790320) == -16
+; run: %ireduce_i64_i8(-1311768467463790320) == 16
+; run: %ireduce_i64_i8(-9223372036854775807) == 1
+function %uextend_i16_i64(i16) -> i64 {
+block0(v0: i16):
+    v1 = uextend.i64 v0
+    return v1
+}
+; run: %uextend_i16_i64(0x0) == 0
+; run: %uextend_i16_i64(0x1) == 1
+; run: %uextend_i16_i64(0x7fff) == 32767
+; run: %uextend_i16_i64(0x8000) == 32768
+; run: %uextend_i16_i64(0xffff) == 65535
+function %sextend_i16_i64(i16) -> i64 {
+block0(v0: i16):
+    v1 = sextend.i64 v0
+    return v1
+}
+; run: %sextend_i16_i64(0x0) == 0
+; run: %sextend_i16_i64(0x1) == 1
+; run: %sextend_i16_i64(0x7fff) == 32767
+; run: %sextend_i16_i64(0x8000) == -32768
+; run: %sextend_i16_i64(0xffff) == -1
+function %ireduce_i64_i16(i64) -> i16 {
+block0(v0: i64):
+    v1 = ireduce.i16 v0
+    return v1
+}
+; run: %ireduce_i64_i16(0) == 0
+; run: %ireduce_i64_i16(-1) == -1
+; run: %ireduce_i64_i16(2147483648) == 0
+; run: %ireduce_i64_i16(1311768467463790320) == -8464
+; run: %ireduce_i64_i16(-1311768467463790320) == 8464
+; run: %ireduce_i64_i16(-9223372036854775807) == 1
