@@ -53,11 +53,23 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
         &self.lower_ctx.f.dfg
     }
 
+    /// Emit a single 32-bit shift `op rd, rm, #amount` (1 <= amount <= 31).
+    fn shift_raw(&mut self, op: ShiftOp, rm: Reg, amount: u8) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::ShiftImm { op, rd, rm, amount });
+        rd.to_reg()
+    }
+
     /// Emit `mls rd, rn, rm, ra` (`rd = ra - rn * rm`).
     fn mls_raw(&mut self, rn: Reg, rm: Reg, ra: Reg) -> Reg {
         let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
         self.lower_ctx.emit(MInst::Mls { rd, rn, rm, ra });
         rd.to_reg()
+    }
+
+    /// Emit `orr rd, a, b`.
+    fn orr_raw(&mut self, a: Reg, b: Reg) -> Reg {
+        self.alu_raw(ALUOp::Orr, false, a, b)
     }
 
     /// Whether `val` is encodable as a data-processing immediate in the
@@ -100,6 +112,16 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
         let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
         self.lower_ctx.emit(MInst::ExtRR { op, rd, rm: r });
         rd.to_reg()
+    }
+
+    /// Conditionally negate the 64-bit value `(lo, hi)`: given `s`, which is
+    /// all-ones or zero, computes `(x ^ s) - s`.
+    fn negate64_if(&mut self, lo: Reg, hi: Reg, s: Reg) -> (Reg, Reg) {
+        let lo = self.alu_raw(ALUOp::Eor, false, lo, s);
+        let hi = self.alu_raw(ALUOp::Eor, false, hi, s);
+        let lo = self.alu_raw(ALUOp::Sub, true, lo, s);
+        let hi = self.alu_raw(ALUOp::Sbc, false, hi, s);
+        (lo, hi)
     }
 
     /// Emit `cmp divisor, #0; trapif eq, int_divz`.
@@ -196,6 +218,102 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         self.dp_imm_encodable(val).then_some(val)
     }
 
+    /// The high 32 bits of a 64-bit constant.
+    fn u64_high32(&mut self, val: u64) -> u64 {
+        val >> 32
+    }
+
+    /// Zero-extend a u32 to u64.
+    fn u32_to_u64(&mut self, val: u32) -> u64 {
+        u64::from(val)
+    }
+
+    /// The offset of the high word of a 64-bit memory access.
+    fn offset32_plus4(&mut self, offset: Offset32) -> i32 {
+        i32::from(offset) + 4
+    }
+
+    /// Shift/rotate a 64-bit `(lo, hi)` pair by a constant amount, emitting the
+    /// funnel-shift sequence. Only Lsl/Lsr/Asr are supported.
+    fn gen_i64_shift_imm(&mut self, op: &ShiftOp, x: ValueRegs, amount: u64) -> ValueRegs {
+        let n = (amount & 63) as u8;
+        let xlo = x.regs()[0];
+        let xhi = x.regs()[1];
+        if n == 0 {
+            return ValueRegs::two(xlo, xhi);
+        }
+        match *op {
+            ShiftOp::Lsl => {
+                if n < 32 {
+                    let lo = self.shift_raw(ShiftOp::Lsl, xlo, n);
+                    let hi_hi = self.shift_raw(ShiftOp::Lsl, xhi, n);
+                    let hi_lo = self.shift_raw(ShiftOp::Lsr, xlo, 32 - n);
+                    let hi = self.orr_raw(hi_hi, hi_lo);
+                    ValueRegs::two(lo, hi)
+                } else {
+                    let zero = self.gen_constant(0);
+                    let hi = if n == 32 {
+                        xlo
+                    } else {
+                        self.shift_raw(ShiftOp::Lsl, xlo, n - 32)
+                    };
+                    ValueRegs::two(zero, hi)
+                }
+            }
+            ShiftOp::Lsr => {
+                if n < 32 {
+                    let hi = self.shift_raw(ShiftOp::Lsr, xhi, n);
+                    let lo_lo = self.shift_raw(ShiftOp::Lsr, xlo, n);
+                    let lo_hi = self.shift_raw(ShiftOp::Lsl, xhi, 32 - n);
+                    let lo = self.orr_raw(lo_lo, lo_hi);
+                    ValueRegs::two(lo, hi)
+                } else {
+                    let zero = self.gen_constant(0);
+                    let lo = if n == 32 {
+                        xhi
+                    } else {
+                        self.shift_raw(ShiftOp::Lsr, xhi, n - 32)
+                    };
+                    ValueRegs::two(lo, zero)
+                }
+            }
+            ShiftOp::Asr => {
+                if n < 32 {
+                    let hi = self.shift_raw(ShiftOp::Asr, xhi, n);
+                    let lo_lo = self.shift_raw(ShiftOp::Lsr, xlo, n);
+                    let lo_hi = self.shift_raw(ShiftOp::Lsl, xhi, 32 - n);
+                    let lo = self.orr_raw(lo_lo, lo_hi);
+                    ValueRegs::two(lo, hi)
+                } else {
+                    // The high word becomes all sign bits; the low word is the
+                    // old high word arithmetically shifted by `n - 32`.
+                    let hi = self.shift_raw(ShiftOp::Asr, xhi, 31);
+                    let lo = if n == 32 {
+                        xhi
+                    } else {
+                        self.shift_raw(ShiftOp::Asr, xhi, n - 32)
+                    };
+                    ValueRegs::two(lo, hi)
+                }
+            }
+            ShiftOp::Ror => {
+                // A rotate by 32 or more swaps the halves first.
+                let (a, b) = if n >= 32 { (xhi, xlo) } else { (xlo, xhi) };
+                let m = n & 31;
+                if m == 0 {
+                    return ValueRegs::two(a, b);
+                }
+                let lo_a = self.shift_raw(ShiftOp::Lsr, a, m);
+                let lo_b = self.shift_raw(ShiftOp::Lsl, b, 32 - m);
+                let hi_b = self.shift_raw(ShiftOp::Lsr, b, m);
+                let hi_a = self.shift_raw(ShiftOp::Lsl, a, 32 - m);
+                let lo = self.orr_raw(lo_a, lo_b);
+                let hi = self.orr_raw(hi_b, hi_a);
+                ValueRegs::two(lo, hi)
+            }
+        }
+    }
+
     /// Shift/rotate by a constant, applying Cranelift's modulo-width semantics.
     /// A masked amount of zero becomes a plain register move.
     fn gen_shift_imm(&mut self, op: &ShiftOp, rm: Reg, amount: u64) -> Reg {
@@ -261,6 +379,127 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             rm: y,
         });
         self.mls_raw(q.to_reg(), y, x)
+    }
+
+    /// 64-bit divide or remainder, open-coded with the `UDivRem64` loop.
+    ///
+    /// Traps on a zero divisor and (for a signed divide) on `INT64_MIN / -1`.
+    /// Signed operations divide the magnitudes and then fix up the signs:
+    /// the quotient is negated if the operand signs differ, the remainder
+    /// takes the sign of the dividend (so `INT64_MIN % -1` is 0).
+    fn gen_div64(&mut self, signed: bool, rem: bool, x: ValueRegs, y: ValueRegs) -> ValueRegs {
+        let (xlo, xhi) = (x.regs()[0], x.regs()[1]);
+        let (ylo, yhi) = (y.regs()[0], y.regs()[1]);
+
+        // Trap if the divisor is zero.
+        let _ = self.alu_raw(ALUOp::Orr, true, ylo, yhi);
+        self.lower_ctx.emit(MInst::TrapIf {
+            cond: Cond::Eq,
+            code: TrapCode::INTEGER_DIVISION_BY_ZERO,
+        });
+
+        let (mut nlo, mut nhi, mut dlo, mut dhi) = (xlo, xhi, ylo, yhi);
+        let (mut sn, mut sd) = (None, None);
+        if signed {
+            if !rem {
+                // Overflow only for `INT64_MIN / -1`: trap when
+                // `(xlo | (xhi ^ INT_MIN)) | (ylo & yhi) + 1` is zero.
+                let t = self.alu_imm_raw(ALUOp::Eor, xhi, 0x8000_0000);
+                let t = self.alu_raw(ALUOp::Orr, false, t, xlo);
+                let u = self.alu_raw(ALUOp::And, false, ylo, yhi);
+                let u = self.alu_imm_raw(ALUOp::Add, u, 1);
+                let _ = self.alu_raw(ALUOp::Orr, true, t, u);
+                self.lower_ctx.emit(MInst::TrapIf {
+                    cond: Cond::Eq,
+                    code: TrapCode::INTEGER_OVERFLOW,
+                });
+            }
+            let s1 = self.shift_raw(ShiftOp::Asr, xhi, 31);
+            let s2 = self.shift_raw(ShiftOp::Asr, yhi, 31);
+            (nlo, nhi) = self.negate64_if(xlo, xhi, s1);
+            (dlo, dhi) = self.negate64_if(ylo, yhi, s2);
+            sn = Some(s1);
+            sd = Some(s2);
+        }
+
+        let q_lo = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let q_hi = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let r_lo = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let r_hi = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let cnt = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let tmp = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::UDivRem64 {
+            q_lo,
+            q_hi,
+            r_lo,
+            r_hi,
+            n_lo: nlo,
+            n_hi: nhi,
+            d_lo: dlo,
+            d_hi: dhi,
+            cnt,
+            tmp,
+            fast: self.backend.has_idiv(),
+        });
+
+        let (lo, hi) = if rem {
+            (r_lo.to_reg(), r_hi.to_reg())
+        } else {
+            (q_lo.to_reg(), q_hi.to_reg())
+        };
+        if !signed {
+            return ValueRegs::two(lo, hi);
+        }
+        let sign = if rem {
+            sn.unwrap()
+        } else {
+            self.alu_raw(ALUOp::Eor, false, sn.unwrap(), sd.unwrap())
+        };
+        let (lo, hi) = self.negate64_if(lo, hi, sign);
+        ValueRegs::two(lo, hi)
+    }
+
+    /// Emit the compare sequence for a 64-bit `icmp` and return the ARM
+    /// condition code that tests its result.
+    ///
+    /// A 64-bit `subs`/`sbcs` sets N, V and C correctly for the full value but
+    /// its Z flag only reflects the high word, so it's only usable for the
+    /// conditions that don't depend on Z (lt/ge/lo/hs). The gt/le/hi/ls forms
+    /// are obtained by swapping the operands, and eq/ne use a separate
+    /// `eor`/`eor`/`orrs` reduction.
+    fn lower_icmp_i64(&mut self, cc: &IntCC, a: ValueRegs, b: ValueRegs) -> Cond {
+        let (alo, ahi) = (a.regs()[0], a.regs()[1]);
+        let (blo, bhi) = (b.regs()[0], b.regs()[1]);
+        match cc {
+            IntCC::Equal | IntCC::NotEqual => {
+                let tlo = self.alu_raw(ALUOp::Eor, false, alo, blo);
+                let thi = self.alu_raw(ALUOp::Eor, false, ahi, bhi);
+                // `orrs` sets Z iff both halves are equal, i.e. a == b.
+                let _ = self.alu_raw(ALUOp::Orr, true, tlo, thi);
+                if matches!(cc, IntCC::Equal) {
+                    Cond::Eq
+                } else {
+                    Cond::Ne
+                }
+            }
+            _ => {
+                // (lo1, hi1) - (lo2, hi2), then test `cond`.
+                let (lo1, hi1, lo2, hi2, cond) = match cc {
+                    IntCC::SignedLessThan => (alo, ahi, blo, bhi, Cond::Lt),
+                    IntCC::SignedGreaterThanOrEqual => (alo, ahi, blo, bhi, Cond::Ge),
+                    IntCC::SignedGreaterThan => (blo, bhi, alo, ahi, Cond::Lt),
+                    IntCC::SignedLessThanOrEqual => (blo, bhi, alo, ahi, Cond::Ge),
+                    IntCC::UnsignedLessThan => (alo, ahi, blo, bhi, Cond::Lo),
+                    IntCC::UnsignedGreaterThanOrEqual => (alo, ahi, blo, bhi, Cond::Hs),
+                    IntCC::UnsignedGreaterThan => (blo, bhi, alo, ahi, Cond::Lo),
+                    IntCC::UnsignedLessThanOrEqual => (blo, bhi, alo, ahi, Cond::Hs),
+                    _ => unreachable!(),
+                };
+                let _ = self.alu_raw(ALUOp::Sub, true, lo1, lo2); // subs
+                let _ = self.alu_raw(ALUOp::Sbc, true, hi1, hi2); // sbcs
+                cond
+            }
+        }
     }
 
     /// Emit the compare for an `icmp` (widening narrow operands per the
