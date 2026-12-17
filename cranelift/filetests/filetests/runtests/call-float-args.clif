@@ -1,0 +1,33 @@
+test run
+target x86_64
+target armv7 has_idiv
+
+;; Cranelift -> C: `fmaf` (on 32-bit Arm hard-float: arguments in s0, s1, s2).
+function %call_fmaf(f32, f32, f32) -> f32 {
+    fn0 = %FmaF32(f32, f32, f32) -> f32
+block0(v0: f32, v1: f32, v2: f32):
+    v3 = call fn0(v0, v1, v2)
+    return v3
+}
+; run: %call_fmaf(0x2.0, 0x3.0, 0x4.0) == 0x1.4p3
+
+;; Mixed float arguments (32-bit Arm hard-float: s0, d1, then s1 back-filled).
+function %mixed(f32, f64, f32, i32, f64) -> f64 {
+block0(v0: f32, v1: f64, v2: f32, v3: i32, v4: f64):
+    v5 = fpromote.f64 v0
+    v6 = fpromote.f64 v2
+    v7 = fcvt_from_sint.f64 v3
+    v8 = fmul v5, v1      ; 2 * 3 = 6
+    v9 = fadd v8, v6      ; + 5 = 11
+    v10 = fmul v9, v7     ; * 7 = 77
+    v11 = fsub v10, v4    ; - 0.5 = 76.5
+    return v11
+}
+
+function %call_mixed(f32, f64, f32, i32, f64) -> f64 {
+    fn0 = colocated %mixed(f32, f64, f32, i32, f64) -> f64
+block0(v0: f32, v1: f64, v2: f32, v3: i32, v4: f64):
+    v5 = call fn0(v0, v1, v2, v3, v4)
+    return v5
+}
+; run: %call_mixed(0x2.0, 0x3.0, 0x5.0, 7, 0x0.8) == 0x1.32p6

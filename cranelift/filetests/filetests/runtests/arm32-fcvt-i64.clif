@@ -1,0 +1,123 @@
+test interpret
+test run
+target x86_64
+target armv7
+
+;; i64 -> float conversions are open-coded on arm32 and must be correctly
+;; rounded (no double rounding through f64 for f32).
+
+function %fcvt_from_sint_f32(i64) -> f32 {
+block0(v0: i64):
+    v1 = fcvt_from_sint.f32 v0
+    return v1
+}
+; run: %fcvt_from_sint_f32(0) == 0.0
+; run: %fcvt_from_sint_f32(1) == 0x1.0p0
+; run: %fcvt_from_sint_f32(-1) == -0x1.0p0
+; run: %fcvt_from_sint_f32(4294967295) == 0x1.0p32
+; run: %fcvt_from_sint_f32(4294967296) == 0x1.0p32
+; run: %fcvt_from_sint_f32(-2147483648) == -0x1.0p31
+; run: %fcvt_from_sint_f32(9007199254740993) == 0x1.0p53
+; run: %fcvt_from_sint_f32(9007199254740995) == 0x1.0p53
+; run: %fcvt_from_sint_f32(-9007199254740993) == -0x1.0p53
+; run: %fcvt_from_sint_f32(9223372036854775807) == 0x1.0p63
+; run: %fcvt_from_sint_f32(-9223372036854775808) == -0x1.0p63
+; run: %fcvt_from_sint_f32(16777217) == 0x1.0p24
+; run: %fcvt_from_sint_f32(16777219) == 0x1.000004p24
+; run: %fcvt_from_sint_f32(-2) == -0x1.0p1
+; run: %fcvt_from_sint_f32(-1025) == -0x1.004p10
+; run: %fcvt_from_sint_f32(-549755813889) == -0x1.0p39
+; run: %fcvt_from_sint_f32(-549755813888) == -0x1.0p39
+; run: %fcvt_from_sint_f32(-9223371487098961919) == -0x1.fffffep62
+; run: %fcvt_from_sint_f32(4611686293305294849) == 0x1.000002p62
+; run: %fcvt_from_sint_f32(1311768467463790320) == 0x1.234568p60
+; run: %fcvt_from_sint_f32(-2401053089206439923) == -0x1.0a9208p61
+; run: %fcvt_from_sint_f32(1152921573326325759) == 0x1.000002p60
+; run: %fcvt_from_sint_f32(1152921573326325760) == 0x1.000002p60
+
+function %fcvt_from_sint_f64(i64) -> f64 {
+block0(v0: i64):
+    v1 = fcvt_from_sint.f64 v0
+    return v1
+}
+; run: %fcvt_from_sint_f64(0) == 0.0
+; run: %fcvt_from_sint_f64(1) == 0x1.0p0
+; run: %fcvt_from_sint_f64(-1) == -0x1.0p0
+; run: %fcvt_from_sint_f64(4294967295) == 0x1.fffffffep31
+; run: %fcvt_from_sint_f64(4294967296) == 0x1.0p32
+; run: %fcvt_from_sint_f64(-2147483648) == -0x1.0p31
+; run: %fcvt_from_sint_f64(9007199254740993) == 0x1.0p53
+; run: %fcvt_from_sint_f64(9007199254740995) == 0x1.0000000000002p53
+; run: %fcvt_from_sint_f64(-9007199254740993) == -0x1.0p53
+; run: %fcvt_from_sint_f64(9223372036854775807) == 0x1.0p63
+; run: %fcvt_from_sint_f64(-9223372036854775808) == -0x1.0p63
+; run: %fcvt_from_sint_f64(16777217) == 0x1.000001p24
+; run: %fcvt_from_sint_f64(16777219) == 0x1.000003p24
+; run: %fcvt_from_sint_f64(-2) == -0x1.0p1
+; run: %fcvt_from_sint_f64(-1025) == -0x1.004p10
+; run: %fcvt_from_sint_f64(-549755813889) == -0x1.0000000002p39
+; run: %fcvt_from_sint_f64(-549755813888) == -0x1.0p39
+; run: %fcvt_from_sint_f64(-9223371487098961919) == -0x1.fffffep62
+; run: %fcvt_from_sint_f64(4611686293305294849) == 0x1.000001p62
+; run: %fcvt_from_sint_f64(1311768467463790320) == 0x1.23456789abcdfp60
+; run: %fcvt_from_sint_f64(-2401053089206439923) == -0x1.0a920881a8088p61
+; run: %fcvt_from_sint_f64(1152921573326325759) == 0x1.0000010000008p60
+; run: %fcvt_from_sint_f64(1152921573326325760) == 0x1.0000010000008p60
+
+function %fcvt_from_uint_f32(i64) -> f32 {
+block0(v0: i64):
+    v1 = fcvt_from_uint.f32 v0
+    return v1
+}
+; run: %fcvt_from_uint_f32(0) == 0.0
+; run: %fcvt_from_uint_f32(1) == 0x1.0p0
+; run: %fcvt_from_uint_f32(-1) == 0x1.0p64
+; run: %fcvt_from_uint_f32(4294967295) == 0x1.0p32
+; run: %fcvt_from_uint_f32(4294967296) == 0x1.0p32
+; run: %fcvt_from_uint_f32(-2147483648) == 0x1.0p64
+; run: %fcvt_from_uint_f32(9007199254740993) == 0x1.0p53
+; run: %fcvt_from_uint_f32(9007199254740995) == 0x1.0p53
+; run: %fcvt_from_uint_f32(-9007199254740993) == 0x1.ffcp63
+; run: %fcvt_from_uint_f32(9223372036854775807) == 0x1.0p63
+; run: %fcvt_from_uint_f32(-9223372036854775808) == 0x1.0p63
+; run: %fcvt_from_uint_f32(16777217) == 0x1.0p24
+; run: %fcvt_from_uint_f32(16777219) == 0x1.000004p24
+; run: %fcvt_from_uint_f32(-2) == 0x1.0p64
+; run: %fcvt_from_uint_f32(-1025) == 0x1.0p64
+; run: %fcvt_from_uint_f32(-549755813889) == 0x1.fffffep63
+; run: %fcvt_from_uint_f32(-549755813888) == 0x1.0p64
+; run: %fcvt_from_uint_f32(-9223371487098961919) == 0x1.000002p63
+; run: %fcvt_from_uint_f32(4611686293305294849) == 0x1.000002p62
+; run: %fcvt_from_uint_f32(1311768467463790320) == 0x1.234568p60
+; run: %fcvt_from_uint_f32(-2401053089206439923) == 0x1.bd5b7ep63
+; run: %fcvt_from_uint_f32(1152921573326325759) == 0x1.000002p60
+; run: %fcvt_from_uint_f32(1152921573326325760) == 0x1.000002p60
+
+function %fcvt_from_uint_f64(i64) -> f64 {
+block0(v0: i64):
+    v1 = fcvt_from_uint.f64 v0
+    return v1
+}
+; run: %fcvt_from_uint_f64(0) == 0.0
+; run: %fcvt_from_uint_f64(1) == 0x1.0p0
+; run: %fcvt_from_uint_f64(-1) == 0x1.0p64
+; run: %fcvt_from_uint_f64(4294967295) == 0x1.fffffffep31
+; run: %fcvt_from_uint_f64(4294967296) == 0x1.0p32
+; run: %fcvt_from_uint_f64(-2147483648) == 0x1.ffffffffp63
+; run: %fcvt_from_uint_f64(9007199254740993) == 0x1.0p53
+; run: %fcvt_from_uint_f64(9007199254740995) == 0x1.0000000000002p53
+; run: %fcvt_from_uint_f64(-9007199254740993) == 0x1.ffcp63
+; run: %fcvt_from_uint_f64(9223372036854775807) == 0x1.0p63
+; run: %fcvt_from_uint_f64(-9223372036854775808) == 0x1.0p63
+; run: %fcvt_from_uint_f64(16777217) == 0x1.000001p24
+; run: %fcvt_from_uint_f64(16777219) == 0x1.000003p24
+; run: %fcvt_from_uint_f64(-2) == 0x1.0p64
+; run: %fcvt_from_uint_f64(-1025) == 0x1.fffffffffffffp63
+; run: %fcvt_from_uint_f64(-549755813889) == 0x1.ffffffp63
+; run: %fcvt_from_uint_f64(-549755813888) == 0x1.ffffffp63
+; run: %fcvt_from_uint_f64(-9223371487098961919) == 0x1.000001p63
+; run: %fcvt_from_uint_f64(4611686293305294849) == 0x1.000001p62
+; run: %fcvt_from_uint_f64(1311768467463790320) == 0x1.23456789abcdfp60
+; run: %fcvt_from_uint_f64(-2401053089206439923) == 0x1.bd5b7ddf95fdep63
+; run: %fcvt_from_uint_f64(1152921573326325759) == 0x1.0000010000008p60
+; run: %fcvt_from_uint_f64(1152921573326325760) == 0x1.0000010000008p60

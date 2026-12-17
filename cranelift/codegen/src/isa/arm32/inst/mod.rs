@@ -1,7 +1,7 @@
 //! This module defines arm32 (AArch32 / A32) machine instruction types.
 
 use crate::binemit::{Addend, CodeOffset, Reloc};
-use crate::ir::types::{I8, I16, I32, I64};
+use crate::ir::types::{F32, F64, I8, I16, I32, I64};
 use crate::ir::{Type, types};
 use crate::isa::FunctionAlignment;
 use crate::isa::arm32::abi::Arm32MachineDeps;
@@ -53,7 +53,9 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
         | Inst::Jump { .. }
         | Inst::CondBr { .. }
         | Inst::Push { .. }
-        | Inst::Pop { .. } => {}
+        | Inst::Pop { .. }
+        | Inst::FpuPush { .. }
+        | Inst::FpuPop { .. } => {}
         Inst::DummyUse { reg } => collector.reg_use(reg),
 
         Inst::BrTable { index, tmp, .. } => {
@@ -274,12 +276,69 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             collector.reg_fixed_def(scratch_hi, xreg(1));
             collector.reg_fixed_def(tmp_res, xreg(7));
         }
+
+        Inst::FpuRRR { rd, rn, rm, .. } => {
+            use_if_virtual(collector, rn);
+            use_if_virtual(collector, rm);
+            def_if_virtual(collector, rd);
+        }
+        Inst::FpuRR { rd, rm, .. } => {
+            use_if_virtual(collector, rm);
+            def_if_virtual(collector, rd);
+        }
+        Inst::FpuLoad { rd, mem, .. } => {
+            mem.get_operands(collector);
+            def_if_virtual(collector, rd);
+        }
+        Inst::FpuStore { rt, mem, .. } => {
+            use_if_virtual(collector, rt);
+            mem.get_operands(collector);
+        }
+        Inst::MovToFpu32 { rd, rt } => {
+            use_if_virtual(collector, rt);
+            def_if_virtual(collector, rd);
+        }
+        Inst::MovToFpu64 { rd, rt_lo, rt_hi } => {
+            use_if_virtual(collector, rt_lo);
+            use_if_virtual(collector, rt_hi);
+            def_if_virtual(collector, rd);
+        }
+        Inst::MovFromFpu32 { rt, rm } => {
+            use_if_virtual(collector, rm);
+            def_if_virtual(collector, rt);
+        }
+        Inst::MovFromFpu64 { rt_lo, rt_hi, rm } => {
+            use_if_virtual(collector, rm);
+            def_if_virtual(collector, rt_lo);
+            def_if_virtual(collector, rt_hi);
+        }
+        Inst::VcmpMrs { rn, rm, .. } => {
+            use_if_virtual(collector, rn);
+            use_if_virtual(collector, rm);
+        }
+        Inst::VcvtFF { rd, rm, .. }
+        | Inst::VcvtToInt { rd, rm, .. }
+        | Inst::VcvtFromInt { rd, rm, .. } => {
+            use_if_virtual(collector, rm);
+            def_if_virtual(collector, rd);
+        }
+        Inst::FpuCSel { rd, rn, rm, .. } => {
+            use_if_virtual(collector, rn);
+            use_if_virtual(collector, rm);
+            if rd.to_reg().to_real_reg().is_none() {
+                collector.reg_early_def(rd);
+            }
+        }
         Inst::LoadEx { rt, rn, .. } => {
             use_if_virtual(collector, rn);
             def_if_virtual(collector, rt);
         }
         Inst::StoreEx { rd, rt, rn, .. } => {
             use_if_virtual(collector, rt);
+            use_if_virtual(collector, rn);
+            def_if_virtual(collector, rd);
+        }
+        Inst::Bfx { rd, rn, .. } => {
             use_if_virtual(collector, rn);
             def_if_virtual(collector, rd);
         }
@@ -297,14 +356,10 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
         } => {
             use_if_virtual(collector, rn);
             use_if_virtual(collector, rm);
-            // The two destination registers must be distinct from each other
-            // and from the inputs, so use early defs.
-            if rd_lo.to_reg().to_real_reg().is_none() {
-                collector.reg_early_def(rd_lo);
-            }
-            if rd_hi.to_reg().to_real_reg().is_none() {
-                collector.reg_early_def(rd_hi);
-            }
+            // From ARMv6 on, the destinations may overlap the inputs; they
+            // only have to differ from each other, which two defs guarantee.
+            def_if_virtual(collector, rd_lo);
+            def_if_virtual(collector, rd_hi);
         }
         Inst::CmpRR { rn, rm, .. } => {
             use_if_virtual(collector, rn);
@@ -385,7 +440,7 @@ impl MachInst for Inst {
     fn canonical_type_for_rc(rc: RegClass) -> Type {
         match rc {
             RegClass::Int => I32,
-            RegClass::Float => types::F64,
+            RegClass::Float => F64,
             RegClass::Vector => types::I8X16,
         }
     }
@@ -439,9 +494,20 @@ impl MachInst for Inst {
     }
 
     fn gen_move(to_reg: Writable<Reg>, from_reg: Reg, _ty: Type) -> Inst {
-        Inst::MovReg {
-            rd: to_reg,
-            rm: from_reg,
+        if to_reg.to_reg().class() == RegClass::Float {
+            // A `vmov.f64` copies the whole D register, which is correct for an
+            // f32 held in the low half too.
+            Inst::FpuRR {
+                op: FpuOp2::Vmov,
+                size: FpuSize::F64,
+                rd: to_reg,
+                rm: from_reg,
+            }
+        } else {
+            Inst::MovReg {
+                rd: to_reg,
+                rm: from_reg,
+            }
         }
     }
 
@@ -464,8 +530,11 @@ impl MachInst for Inst {
             I32 => Ok((&[RegClass::Int], &[I32])),
             // 64-bit values are held in a pair of 32-bit integer registers.
             I64 => Ok((&[RegClass::Int, RegClass::Int], &[I32, I32])),
+            // Floats live in VFP registers (an f32 in the low half of a D reg).
+            F32 => Ok((&[RegClass::Float], &[F32])),
+            F64 => Ok((&[RegClass::Float], &[F64])),
             _ => Err(CodegenError::Unsupported(alloc::format!(
-                "Unsupported type on arm32 (only i8/i16/i32/i64 are implemented so far): {ty}"
+                "Unsupported type on arm32 (only i8/i16/i32/i64/f32/f64 are implemented so far): {ty}"
             ))),
         }
     }
@@ -559,6 +628,20 @@ impl Inst {
             Inst::Mls { rd, rn, rm, ra } => {
                 alloc::format!("mls {}, {}, {}, {}", r(rd.to_reg()), r(*rn), r(*rm), r(*ra))
             }
+            Inst::Bfx {
+                op,
+                rd,
+                rn,
+                lsb,
+                width,
+            } => alloc::format!(
+                "{} {}, {}, #{}, #{}",
+                op.name(),
+                r(rd.to_reg()),
+                r(*rn),
+                lsb,
+                width
+            ),
             Inst::Umull {
                 rd_lo,
                 rd_hi,
@@ -734,6 +817,98 @@ impl Inst {
                 r(*addr)
             ),
 
+            Inst::FpuRRR {
+                op,
+                size,
+                rd,
+                rn,
+                rm,
+            } => alloc::format!(
+                "{}.{} {}, {}, {}",
+                op.name(),
+                size.suffix(),
+                r(rd.to_reg()),
+                r(*rn),
+                r(*rm)
+            ),
+            Inst::FpuRR { op, size, rd, rm } => alloc::format!(
+                "{}.{} {}, {}",
+                op.name(),
+                size.suffix(),
+                r(rd.to_reg()),
+                r(*rm)
+            ),
+            Inst::FpuLoad { rd, mem, .. } => {
+                alloc::format!("vldr {}, {}", r(rd.to_reg()), mem.pretty_print())
+            }
+            Inst::FpuStore { rt, mem, .. } => {
+                alloc::format!("vstr {}, {}", r(*rt), mem.pretty_print())
+            }
+            Inst::MovToFpu32 { rd, rt } => {
+                alloc::format!("vmov {}, {}", r(rd.to_reg()), r(*rt))
+            }
+            Inst::MovToFpu64 { rd, rt_lo, rt_hi } => {
+                alloc::format!("vmov {}, {}, {}", r(rd.to_reg()), r(*rt_lo), r(*rt_hi))
+            }
+            Inst::MovFromFpu32 { rt, rm } => {
+                alloc::format!("vmov {}, {}", r(rt.to_reg()), r(*rm))
+            }
+            Inst::MovFromFpu64 { rt_lo, rt_hi, rm } => {
+                alloc::format!(
+                    "vmov {}, {}, {}",
+                    r(rt_lo.to_reg()),
+                    r(rt_hi.to_reg()),
+                    r(*rm)
+                )
+            }
+            Inst::VcmpMrs { size, rn, rm } => {
+                alloc::format!("vcmp.{} {}, {}; vmrs", size.suffix(), r(*rn), r(*rm))
+            }
+            Inst::VcvtFF { to_f64, rd, rm } => {
+                let (dst, src) = if *to_f64 {
+                    ("f64", "f32")
+                } else {
+                    ("f32", "f64")
+                };
+                alloc::format!("vcvt.{dst}.{src} {}, {}", r(rd.to_reg()), r(*rm))
+            }
+            Inst::VcvtToInt {
+                signed,
+                size,
+                rd,
+                rm,
+            } => {
+                let int = if *signed { "s32" } else { "u32" };
+                alloc::format!(
+                    "vcvt.{int}.{} {}, {}",
+                    size.suffix(),
+                    r(rd.to_reg()),
+                    r(*rm)
+                )
+            }
+            Inst::VcvtFromInt {
+                signed,
+                size,
+                rd,
+                rm,
+            } => {
+                let int = if *signed { "s32" } else { "u32" };
+                alloc::format!(
+                    "vcvt.{}.{int} {}, {}",
+                    size.suffix(),
+                    r(rd.to_reg()),
+                    r(*rm)
+                )
+            }
+            Inst::FpuCSel { cond, rd, rn, rm } => {
+                let rd = r(rd.to_reg());
+                alloc::format!(
+                    "vmov {rd}, {}; vmov{} {rd}, {}",
+                    r(*rm),
+                    cond.name(),
+                    r(*rn)
+                )
+            }
             Inst::CmpRR { op, rn, rm } => {
                 alloc::format!("{} {}, {}", op.name(), r(*rn), r(*rm))
             }
@@ -763,8 +938,20 @@ impl Inst {
             }
             Inst::Push { reg_list } => alloc::format!("push {}", reglist(*reg_list)),
             Inst::Pop { reg_list } => alloc::format!("pop {}", reglist(*reg_list)),
-            Inst::Call { info } => alloc::format!("bl {}", info.dest.display(None)),
-            Inst::CallInd { info } => alloc::format!("blx {}", r(info.dest)),
+            Inst::FpuPush { first, count } => {
+                alloc::format!("vpush {{d{first}-d{}}}", first + count - 1)
+            }
+            Inst::FpuPop { first, count } => {
+                alloc::format!("vpop {{d{first}-d{}}}", first + count - 1)
+            }
+            Inst::Call { info, vfp } => alloc::format!(
+                "{}bl {}",
+                pretty_print_vfp_pack(*vfp),
+                info.dest.display(None),
+            ),
+            Inst::CallInd { info, vfp } => {
+                alloc::format!("{}blx {}", pretty_print_vfp_pack(*vfp), r(info.dest))
+            }
             Inst::LoadExtName { rd, name, offset } => {
                 alloc::format!("load_ext_name {}, {:?} + {}", r(rd.to_reg()), name, offset)
             }
@@ -880,4 +1067,18 @@ impl MachInstLabelUse for LabelUse {
             _ => None,
         }
     }
+}
+
+/// The moves of a call's float arguments into their AAPCS-VFP registers, as
+/// printed before the call itself (see [`VfpArgs`]).
+fn pretty_print_vfp_pack(vfp: VfpArgs) -> String {
+    let mut s = String::new();
+    for m in vfp.moves().iter().filter(|m| !m.is_nop()) {
+        if m.is_f64 {
+            let _ = write!(s, "vmov.f64 d{}, d{} ; ", m.target_s / 2, m.staging);
+        } else {
+            let _ = write!(s, "vmov.f32 s{}, s{} ; ", m.target_s, 2 * m.staging);
+        }
+    }
+    s
 }

@@ -55,11 +55,16 @@ impl ABIMachineSpec for Arm32MachineDeps {
 
         // Integer arguments/returns go in r0-r3 (r0-r1 for returns), the rest on
         // the stack. This is a simplified AAPCS.
-        let (x_start, x_end) = match args_or_rets {
-            ArgsOrRets::Args => (0u8, 3u8),
-            ArgsOrRets::Rets => (0u8, 1u8),
+        let (x_start, x_end, d_end) = match args_or_rets {
+            ArgsOrRets::Args => (0u8, 3u8, 7u8),
+            ArgsOrRets::Rets => (0u8, 1u8, 1u8),
         };
         let mut next_x_reg = x_start;
+        // Float arguments follow AAPCS-VFP, through staging registers (see
+        // `VfpArgs`). Float return values go in d0 and d1 (`s0` for a single
+        // `f32`, as AAPCS-VFP requires).
+        let mut vfp_args = AapcsVfpAllocator::default();
+        let mut next_d_reg = 0u8;
         let mut next_stack: u32 = 0;
 
         let ret_area_ptr = if add_ret_area_ptr {
@@ -98,15 +103,21 @@ impl ABIMachineSpec for Arm32MachineDeps {
             let mut slots = ABIArgSlotVec::new();
             for (rc, reg_ty) in rcs.iter().zip(reg_tys.iter()) {
                 let reg = match rc {
+                    RegClass::Float if args_or_rets == ArgsOrRets::Args => {
+                        vfp_args.alloc(*reg_ty == F64).map(dreg)
+                    }
+                    RegClass::Float if next_d_reg <= d_end => {
+                        let r = dreg(next_d_reg);
+                        next_d_reg += 1;
+                        Some(r)
+                    }
                     RegClass::Int if next_x_reg <= x_end => {
                         let r = xreg(next_x_reg);
                         next_x_reg += 1;
                         Some(r)
                     }
-                    RegClass::Int => None,
-                    RegClass::Float | RegClass::Vector => {
-                        unreachable!("arm32 has no float or vector registers yet")
-                    }
+                    RegClass::Int | RegClass::Float => None,
+                    RegClass::Vector => unreachable!("arm32 has no vector registers"),
                 };
                 if let Some(reg) = reg {
                     slots.push(ABIArgSlot::Reg {
@@ -147,19 +158,35 @@ impl ABIMachineSpec for Arm32MachineDeps {
         Ok((next_stack, pos))
     }
 
-    fn gen_load_stack(mem: StackAMode, into_reg: Writable<Reg>, _ty: Type) -> Inst {
-        Inst::Load {
-            rt: into_reg,
-            mem: amode_from_stack(mem),
-            kind: LoadKind::Word,
+    fn gen_load_stack(mem: StackAMode, into_reg: Writable<Reg>, ty: Type) -> Inst {
+        if into_reg.to_reg().class() == RegClass::Float {
+            Inst::FpuLoad {
+                size: stack_fpu_size(ty),
+                rd: into_reg,
+                mem: amode_from_stack(mem),
+            }
+        } else {
+            Inst::Load {
+                rt: into_reg,
+                mem: amode_from_stack(mem),
+                kind: LoadKind::Word,
+            }
         }
     }
 
-    fn gen_store_stack(mem: StackAMode, from_reg: Reg, _ty: Type) -> Inst {
-        Inst::Store {
-            rt: from_reg,
-            mem: amode_from_stack(mem),
-            kind: StoreKind::Word,
+    fn gen_store_stack(mem: StackAMode, from_reg: Reg, ty: Type) -> Inst {
+        if from_reg.class() == RegClass::Float {
+            Inst::FpuStore {
+                size: stack_fpu_size(ty),
+                rt: from_reg,
+                mem: amode_from_stack(mem),
+            }
+        } else {
+            Inst::Store {
+                rt: from_reg,
+                mem: amode_from_stack(mem),
+                kind: StoreKind::Word,
+            }
         }
     }
 
@@ -270,13 +297,21 @@ impl ABIMachineSpec for Arm32MachineDeps {
         into_reg: Writable<Reg>,
         base: Reg,
         offset: i32,
-        _ty: Type,
+        ty: Type,
     ) -> SmallInstVec<Inst> {
         let mem = AMode::RegOffset { rn: base, offset };
-        smallvec![Inst::Load {
-            rt: into_reg,
-            mem,
-            kind: LoadKind::Word,
+        smallvec![if into_reg.to_reg().class() == RegClass::Float {
+            Inst::FpuLoad {
+                size: stack_fpu_size(ty),
+                rd: into_reg,
+                mem,
+            }
+        } else {
+            Inst::Load {
+                rt: into_reg,
+                mem,
+                kind: LoadKind::Word,
+            }
         }]
     }
 
@@ -284,13 +319,21 @@ impl ABIMachineSpec for Arm32MachineDeps {
         base: Reg,
         offset: i32,
         from_reg: Reg,
-        _ty: Type,
+        ty: Type,
     ) -> SmallInstVec<Inst> {
         let mem = AMode::RegOffset { rn: base, offset };
-        smallvec![Inst::Store {
-            rt: from_reg,
-            mem,
-            kind: StoreKind::Word,
+        smallvec![if from_reg.class() == RegClass::Float {
+            Inst::FpuStore {
+                size: stack_fpu_size(ty),
+                rt: from_reg,
+                mem,
+            }
+        } else {
+            Inst::Store {
+                rt: from_reg,
+                mem,
+                kind: StoreKind::Word,
+            }
         }]
     }
 
@@ -399,12 +442,16 @@ impl ABIMachineSpec for Arm32MachineDeps {
         let mut insts = smallvec![];
 
         // Callee-saved registers are saved at the top of the frame (below the
-        // `{fp, lr}` record) with `push`, together with fp and lr when
-        // possible, see `gen_prologue_frame_setup`; the rest of the frame
-        // (alignment padding, fixed stack slots, outgoing arguments) follows.
+        // `{fp, lr}` record): the general registers with `push` (together
+        // with fp and lr when possible, see `gen_prologue_frame_setup`), then
+        // the VFP registers with `vpush`; the rest of the frame (alignment
+        // padding, fixed stack slots, outgoing arguments) follows.
         let gprs = clobbered_gprs(frame_layout);
         if gprs != 0 && !pushes_clobbers_with_setup(frame_layout) {
             insts.push(Inst::Push { reg_list: gprs });
+        }
+        for (first, count) in clobbered_dreg_runs(frame_layout) {
+            insts.push(Inst::FpuPush { first, count });
         }
         insts.extend(Self::gen_sp_reg_adjust(
             -(frame_below_pushes(frame_layout) as i32),
@@ -422,6 +469,9 @@ impl ABIMachineSpec for Arm32MachineDeps {
         insts.extend(Self::gen_sp_reg_adjust(
             frame_below_pushes(frame_layout) as i32
         ));
+        for (first, count) in clobbered_dreg_runs(frame_layout).into_iter().rev() {
+            insts.push(Inst::FpuPop { first, count });
+        }
         let gprs = clobbered_gprs(frame_layout);
         if gprs != 0 && !pushes_clobbers_with_setup(frame_layout) {
             insts.push(Inst::Pop { reg_list: gprs });
@@ -446,9 +496,9 @@ impl ABIMachineSpec for Arm32MachineDeps {
     ) -> u32 {
         match rc {
             RegClass::Int => 1,
-            RegClass::Float | RegClass::Vector => {
-                unimplemented!("arm32 has no float or vector registers yet")
-            }
+            // A D register is 8 bytes = two 4-byte spill slots.
+            RegClass::Float => 2,
+            RegClass::Vector => unimplemented!("arm32 has no vector registers"),
         }
     }
 
@@ -519,6 +569,16 @@ impl ABIMachineSpec for Arm32MachineDeps {
     }
 }
 
+/// The access size for a floating-point value of type `ty` in memory. Arguments
+/// and return values narrower than 64 bits have slots of only 4 bytes.
+fn stack_fpu_size(ty: Type) -> FpuSize {
+    if ty.bytes() <= 4 {
+        FpuSize::F32
+    } else {
+        FpuSize::F64
+    }
+}
+
 /// Register-list mask for `{fp, lr}` (r11 and r14), as used by push/pop.
 // TODO: AAPCS for Thumb uses r7 as the frame pointer. Following it needs the
 // ISA flags in `get_machine_env` (r7 would have to leave the allocatable set
@@ -536,6 +596,31 @@ fn clobbered_gprs(frame_layout: &FrameLayout) -> u32 {
     }
     debug_assert_eq!(list & ((1 << 11) | (1 << 13) | (1 << 14) | (1 << 15)), 0);
     list
+}
+
+/// The callee-saved VFP registers this function saves, as maximal runs of
+/// consecutive D registers `(first, count)`, each a single `vpush`.
+fn clobbered_dreg_runs(frame_layout: &FrameLayout) -> SmallVec<[(u8, u8); 4]> {
+    let mut mask = 0u32;
+    for reg in &frame_layout.clobbered_callee_saves {
+        if reg.to_reg().class() == RegClass::Float {
+            mask |= 1 << (reg.to_reg().hw_enc() & 0xf);
+        }
+    }
+    let mut runs = SmallVec::new();
+    let mut d = 0u8;
+    while d < 16 {
+        if mask & (1 << d) == 0 {
+            d += 1;
+            continue;
+        }
+        let first = d;
+        while d < 16 && mask & (1 << d) != 0 {
+            d += 1;
+        }
+        runs.push((first, d - first));
+    }
+    runs
 }
 
 /// Whether the callee-saved general registers are pushed by the same `push`
@@ -563,7 +648,11 @@ fn pops_pc(call_conv: isa::CallConv, frame_layout: &FrameLayout) -> bool {
 /// registers: alignment padding, the fixed stack slots and the outgoing
 /// arguments.
 fn frame_below_pushes(frame_layout: &FrameLayout) -> u32 {
-    let pushed = 4 * clobbered_gprs(frame_layout).count_ones();
+    let pushed = 4 * clobbered_gprs(frame_layout).count_ones()
+        + clobbered_dreg_runs(frame_layout)
+            .iter()
+            .map(|&(_, count)| 8 * u32::from(count))
+            .sum::<u32>();
     frame_layout.clobber_size - pushed
         + frame_layout.fixed_frame_storage_size
         + frame_layout.outgoing_args_size
@@ -581,7 +670,7 @@ fn amode_from_stack(mem: StackAMode) -> AMode {
     }
 }
 
-/// Callee-saved registers under AAPCS: GPRs r4-r11.
+/// Callee-saved registers under AAPCS: GPRs r4-r11 and VFP D8-D15.
 const DEFAULT_CALLEE_SAVES: PRegSet = PRegSet::empty()
     .with(preg(4))
     .with(preg(5))
@@ -590,24 +679,39 @@ const DEFAULT_CALLEE_SAVES: PRegSet = PRegSet::empty()
     .with(preg(8))
     .with(preg(9))
     .with(preg(10))
-    .with(preg(11));
+    .with(preg(11))
+    .with(pdreg(8))
+    .with(pdreg(9))
+    .with(pdreg(10))
+    .with(pdreg(11))
+    .with(pdreg(12))
+    .with(pdreg(13))
+    .with(pdreg(14))
+    .with(pdreg(15));
 
-/// Caller-saved (clobbered) registers: GPRs r0-r3 and r12.
+/// Caller-saved (clobbered) registers: GPRs r0-r3, r12 and VFP D0-D7.
 const DEFAULT_CLOBBERS: PRegSet = PRegSet::empty()
     .with(preg(0))
     .with(preg(1))
     .with(preg(2))
     .with(preg(3))
-    .with(preg(12));
+    .with(preg(12))
+    .with(pdreg(0))
+    .with(pdreg(1))
+    .with(pdreg(2))
+    .with(pdreg(3))
+    .with(pdreg(4))
+    .with(pdreg(5))
+    .with(pdreg(6))
+    .with(pdreg(7));
 
 fn compute_clobber_size(clobbers: &[Writable<RealReg>]) -> u32 {
     let mut size = 0;
     for reg in clobbers {
         match reg.to_reg().class() {
             RegClass::Int => size += 4,
-            RegClass::Float | RegClass::Vector => {
-                unreachable!("arm32 has no float or vector registers yet")
-            }
+            RegClass::Float => size += 8,
+            RegClass::Vector => unreachable!("arm32 has no vector registers"),
         }
     }
     align_to(size, 8)
