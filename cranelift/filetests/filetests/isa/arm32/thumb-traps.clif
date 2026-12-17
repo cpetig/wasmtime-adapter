@@ -242,7 +242,7 @@ block0:
 ; block1: ; offset 0xa
 ;   movw ip, #0x1388
 ;   add.w ip, sp, ip
-;   add.w r0, ip, #0
+;   mov r0, ip
 ;   add.w sp, sp, #0x2000
 ;   pop.w {fp, lr}
 ;   bx lr

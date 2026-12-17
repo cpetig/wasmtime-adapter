@@ -222,6 +222,13 @@ impl DpImm {
             }
             DpOp::Add | DpOp::Sub => {
                 let add = self.op == DpOp::Add;
+                if !self.s && imm == 0 && rd != Gpr::PC && rn != Gpr::PC {
+                    // `add rd, rn, #0` is a register move (MOV T1, no flags).
+                    return Some(
+                        (0x4600 | ((rd.bits() >> 3) << 7) | (rn.bits() << 3) | (rd.bits() & 7))
+                            as u16,
+                    );
+                }
                 if !self.s && rd == Gpr::SP && rn == Gpr::SP && imm % 4 == 0 && imm < 512 {
                     // ADD/SUB (SP plus/minus immediate) T2.
                     let base: u32 = if add { 0xb000 } else { 0xb080 };

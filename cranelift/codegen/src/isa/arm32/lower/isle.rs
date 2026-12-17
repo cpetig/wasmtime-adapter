@@ -1030,6 +1030,32 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
                 | IntCC::SignedGreaterThan
                 | IntCC::SignedLessThanOrEqual
         );
+        // Compare with a constant: `cmp rn, #imm`, or `cmn rn, #-imm`, when
+        // the constant (extended as the register would be) is encodable.
+        // `cmn` yields the same flags as `cmp` except for a zero constant,
+        // which is encodable as it is.
+        if let Some(c) = self.lower_ctx.get_value_as_source_or_const(b).constant {
+            let imm = match (ty, signed) {
+                (I8, true) => c as u8 as i8 as i32 as u32,
+                (I8, false) => c as u8 as u32,
+                (I16, true) => c as u16 as i16 as i32 as u32,
+                (I16, false) => c as u16 as u32,
+                _ => c as u32,
+            };
+            let cmp = if self.dp_imm_encodable(imm) {
+                Some((CmpOp::Cmp, imm))
+            } else if self.dp_imm_encodable(imm.wrapping_neg()) {
+                Some((CmpOp::Cmn, imm.wrapping_neg()))
+            } else {
+                None
+            };
+            if let Some((op, imm)) = cmp {
+                let ra = self.put_in_reg(a);
+                let ra = self.extend_for_cmp(ty, signed, ra);
+                self.lower_ctx.emit(MInst::CmpRImm { op, rn: ra, imm });
+                return self.cond_from_intcc(cc);
+            }
+        }
         let ra = self.put_in_reg(a);
         let ra = self.extend_for_cmp(ty, signed, ra);
         let rb = self.put_in_reg(b);
