@@ -285,6 +285,11 @@
     ;; A conditional select, emitted as `mov rd, rm; mov<cond> rd, rn`.
     (CSel (cond Cond) (rd WritableReg) (rn Reg) (rm Reg))
 
+    ;; Materialize a boolean from the flags: `rd = cond ? 1 : 0`, emitted as
+    ;; `mov rd, #0; mov<cond> rd, #1` (A32) or `ite <cond>; mov rd, #1;
+    ;; mov rd, #0` (T32: neither move touches the flags).
+    (CSet (cond Cond) (rd WritableReg))
+
     ;; Bitfield clear: `bfc rd, #lsb, #width`.
     (Bfc (rd WritableReg) (lsb u8) (width u8))
     ;; Bitfield insert: `bfi rd, rn, #lsb, #width`.
@@ -1394,4 +1399,7 @@
 ;; Materialize a boolean 0/1 from the current flags and a condition
 ;; (`mov rd, #0; mov<cond> rd, #1`).
 (decl csetv (Cond) Reg)
-(rule (csetv cond) (csel cond (gen_constant 1) (gen_constant 0)))
+(rule (csetv cond)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.CSet cond rd))))
+    rd))

@@ -10,19 +10,15 @@ block0(v0: f64, v1: f64):
 ; VCode:
 ; block0:
 ;   vcmp.f64 d0, d1; vmrs
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2; moveq r0, r1
+;   mov r0, #0; moveq r0, #1
 ;   bx lr
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   vcmp.f64 d0, d1
 ;   vmrs apsr_nzcv, fpscr
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2
-;   moveq r0, r1
+;   mov r0, #0
+;   moveq r0, #1
 ;   bx lr
 
 function %flt_br(f32, f32) -> i32 {

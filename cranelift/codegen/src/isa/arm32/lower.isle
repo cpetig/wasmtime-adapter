@@ -535,10 +535,14 @@
 
 ;;;; `select` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Fuse an `icmp` condition into the compare that precedes the select.
+;; Fuse an `icmp` condition into the compare that precedes the select. The
+;; operands (which may need instructions, e.g. for constants) are materialized
+;; before the compare, so that nothing sits between it and the select.
 (rule 1 (lower (select (fits_in_32 _) (icmp _ cc x @ (value_type (fits_in_32 _)) y) a b))
-  (let ((cond Cond (emit_icmp_cmp cc x y)))
-    (csel cond (put_in_reg a) (put_in_reg b))))
+  (let ((ra Reg (put_in_reg a))
+        (rb Reg (put_in_reg b))
+        (cond Cond (emit_icmp_cmp cc x y)))
+    (csel cond ra rb)))
 
 ;; Generic select: branch on whether the condition value is non-zero.
 (rule (lower (select (fits_in_32 _) c a b))

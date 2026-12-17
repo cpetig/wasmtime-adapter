@@ -143,11 +143,9 @@ block0(v0: f32, v1: f32):
 ; VCode:
 ; block0:
 ;   vcmp.f32 d0, d1; vmrs
-;   mov r1, #1
-;   mov r0, #0
-;   mov r2, r0; movne r2, r1
-;   mov r1, #0
-;   mov r0, r1; movvc r0, r2
+;   mov r1, #0; movne r1, #1
+;   mov r2, #0
+;   mov r0, r2; movvc r0, r1
 ;   bx lr
 ;
 ; Disassembled:
@@ -155,13 +153,11 @@ block0(v0: f32, v1: f32):
 ;   vmov.f32 s2, s1
 ;   vcmp.f32 s0, s2
 ;   vmrs apsr_nzcv, fpscr
-;   mov r1, #1
-;   mov r0, #0
-;   mov r2, r0
-;   movne r2, r1
 ;   mov r1, #0
-;   mov r0, r1
-;   movvc r0, r2
+;   movne r1, #1
+;   mov r2, #0
+;   mov r0, r2
+;   movvc r0, r1
 ;   bx lr
 
 function %fcmp_ueq_f64(f64, f64) -> i8 {
@@ -173,23 +169,19 @@ block0(v0: f64, v1: f64):
 ; VCode:
 ; block0:
 ;   vcmp.f64 d0, d1; vmrs
-;   mov r2, #1
 ;   mov r1, #1
-;   mov r0, #0
-;   mov r3, r0; moveq r3, r1
-;   mov r0, r3; movvs r0, r2
+;   mov r2, #0; moveq r2, #1
+;   mov r0, r2; movvs r0, r1
 ;   bx lr
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   vcmp.f64 d0, d1
 ;   vmrs apsr_nzcv, fpscr
-;   mov r2, #1
 ;   mov r1, #1
-;   mov r0, #0
-;   mov r3, r0
-;   moveq r3, r1
-;   mov r0, r3
-;   movvs r0, r2
+;   mov r2, #0
+;   moveq r2, #1
+;   mov r0, r2
+;   movvs r0, r1
 ;   bx lr
 

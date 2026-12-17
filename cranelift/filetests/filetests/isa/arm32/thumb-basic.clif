@@ -42,7 +42,7 @@ block0(v0: i32):
 ;   add.w r0, r0, #0xff00ff
 ;   movw r1, #0x5678
 ;   movt r1, #0x1234
-;   eor.w r0, r0, r1
+;   eors r0, r1
 ;   movw r1, #0xfff
 ;   add r0, r1
 ;   bx lr

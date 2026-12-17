@@ -12,9 +12,7 @@ block0(v0: i64, v1: i64):
 ;   eor r0, r0, r2
 ;   eor r1, r1, r3
 ;   orrs r0, r0, r1
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2; moveq r0, r1
+;   mov r0, #0; moveq r0, #1
 ;   bx lr
 ;
 ; Disassembled:
@@ -22,10 +20,8 @@ block0(v0: i64, v1: i64):
 ;   eor r0, r0, r2
 ;   eor r1, r1, r3
 ;   orrs r0, r0, r1
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2
-;   moveq r0, r1
+;   mov r0, #0
+;   moveq r0, #1
 ;   bx lr
 
 function %slt(i64, i64) -> i8 {
@@ -38,19 +34,15 @@ block0(v0: i64, v1: i64):
 ; block0:
 ;   subs r0, r0, r2
 ;   sbcs r0, r1, r3
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2; movlt r0, r1
+;   mov r0, #0; movlt r0, #1
 ;   bx lr
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   subs r0, r0, r2
 ;   sbcs r0, r1, r3
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2
-;   movlt r0, r1
+;   mov r0, #0
+;   movlt r0, #1
 ;   bx lr
 
 function %ugt(i64, i64) -> i8 {
@@ -63,19 +55,15 @@ block0(v0: i64, v1: i64):
 ; block0:
 ;   subs r0, r2, r0
 ;   sbcs r0, r3, r1
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2; movlo r0, r1
+;   mov r0, #0; movlo r0, #1
 ;   bx lr
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   subs r0, r2, r0
 ;   sbcs r0, r3, r1
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2
-;   movlo r0, r1
+;   mov r0, #0
+;   movlo r0, #1
 ;   bx lr
 
 function %br_sle(i64, i64) -> i32 {

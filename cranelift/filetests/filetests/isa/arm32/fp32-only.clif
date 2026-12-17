@@ -308,10 +308,8 @@ block0(v0: f32, v1: f32):
 ; VCode:
 ; block0:
 ;   vcmp.f32 d0, d1; vmrs
-;   mov r0, #1
-;   mov r2, #0
-;   mov r1, r2; movmi r1, r0
-;   uxtb r0, r1
+;   mov r0, #0; movmi r0, #1
+;   uxtb r0, r0
 ;   bx lr
 ;
 ; Disassembled:
@@ -319,11 +317,9 @@ block0(v0: f32, v1: f32):
 ;   vmov.f32 s2, s1
 ;   vcmp.f32 s0, s2
 ;   vmrs apsr_nzcv, fpscr
-;   mov r0, #1
-;   mov r2, #0
-;   mov r1, r2
-;   movmi r1, r0
-;   uxtb r0, r1
+;   mov r0, #0
+;   movmi r0, #1
+;   uxtb r0, r0
 ;   bx lr
 
 function %f32_brif(f32, f32) -> i32 {
@@ -341,9 +337,7 @@ block2:
 ; VCode:
 ; block0:
 ;   vcmp.f32 d0, d1; vmrs
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2; movne r0, r1
+;   mov r0, #0; movne r0, #1
 ;   mov r2, #0
 ;   mov r1, r2; movvc r1, r0
 ;   cmp r1, #0
@@ -360,19 +354,17 @@ block2:
 ;   vmov.f32 s2, s1
 ;   vcmp.f32 s0, s2
 ;   vmrs apsr_nzcv, fpscr
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2
-;   movne r0, r1
+;   mov r0, #0
+;   movne r0, #1
 ;   mov r2, #0
 ;   mov r1, r2
 ;   movvc r1, r0
 ;   cmp r1, #0
-;   bne #0x38
-; block1: ; offset 0x30
+;   bne #0x30
+; block1: ; offset 0x28
 ;   mov r0, #2
 ;   bx lr
-; block2: ; offset 0x38
+; block2: ; offset 0x30
 ;   mov r0, #1
 ;   bx lr
 

@@ -106,6 +106,7 @@ encodable!(
     DpReg,
     DpRegShiftedReg,
     MovRegCond,
+    MovImmCond,
     Nop,
     AddPc,
     Udf,
@@ -426,6 +427,22 @@ fn data_processing() {
             rm: r(2),
         },
         "movlt r1, r2",
+    );
+    check(
+        MovImmCond {
+            cond: Cond::Lt,
+            rd: r(1),
+            imm: 1,
+        },
+        "movlt r1, #1",
+    );
+    check(
+        MovImmCond {
+            cond: Cond::Al,
+            rd: r(1),
+            imm: 0,
+        },
+        "mov r1, #0",
     );
     check(Nop, "nop");
     check(Udf { imm16: 0 }, "udf #0");
@@ -1484,6 +1501,19 @@ fn t32_data_processing() {
         },
         "mov r4, ip",
     );
+    // A conditional immediate move is always inside an `IT` block: its 16-bit
+    // form (which sets the flags outside one) has the same effect there.
+    let movi = |rd, imm| MovImmCond {
+        cond: Cond::Al,
+        rd: r(rd),
+        imm,
+    };
+    ct(movi(1, 1), "mov.w r1, #1");
+    ct(movi(9, 0xff), "mov.w sb, #0xff");
+    ctm(Mode::T32Narrow, movi(1, 1), "movs r1, #1");
+    ctm(Mode::T32Narrow, movi(1, 255), "movs r1, #0xff");
+    ctm(Mode::T32Narrow, movi(1, 256), "mov.w r1, #0x100");
+    ctm(Mode::T32Narrow, movi(9, 1), "mov.w sb, #1");
 }
 
 #[test]

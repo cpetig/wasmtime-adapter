@@ -43,25 +43,25 @@ block4:
 ; block0: ; offset 0x0
 ;   mov r1, r0
 ;   cmp r1, #3
-;   bhs.w #0x30
+;   bhs.w #0x2a
 ;   tbh [pc, r1, lsl #1]
 ;   movs r3, r0
 ;   movs r5, r0
 ;   movs r7, r0
-;   b.w #0x2a
-;   b.w #0x24
+;   b.w #0x26
+;   b.w #0x22
 ;   b.w #0x1e
 ; block1: ; offset 0x1e
-;   mov.w r0, #0x1e
+;   movs r0, #0x1e
 ;   bx lr
-; block2: ; offset 0x24
-;   mov.w r0, #0x14
+; block2: ; offset 0x22
+;   movs r0, #0x14
 ;   bx lr
-; block3: ; offset 0x2a
-;   mov.w r0, #0xa
+; block3: ; offset 0x26
+;   movs r0, #0xa
 ;   bx lr
-; block4: ; offset 0x30
-;   mov.w r0, #0x63
+; block4: ; offset 0x2a
+;   movs r0, #0x63
 ;   bx lr
 
 function %select(i32, i32, i32, i32) -> i32 {
@@ -112,11 +112,11 @@ block2:
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   cmp r0, #0
-;   bne.w #0xc
+;   bne.w #0xa
 ; block1: ; offset 0x6
-;   sub.w r0, r0, r1
+;   subs r0, r0, r1
 ;   bx lr
-; block2: ; offset 0xc
+; block2: ; offset 0xa
 ;   add r0, r1
 ;   bx lr
 

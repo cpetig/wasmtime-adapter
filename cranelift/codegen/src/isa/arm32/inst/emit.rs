@@ -57,6 +57,22 @@ pub struct EmitState {
     post_call_debug_tag_offset: Option<CodeOffset>,
     /// The AAPCS-VFP layout of this function's own float arguments.
     vfp_args: VfpArgs,
+    /// Whether the condition flags may hold a value that a later instruction
+    /// of the current block still reads (see [`Inst::sets_live_flags`]).
+    ///
+    /// Thumb code uses the 16-bit data-processing encodings (`movs`, `adds`,
+    /// ...) for instructions that do not ask for flags, because those
+    /// encodings clobber NZCV. That is only correct while no flag value is
+    /// live. The register allocator and the lowering never keep a flag value
+    /// across a block boundary (a flag consumer is in the block of its
+    /// producer), but the lowering may emit arbitrary instructions between a
+    /// producer and its consumers (operands of a `select`, ...), and
+    /// regalloc may insert moves and spills there. So every flag producer
+    /// sets this, and it is only cleared when the next block starts:
+    /// instructions that clobber flags are used in a block only before its
+    /// first flag producer. Consumers do not clear it, since a producer can
+    /// have several of them (the two halves of an `i64` select).
+    flags_live: bool,
 }
 
 impl MachInstEmitState<Inst> for EmitState {
@@ -70,7 +86,13 @@ impl MachInstEmitState<Inst> for EmitState {
             frame_layout: abi.frame_layout().clone(),
             post_call_debug_tag_offset: None,
             vfp_args: VfpArgs::from_params(&abi.signature().params),
+            flags_live: false,
         }
+    }
+
+    fn on_new_block(&mut self) {
+        // Flag values never live across a block boundary.
+        self.flags_live = false;
     }
 
     fn stack_map_emitter(&mut self) -> &mut StackMapEmitter<Inst> {
@@ -448,7 +470,16 @@ impl MachInstEmit for Inst {
 
     fn emit(&self, sink: &mut MachBuffers<Inst>, emit_info: &Self::Info, state: &mut EmitState) {
         let start = sink.cur_offset();
-        let mode = emit_info.mode;
+        let mut mode = emit_info.mode;
+        // Instructions that don't read the flags and that are emitted as a
+        // single instruction may be encoded by one that clobbers them, if
+        // the flags are dead.
+        if mode == asm::Mode::T32Narrow && self.may_clobber_flags() && !state.flags_live {
+            mode = asm::Mode::T32NarrowFlagsDead;
+        }
+        if self.sets_live_flags() {
+            state.flags_live = true;
+        }
         match self {
             Inst::Nop0 => {}
             Inst::Nop4 => put(sink, mode, asm::dp::Nop),
@@ -805,6 +836,23 @@ impl MachInstEmit for Inst {
                         rm,
                     },
                 );
+            }
+            Inst::CSet { cond, rd } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                let mov = |cond, imm| asm::dp::MovImmCond { cond, rd, imm };
+                match mode.isa() {
+                    asm::Isa::A32 => {
+                        put(sink, mode, mov(asm::Cond::Al, 0));
+                        put(sink, mode, mov(cond.to_asm(), 1));
+                    }
+                    asm::Isa::T32 => {
+                        // `ite`: the first move under `cond`, the second
+                        // under its inverse.
+                        put(sink, mode, asm::branch::It::ite(cond.to_asm()));
+                        put(sink, mode, mov(asm::Cond::Al, 1));
+                        put(sink, mode, mov(asm::Cond::Al, 0));
+                    }
+                }
             }
             Inst::CSel { cond, rd, rn, rm } => {
                 let rd = machreg_to_gpr(rd.to_reg());

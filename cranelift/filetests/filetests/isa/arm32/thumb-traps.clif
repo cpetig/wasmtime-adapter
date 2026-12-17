@@ -136,10 +136,10 @@ block0(v0: i64, v1: i64):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   eor.w r0, r0, r2
-;   eor.w r1, r1, r3
+;   eors r0, r2
+;   eors r1, r3
 ;   orrs r0, r1
-;   beq.w #0x10
+;   beq.w #0xc
 ;   udf #0 ; trap: heap_oob
 ;   bx lr
 

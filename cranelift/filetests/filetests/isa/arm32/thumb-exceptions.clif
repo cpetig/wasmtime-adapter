@@ -111,14 +111,14 @@ function %f0(i32) -> i32, f32, f64 {
 ;   vstr d14, [sp, #0x10]
 ;   vstr d15, [sp, #8]
 ; block1: ; offset 0x3c
-;   mov.w r1, #0
+;   movs r1, #0
 ;   movw r2, #0
 ;   movt r2, #0x3ff0
 ;   vmov d1, r1, r2
 ;   vstr d1, [sp]
-;   bl #0x54 ; reloc_external Call %g 0
-; block2: ; offset 0x54
-;   mov.w r0, #1
+;   bl #0x52 ; reloc_external Call %g 0
+; block2: ; offset 0x52
+;   movs r0, #1
 ;   vldr d1, [sp]
 ;   ldr r4, [sp, #0x64]
 ;   ldr r5, [sp, #0x60]
@@ -138,10 +138,10 @@ function %f0(i32) -> i32, f32, f64 {
 ;   add sp, #0x68
 ;   pop.w {fp, lr}
 ;   bx lr
-; block3: ; offset 0x98
+; block3: ; offset 0x94
 ;   vldr d1, [sp]
-;   add.w r0, r0, #1
-;   mov.w r1, #0
+;   adds r0, r0, #1
+;   movs r1, #0
 ;   vmov s0, r1
 ;   ldr r4, [sp, #0x64]
 ;   ldr r5, [sp, #0x60]

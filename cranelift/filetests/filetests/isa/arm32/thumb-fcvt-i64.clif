@@ -26,7 +26,7 @@ block0(v0: i64):
 ;   vcvt.f64.u32 d5, s6
 ;   vmov s14, r0
 ;   vcvt.f64.u32 d0, s14
-;   mov.w r0, #0
+;   movs r0, #0
 ;   movw r1, #0
 ;   movt r1, #0x41f0
 ;   vmov d1, r0, r1
@@ -86,7 +86,7 @@ block0(v0: i64):
 ;   str.w sb, [sp, #4]
 ; block1: ; offset 0x10
 ;   ubfx r3, r0, #0, #0xb
-;   mov.w r2, #0
+;   movs r2, #0
 ;   mov.w r7, #0x800
 ;   bic sb, r0, #0x700
 ;   bic r4, sb, #0xff
@@ -289,7 +289,7 @@ block0(v0: f64):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   mov.w r2, #0
+;   movs r2, #0
 ;   movw r0, #0
 ;   movt r0, #0x3df0
 ;   vmov d6, r2, r0
@@ -298,7 +298,7 @@ block0(v0: f64):
 ;   vmov r1, s2
 ;   vmov s2, r1
 ;   vcvt.f64.u32 d1, s2
-;   mov.w r0, #0
+;   movs r0, #0
 ;   movw r2, #0
 ;   movt r2, #0x41f0
 ;   vmov d2, r0, r2
@@ -364,9 +364,9 @@ block0(v0: f64):
 ;   str r5, [sp]
 ; block1: ; offset 0xc
 ;   vmov r2, r3, d0
-;   asr.w r5, r3, #0x1f
+;   asrs r5, r3, #0x1f
 ;   vabs.f64 d7, d0
-;   mov.w r0, #0
+;   movs r0, #0
 ;   movw r1, #0
 ;   movt r1, #0x3df0
 ;   vmov d0, r0, r1
@@ -375,7 +375,7 @@ block0(v0: f64):
 ;   vmov r1, s0
 ;   vmov s0, r1
 ;   vcvt.f64.u32 d0, s0
-;   mov.w r0, #0
+;   movs r0, #0
 ;   movw r2, #0
 ;   movt r2, #0x41f0
 ;   vmov d1, r0, r2
@@ -385,7 +385,7 @@ block0(v0: f64):
 ;   vmov r2, s0
 ;   mvn r0, #0x80000000
 ;   eor.w r3, r0, r5
-;   mvn.w r4, r5
+;   mvns r4, r5
 ;   cmp r1, #0
 ;   mov r0, r2
 ;   it lt

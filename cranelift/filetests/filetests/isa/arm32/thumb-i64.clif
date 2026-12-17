@@ -55,7 +55,7 @@ block0(v0: i64, v1: i64):
 ;   str.w r8, [sp, #4]
 ;   str.w sl, [sp]
 ; block1: ; offset 0x18
-;   mov.w r5, #0
+;   movs r5, #0
 ;   umull r7, r8, r0, r2
 ;   umull sl, r6, r0, r3
 ;   umull r7, r0, r1, r2
@@ -150,7 +150,7 @@ block0(v0: i64, v1: i64):
 ;   str.w sb, [sp, #0x10]
 ;   str.w sl, [sp, #0xc]
 ; block1: ; offset 0x1c
-;   mov.w r7, #0
+;   movs r7, #0
 ;   umull r8, sl, r0, r2
 ;   mov r4, r0
 ;   umull r0, r5, r4, r3
@@ -251,11 +251,11 @@ block0(v0: i64, v1: i64):
 ;   rsb.w r7, r5, #0x20
 ;   sub.w r3, r5, #0x20
 ;   lsl.w r2, r0, r5
-;   lsl.w r1, r1, r5
+;   lsls r1, r5
 ;   lsr.w r4, r0, r7
-;   lsl.w r0, r0, r3
-;   orr.w r1, r1, r4
-;   orr.w r1, r1, r0
+;   lsls r0, r3
+;   orrs r1, r4
+;   orrs r1, r0
 ;   mov r0, r2
 ;   ldr r4, [sp, #0xc]
 ;   ldr r5, [sp, #8]
@@ -311,10 +311,10 @@ block0(v0: i64, v1: i64):
 ;   rsb.w r7, r0, #0x20
 ;   sub.w r3, r0, #0x20
 ;   asr.w r2, r1, r0
-;   lsr.w r4, r4, r0
+;   lsrs r4, r0
 ;   lsl.w r5, r1, r7
-;   orr.w r4, r4, r5
-;   asr.w r1, r1, r3
+;   orrs r4, r5
+;   asrs r1, r3
 ;   cmp r0, #0x20
 ;   mov r0, r4
 ;   it hs
@@ -388,7 +388,7 @@ block0(v0: i64, v1: i64):
 ;   str.w sb, [sp, #8]
 ;   str.w sl, [sp, #4]
 ; block1: ; offset 0x1c
-;   rsb.w r2, r2, #0
+;   rsbs r2, r2, #0
 ;   and r7, r2, #0x3f
 ;   rsb.w sb, r7, #0x20
 ;   sub.w r4, r7, #0x20
@@ -400,13 +400,13 @@ block0(v0: i64, v1: i64):
 ;   lsr.w r5, r1, r7
 ;   lsl.w r7, r0, sb
 ;   lsr.w r4, r0, r4
-;   lsl.w r1, r1, r3
+;   lsls r1, r3
 ;   orr.w r0, r2, r8
 ;   orr.w r2, r6, sl
-;   orr.w r0, r0, r2
+;   orrs r0, r2
 ;   orr.w r2, r5, r7
-;   orr.w r1, r4, r1
-;   orr.w r1, r2, r1
+;   orrs r1, r4
+;   orrs r1, r2
 ;   ldr r4, [sp, #0x1c]
 ;   ldr r5, [sp, #0x18]
 ;   ldr r6, [sp, #0x14]
@@ -449,12 +449,12 @@ block0(v0: i64):
 ;   sub sp, #8
 ;   str r7, [sp, #4]
 ; block1: ; offset 0xa
-;   lsr.w r3, r1, #8
-;   lsl.w r2, r0, #0x18
-;   lsr.w r7, r0, #8
-;   lsl.w r1, r1, #0x18
+;   lsrs r3, r1, #8
+;   lsls r2, r0, #0x18
+;   lsrs r7, r0, #8
+;   lsls r1, r1, #0x18
 ;   orr.w r0, r3, r2
-;   orr.w r1, r7, r1
+;   orrs r1, r7
 ;   ldr r7, [sp, #4]
 ;   add sp, #8
 ;   pop.w {fp, lr}
@@ -474,8 +474,8 @@ block0(v0: i32, v1: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   rsb.w r3, r1, #0
-;   ror.w r0, r0, r3
+;   rsbs r3, r1, #0
+;   rors r0, r3
 ;   bx lr
 
 function %ineg(i64) -> i64 {
@@ -493,7 +493,7 @@ block0(v0: i64):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   mov.w r3, #0
+;   movs r3, #0
 ;   subs r0, r3, r0
 ;   sbc.w r1, r3, r1
 ;   bx lr
@@ -522,7 +522,7 @@ block0(v0: i64):
 ;   clz r2, r3
 ;   rbit r1, r1
 ;   clz r1, r1
-;   add.w r1, r1, #0x20
+;   adds r1, #0x20
 ;   cmp r0, #0
 ;   mov r0, r1
 ;   it ne
@@ -584,20 +584,20 @@ block0(v0: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   lsr.w r2, r0, #1
+;   lsrs r2, r0, #1
 ;   and r1, r2, #0x55555555
-;   sub.w r2, r0, r1
+;   subs r2, r0, r1
 ;   mov.w r1, #0x33333333
 ;   and.w r0, r2, r1
-;   lsr.w r2, r2, #2
-;   and.w r1, r2, r1
+;   lsrs r2, r2, #2
+;   ands r1, r2
 ;   add r0, r1
-;   lsr.w r1, r0, #4
+;   lsrs r1, r0, #4
 ;   add r0, r1
 ;   and r0, r0, #0xf0f0f0f
 ;   mov.w r1, #0x1010101
-;   mul r0, r0, r1
-;   lsr.w r0, r0, #0x18
+;   muls r0, r1, r0
+;   lsrs r0, r0, #0x18
 ;   bx lr
 
 function %smax(i64, i64) -> i64 {
@@ -696,7 +696,7 @@ block0(v0: i32):
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   ldrb r0, [r0, #3]
-;   mov.w r1, #0
+;   movs r1, #0
 ;   bx lr
 
 function %sload32(i32) -> i64 {
@@ -714,7 +714,7 @@ block0(v0: i32):
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   ldr r0, [r0]
-;   asr.w r1, r0, #0x1f
+;   asrs r1, r0, #0x1f
 ;   bx lr
 
 function %istore16(i64, i32) {

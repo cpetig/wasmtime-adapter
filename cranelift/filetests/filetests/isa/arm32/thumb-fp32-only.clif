@@ -121,7 +121,7 @@ block0:
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   mov.w r0, #0
+;   movs r0, #0
 ;   movw r2, #0
 ;   movt r2, #0x4008
 ;   vmov d0, r0, r2
@@ -261,7 +261,7 @@ block0(v0: f64, v1: f64):
 ;   vmov r2, r1, d1
 ;   and r1, r1, #0x80000000
 ;   bic r0, r0, #0x80000000
-;   orr.w r0, r0, r1
+;   orrs r0, r1
 ;   vmov d0, r3, r0
 ;   bx lr
 
@@ -310,10 +310,8 @@ block0(v0: f32, v1: f32):
 ; VCode:
 ; block0:
 ;   vcmp.f32 d0, d1; vmrs
-;   mov r0, #1
-;   mov r2, #0
-;   mov r1, r2; movmi r1, r0
-;   uxtb r0, r1
+;   mov r0, #0; movmi r0, #1
+;   uxtb r0, r0
 ;   bx lr
 ;
 ; Disassembled:
@@ -321,12 +319,10 @@ block0(v0: f32, v1: f32):
 ;   vmov.f32 s2, s1
 ;   vcmp.f32 s0, s2
 ;   vmrs apsr_nzcv, fpscr
-;   mov.w r0, #1
-;   mov.w r2, #0
-;   mov r1, r2
-;   it mi
-;   movmi r1, r0
-;   uxtb r0, r1
+;   ite mi
+;   movmi r0, #1
+;   movpl r0, #0
+;   uxtb r0, r0
 ;   bx lr
 
 function %f32_brif(f32, f32) -> i32 {
@@ -344,9 +340,7 @@ block2:
 ; VCode:
 ; block0:
 ;   vcmp.f32 d0, d1; vmrs
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2; movne r0, r1
+;   mov r0, #0; movne r0, #1
 ;   mov r2, #0
 ;   mov r1, r2; movvc r1, r0
 ;   cmp r1, #0
@@ -363,22 +357,20 @@ block2:
 ;   vmov.f32 s2, s1
 ;   vcmp.f32 s0, s2
 ;   vmrs apsr_nzcv, fpscr
-;   mov.w r1, #1
-;   mov.w r2, #0
-;   mov r0, r2
-;   it ne
-;   movne r0, r1
+;   ite ne
+;   movne r0, #1
+;   moveq r0, #0
 ;   mov.w r2, #0
 ;   mov r1, r2
 ;   it vc
 ;   movvc r1, r0
 ;   cmp r1, #0
-;   bne.w #0x30
-; block1: ; offset 0x2a
-;   mov.w r0, #2
+;   bne.w #0x26
+; block1: ; offset 0x22
+;   movs r0, #2
 ;   bx lr
-; block2: ; offset 0x30
-;   mov.w r0, #1
+; block2: ; offset 0x26
+;   movs r0, #1
 ;   bx lr
 
 function %f32_minmax(f32, f32) -> f32, f32 {
@@ -417,7 +409,7 @@ block0(v0: f32, v1: f32):
 ;   vadd.f32 s6, s0, s2
 ;   vmov r0, s0
 ;   vmov r1, s2
-;   orr.w r0, r0, r1
+;   orrs r0, r1
 ;   vmov s4, r0
 ;   vcmp.f32 s0, s2
 ;   vmrs apsr_nzcv, fpscr
@@ -634,9 +626,9 @@ block0(v0: i64):
 ;   str r6, [sp, #4]
 ; block1: ; offset 0xe
 ;   mov r2, r0
-;   asr.w r0, r1, #0x1f
-;   eor.w r2, r2, r0
-;   eor.w r1, r1, r0
+;   asrs r0, r1, #0x1f
+;   eors r2, r0
+;   eors r1, r0
 ;   subs r2, r2, r0
 ;   sbc.w r3, r1, r0
 ;   and r0, r0, #0x80000000
@@ -732,8 +724,8 @@ block0(v0: i64):
 ;   str r5, [sp, #8]
 ;   str.w r8, [sp, #4]
 ; block1: ; offset 0x10
-;   mov.w r3, #0
-;   mov.w r5, #0x20
+;   movs r3, #0
+;   movs r5, #0x20
 ;   cmp r1, #0
 ;   mov r8, r1
 ;   it eq
