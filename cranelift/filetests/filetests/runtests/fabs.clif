@@ -11,7 +11,9 @@ target pulley32be
 target pulley64
 target pulley64be
 target armv7 has_idiv
+target armv7 has_idiv has_fp64=false
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_fp64=false thumb_mode
 
 function %fabs_f32(f32) -> f32 {
 block0(v0: f32):

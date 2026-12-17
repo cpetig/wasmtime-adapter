@@ -418,6 +418,14 @@ pub trait TargetIsa: fmt::Display + Send + Sync {
     /// Returns whether this ISA has instructions for `ceil`, `floor`, etc.
     fn has_round(&self) -> bool;
 
+    /// Returns whether this ISA can perform `f64` arithmetic, comparisons and
+    /// conversions natively. When it can't (a single-precision-only FPU), `f64`
+    /// values can still be loaded, stored, moved and bit-cast, but everything
+    /// else on them must be lowered to calls by the embedder.
+    fn has_native_f64(&self) -> bool {
+        true
+    }
+
     /// Returns whether the CLIF `blendv` instruction is implemented for
     /// this ISA for the specified type.
     fn has_blendv_lowering(&self, ty: Type) -> bool;

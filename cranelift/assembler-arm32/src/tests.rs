@@ -168,6 +168,7 @@ encodable!(
     VcvtToInt,
     VcvtFromInt,
     VmovF64Cond,
+    VmovF32Cond,
 );
 
 define_check!(check);
@@ -1253,6 +1254,14 @@ fn vfp() {
             m: DReg(2),
         },
         "vmoveq.f64 d1, d2",
+    );
+    check(
+        VmovF32Cond {
+            cond: Cond::Eq,
+            d: SReg(3),
+            m: SReg(4),
+        },
+        "vmoveq.f32 s3, s4",
     );
 }
 
@@ -2700,6 +2709,14 @@ fn t32_vfp() {
             m: DReg(2),
         },
         "vmov.f64 d1, d2",
+    );
+    ct(
+        VmovF32Cond {
+            cond: Cond::Al,
+            d: SReg(3),
+            m: SReg(4),
+        },
+        "vmov.f32 s3, s4",
     );
 }
 

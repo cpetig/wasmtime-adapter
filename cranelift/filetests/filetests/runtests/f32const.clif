@@ -12,7 +12,9 @@ target pulley32be
 target pulley64
 target pulley64be
 target armv7 has_idiv
+target armv7 has_idiv has_fp64=false
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_fp64=false thumb_mode
 
 
 ;; These values are special for RISC-V since it has a dedicated

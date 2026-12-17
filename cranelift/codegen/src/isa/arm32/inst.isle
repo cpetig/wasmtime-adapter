@@ -317,7 +317,8 @@
     ;; Convert a 32-bit integer (held in the S register `rm`) to a float.
     (VcvtFromInt (signed bool) (size FpuSize) (rd WritableReg) (rm Reg))
     ;; A conditional float select, emitted as `vmov rd, rm; vmov<cond> rd, rn`.
-    (FpuCSel (cond Cond) (rd WritableReg) (rn Reg) (rm Reg))
+    ;; Only an `f32` select on an FPU without `has_fp64` moves just the S half.
+    (FpuCSel (size FpuSize) (cond Cond) (rd WritableReg) (rn Reg) (rm Reg))
 
     ;; `cmp/cmn/tst/teq rn, rm`.
     (CmpRR (op CmpOp) (rn Reg) (rm Reg))
@@ -729,6 +730,29 @@
 
 ;;;; Floating point ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; True when double-precision data-processing instructions are available (the
+;; `has_fp64` setting). Without them, `f64` values are still held in D
+;; registers but only loaded, stored, moved, selected, bit-cast, negated, made
+;; absolute and copysigned; every other `f64` operation fails to lower.
+(decl pure use_fp64 () bool)
+(extern constructor use_fp64 use_fp64)
+
+;; True when a float-to-integer conversion from the second type to the first
+;; can be lowered (see the Rust implementation).
+(decl pure fcvt_to_int_supported (Type Type) bool)
+(extern constructor fcvt_to_int_supported fcvt_to_int_supported)
+
+;; True when an i64-to-float conversion to the given type can be lowered.
+(decl pure fcvt_from_int64_supported (Type) bool)
+(extern constructor fcvt_from_int64_supported fcvt_from_int64_supported)
+
+;; `f64` negation and absolute value through the core registers, for FPUs
+;; without double-precision data-processing instructions.
+(decl gen_fneg_f64 (Reg) Reg)
+(extern constructor gen_fneg_f64 gen_fneg_f64)
+(decl gen_fabs_f64 (Reg) Reg)
+(extern constructor gen_fabs_f64 gen_fabs_f64)
+
 (decl fpu_rrr (FpuOp3 FpuSize Reg Reg) Reg)
 (rule (fpu_rrr op size rn rm)
   (let ((rd WritableReg (temp_writable_reg $F64))
@@ -848,10 +872,10 @@
     rd))
 
 ;; Conditional float select: `if_true` when `cond` holds, else `if_false`.
-(decl fpu_csel (Cond Reg Reg) Reg)
-(rule (fpu_csel cond if_true if_false)
+(decl fpu_csel (FpuSize Cond Reg Reg) Reg)
+(rule (fpu_csel size cond if_true if_false)
   (let ((rd WritableReg (temp_writable_reg $F64))
-        (_ Unit (emit (MInst.FpuCSel cond rd if_true if_false))))
+        (_ Unit (emit (MInst.FpuCSel size cond rd if_true if_false))))
     rd))
 
 ;; fmin/fmax with WebAssembly NaN propagation, using only VFPv3/VFPv4
@@ -868,9 +892,9 @@
   (let ((nan Reg (fpu_rrr (FpuOp3.Vadd) size x y))
         (bits Reg (fpu_bits_op (fminmax_bits_op is_max) size x y))
         (_ Unit (emit_side_effect (vcmp size x y)))
-        (picked Reg (fpu_csel (fminmax_pick_x is_max) x y))
-        (eq_picked Reg (fpu_csel (Cond.Eq) bits picked)))
-    (fpu_csel (Cond.Vs) nan eq_picked)))
+        (picked Reg (fpu_csel size (fminmax_pick_x is_max) x y))
+        (eq_picked Reg (fpu_csel size (Cond.Eq) bits picked)))
+    (fpu_csel size (Cond.Vs) nan eq_picked)))
 
 (decl fminmax_bits_op (bool) ALUOp)
 (rule (fminmax_bits_op false) (ALUOp.Orr))

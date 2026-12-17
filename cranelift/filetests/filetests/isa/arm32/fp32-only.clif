@@ -1,0 +1,712 @@
+test compile precise-output
+target armv7 has_idiv has_fp64=false
+
+;; A single-precision-only FPU (such as the Cortex-M4F's FPv4-SP-D16) has no
+;; double-precision data-processing instructions: f64 values stay in D
+;; registers, but are moved as two single-precision halves.
+
+function %f64_move_via_call(f64, f64) -> f64 {
+    fn0 = %ext(f64) -> f64
+block0(v0: f64, v1: f64):
+    v2 = call fn0(v1)
+    v3 = call fn0(v0)
+    return v3
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   vpush {d9-d9}
+; block0:
+;   vmov.f64 d9, d0
+;   load_ext_name r0, TestCase(%ext) + 0
+;   vmov.f64 d0, d1
+;   blx r0
+;   load_ext_name r0, TestCase(%ext) + 0
+;   vmov.f64 d0, d9
+;   blx r0
+;   vpop {d9-d9}
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {fp, lr}
+;   mov fp, sp
+;   vpush {d9}
+; block1: ; offset 0xc
+;   vmov.f32 s18, s0
+;   vmov.f32 s19, s1
+;   ldr r0, [pc]
+;   b #0x20
+;   andeq r0, r0, r0 ; reloc_external Abs4 %ext 0
+;   vmov.f32 s0, s2
+;   vmov.f32 s1, s3
+;   blx r0
+;   ldr r0, [pc]
+;   b #0x38
+;   andeq r0, r0, r0 ; reloc_external Abs4 %ext 0
+;   vmov.f32 s0, s18
+;   vmov.f32 s1, s19
+;   blx r0
+;   vpop {d9}
+;   pop {fp, pc}
+
+function %f64_select(i32, f64, f64) -> f64 {
+block0(v0: i32, v1: f64, v2: f64):
+    v3 = select v0, v1, v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   vmov.f64 d6, d0
+;   cmp r0, #0
+;   vmov d0, d1; vmovne d0, d6
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f32 s12, s0
+;   vmov.f32 s13, s1
+;   cmp r0, #0
+;   vmov.f32 s0, s2
+;   vmov.f32 s1, s3
+;   vmovne.f32 s0, s12
+;   vmovne.f32 s1, s13
+;   bx lr
+
+function %f32_select(i32, f32, f32) -> f32 {
+block0(v0: i32, v1: f32, v2: f32):
+    v3 = select v0, v1, v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   vmov.f64 d6, d0
+;   cmp r0, #0
+;   vmov d0, d1; vmovne d0, d6
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f32 s2, s1
+;   vmov.f32 s12, s0
+;   vmov.f32 s13, s1
+;   cmp r0, #0
+;   vmov.f32 s0, s2
+;   vmovne.f32 s0, s12
+;   bx lr
+
+function %f64_const() -> f64 {
+block0:
+    v0 = f64const 0x1.8p1
+    return v0
+}
+
+; VCode:
+; block0:
+;   mov r0, #0
+;   movw r2, #0; movt r2, #16392
+;   vmov d0, r0, r2
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   mov r0, #0
+;   movw r2, #0
+;   movt r2, #0x4008
+;   vmov d0, r0, r2
+;   bx lr
+
+function %f64_load(i32) -> f64 {
+block0(v0: i32):
+    v1 = load.f64 v0+8
+    return v1
+}
+
+; VCode:
+; block0:
+;   ldr r2, [r0, #8]
+;   ldr r0, [r0, #12]
+;   vmov d0, r2, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ldr r2, [r0, #8]
+;   ldr r0, [r0, #0xc]
+;   vmov d0, r2, r0
+;   bx lr
+
+function %f64_store(i32, f64) {
+block0(v0: i32, v1: f64):
+    store v1, v0+8
+    return
+}
+
+; VCode:
+; block0:
+;   vmov r3, r1, d0
+;   str r3, [r0, #8]
+;   str r1, [r0, #12]
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov r3, r1, d0
+;   str r3, [r0, #8]
+;   str r1, [r0, #0xc]
+;   bx lr
+
+function %f64_bitcast(i64) -> f64 {
+block0(v0: i64):
+    v1 = bitcast.f64 little v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   vmov d0, r0, r1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov d0, r0, r1
+;   bx lr
+
+function %f64_bitcast_back(f64) -> i64 {
+block0(v0: f64):
+    v1 = bitcast.i64 little v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   vmov r0, r1, d0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov r0, r1, d0
+;   bx lr
+
+function %f64_fneg(f64) -> f64 {
+block0(v0: f64):
+    v1 = fneg v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   vmov r2, r3, d0
+;   eor r0, r3, #2147483648
+;   vmov d0, r2, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov r2, r3, d0
+;   eor r0, r3, #0x80000000
+;   vmov d0, r2, r0
+;   bx lr
+
+function %f64_fabs(f64) -> f64 {
+block0(v0: f64):
+    v1 = fabs v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   vmov r2, r3, d0
+;   bic r0, r3, #2147483648
+;   vmov d0, r2, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov r2, r3, d0
+;   bic r0, r3, #0x80000000
+;   vmov d0, r2, r0
+;   bx lr
+
+function %f64_fcopysign(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = fcopysign v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vmov r3, r0, d0
+;   vmov r2, r1, d1
+;   and r1, r1, #2147483648
+;   bic r0, r0, #2147483648
+;   orr r0, r0, r1
+;   vmov d0, r3, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov r3, r0, d0
+;   vmov r2, r1, d1
+;   and r1, r1, #0x80000000
+;   bic r0, r0, #0x80000000
+;   orr r0, r0, r1
+;   vmov d0, r3, r0
+;   bx lr
+
+function %f32_arith(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = fadd v0, v1
+    v3 = fmul v2, v1
+    v4 = fsub v3, v0
+    v5 = fdiv v4, v1
+    v6 = sqrt v5
+    v7 = fneg v6
+    v8 = fabs v7
+    return v8
+}
+
+; VCode:
+; block0:
+;   vadd.f32 d2, d0, d1
+;   vmul.f32 d2, d2, d1
+;   vsub.f32 d0, d2, d0
+;   vdiv.f32 d0, d0, d1
+;   vsqrt.f32 d0, d0
+;   vneg.f32 d0, d0
+;   vabs.f32 d0, d0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f32 s2, s1
+;   vadd.f32 s4, s0, s2
+;   vmul.f32 s4, s4, s2
+;   vsub.f32 s0, s4, s0
+;   vdiv.f32 s0, s0, s2
+;   vsqrt.f32 s0, s0
+;   vneg.f32 s0, s0
+;   vabs.f32 s0, s0
+;   bx lr
+
+function %f32_cmp(f32, f32) -> i32 {
+block0(v0: f32, v1: f32):
+    v2 = fcmp lt v0, v1
+    v3 = uextend.i32 v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   vcmp.f32 d0, d1; vmrs
+;   mov r0, #0; movmi r0, #1
+;   uxtb r0, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f32 s2, s1
+;   vcmp.f32 s0, s2
+;   vmrs apsr_nzcv, fpscr
+;   mov r0, #0
+;   movmi r0, #1
+;   uxtb r0, r0
+;   bx lr
+
+function %f32_brif(f32, f32) -> i32 {
+block0(v0: f32, v1: f32):
+    v2 = fcmp one v0, v1
+    brif v2, block1, block2
+block1:
+    v3 = iconst.i32 1
+    return v3
+block2:
+    v4 = iconst.i32 2
+    return v4
+}
+
+; VCode:
+; block0:
+;   vcmp.f32 d0, d1; vmrs
+;   mov r0, #0; movne r0, #1
+;   mov r2, #0
+;   mov r1, r2; movvc r1, r0
+;   cmp r1, #0
+;   bne label2; b label1
+; block1:
+;   mov r0, #2
+;   bx lr
+; block2:
+;   mov r0, #1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f32 s2, s1
+;   vcmp.f32 s0, s2
+;   vmrs apsr_nzcv, fpscr
+;   mov r0, #0
+;   movne r0, #1
+;   mov r2, #0
+;   mov r1, r2
+;   movvc r1, r0
+;   cmp r1, #0
+;   bne #0x30
+; block1: ; offset 0x28
+;   mov r0, #2
+;   bx lr
+; block2: ; offset 0x30
+;   mov r0, #1
+;   bx lr
+
+function %f32_minmax(f32, f32) -> f32, f32 {
+block0(v0: f32, v1: f32):
+    v2 = fmin v0, v1
+    v3 = fmax v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   vadd.f32 d3, d0, d1
+;   vmov r0, d0
+;   vmov r1, d1
+;   orr r0, r0, r1
+;   vmov d2, r0
+;   vcmp.f32 d0, d1; vmrs
+;   vmov d5, d1; vmovmi d5, d0
+;   vmov d4, d5; vmoveq d4, d2
+;   vmov d2, d4; vmovvs d2, d3
+;   vadd.f32 d3, d0, d1
+;   vmov r0, d0
+;   vmov r1, d1
+;   and r0, r0, r1
+;   vmov d4, r0
+;   vcmp.f32 d0, d1; vmrs
+;   vmov d5, d1; vmovgt d5, d0
+;   vmov d0, d5; vmoveq d0, d4
+;   vmov d1, d0; vmovvs d1, d3
+;   vmov.f64 d0, d2
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f32 s2, s1
+;   vadd.f32 s6, s0, s2
+;   vmov r0, s0
+;   vmov r1, s2
+;   orr r0, r0, r1
+;   vmov s4, r0
+;   vcmp.f32 s0, s2
+;   vmrs apsr_nzcv, fpscr
+;   vmov.f32 s10, s2
+;   vmovmi.f32 s10, s0
+;   vmov.f32 s8, s10
+;   vmoveq.f32 s8, s4
+;   vmov.f32 s4, s8
+;   vmovvs.f32 s4, s6
+;   vadd.f32 s6, s0, s2
+;   vmov r0, s0
+;   vmov r1, s2
+;   and r0, r0, r1
+;   vmov s8, r0
+;   vcmp.f32 s0, s2
+;   vmrs apsr_nzcv, fpscr
+;   vmov.f32 s10, s2
+;   vmovgt.f32 s10, s0
+;   vmov.f32 s0, s10
+;   vmoveq.f32 s0, s8
+;   vmov.f32 s2, s0
+;   vmovvs.f32 s2, s6
+;   vmov.f32 s0, s4
+;   vmov.f32 s1, s5
+;   bx lr
+
+function %f32_from_i32(i32, i32) -> f32, f32 {
+block0(v0: i32, v1: i32):
+    v2 = fcvt_from_sint.f32 v0
+    v3 = fcvt_from_uint.f32 v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   vmov d5, r0
+;   vcvt.f32.s32 d0, d5
+;   vmov d5, r1
+;   vcvt.f32.u32 d1, d5
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov s10, r0
+;   vcvt.f32.s32 s0, s10
+;   vmov s10, r1
+;   vcvt.f32.u32 s2, s10
+;   bx lr
+
+function %f32_to_i32_sat(f32) -> i32, i32 {
+block0(v0: f32):
+    v1 = fcvt_to_sint_sat.i32 v0
+    v2 = fcvt_to_uint_sat.i32 v0
+    return v1, v2
+}
+
+; VCode:
+; block0:
+;   vcvt.s32.f32 d4, d0
+;   vmov r0, d4
+;   vcvt.u32.f32 d4, d0
+;   vmov r1, d4
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vcvt.s32.f32 s8, s0
+;   vmov r0, s8
+;   vcvt.u32.f32 s8, s0
+;   vmov r1, s8
+;   bx lr
+
+function %f32_to_i32_trap(f32) -> i32, i32 {
+block0(v0: f32):
+    v1 = fcvt_to_sint.i32 v0
+    v2 = fcvt_to_uint.i32 v0
+    return v1, v2
+}
+
+; VCode:
+; block0:
+;   vcmp.f32 d0, d0; vmrs
+;   bvc 1f ; udf ; 1: ; bad_toint
+;   mov r0, #3472883712
+;   vmov d1, r0
+;   vcmp.f32 d0, d1; vmrs
+;   bpl 1f ; udf ; 1: ; int_ovf
+;   mov r0, #1325400064
+;   vmov d1, r0
+;   vcmp.f32 d0, d1; vmrs
+;   blt 1f ; udf ; 1: ; int_ovf
+;   vcvt.s32.f32 d1, d0
+;   vmov r0, d1
+;   vcmp.f32 d0, d0; vmrs
+;   bvc 1f ; udf ; 1: ; bad_toint
+;   movw r1, #0; movt r1, #49024
+;   vmov d1, r1
+;   vcmp.f32 d0, d1; vmrs
+;   bhi 1f ; udf ; 1: ; int_ovf
+;   movw r1, #0; movt r1, #20352
+;   vmov d1, r1
+;   vcmp.f32 d0, d1; vmrs
+;   blt 1f ; udf ; 1: ; int_ovf
+;   vcvt.u32.f32 d0, d0
+;   vmov r1, d0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vcmp.f32 s0, s0
+;   vmrs apsr_nzcv, fpscr
+;   bvc #0x10
+;   udf #0 ; trap: bad_toint
+;   mov r0, #0xcf000000
+;   vmov s2, r0
+;   vcmp.f32 s0, s2
+;   vmrs apsr_nzcv, fpscr
+;   bpl #0x28
+;   udf #0 ; trap: int_ovf
+;   mov r0, #0x4f000000
+;   vmov s2, r0
+;   vcmp.f32 s0, s2
+;   vmrs apsr_nzcv, fpscr
+;   blt #0x40
+;   udf #0 ; trap: int_ovf
+;   vcvt.s32.f32 s2, s0
+;   vmov r0, s2
+;   vcmp.f32 s0, s0
+;   vmrs apsr_nzcv, fpscr
+;   bvc #0x58
+;   udf #0 ; trap: bad_toint
+;   movw r1, #0
+;   movt r1, #0xbf80
+;   vmov s2, r1
+;   vcmp.f32 s0, s2
+;   vmrs apsr_nzcv, fpscr
+;   bhi #0x74
+;   udf #0 ; trap: int_ovf
+;   movw r1, #0
+;   movt r1, #0x4f80
+;   vmov s2, r1
+;   vcmp.f32 s0, s2
+;   vmrs apsr_nzcv, fpscr
+;   blt #0x90
+;   udf #0 ; trap: int_ovf
+;   vcvt.u32.f32 s0, s0
+;   vmov r1, s0
+;   bx lr
+
+function %f32_from_i64(i64) -> f32 {
+block0(v0: i64):
+    v1 = fcvt_from_sint.f32 v0
+    return v1
+}
+
+; VCode:
+;   push {r4, r5, r6, fp, lr}
+;   add fp, sp, #12
+;   sub sp, sp, #4
+; block0:
+;   mov r2, r0
+;   asr r0, r1, #31
+;   eor r2, r2, r0
+;   eor r1, r1, r0
+;   subs r2, r2, r0
+;   sbc r3, r1, r0
+;   and r0, r0, #2147483648
+;   mov r1, #0
+;   mov r6, #32
+;   cmp r3, #0
+;   mov r5, r3; moveq r5, r2
+;   mov r4, r2; moveq r4, r1
+;   mov r2, r1; moveq r2, r6
+;   clz r3, r5
+;   rsb r6, r3, #32
+;   lsl r5, r5, r3
+;   lsr r6, r4, r6
+;   orr r5, r5, r6
+;   lsl r6, r4, r3
+;   mov r4, #1
+;   cmp r6, #0
+;   mov r6, r1; movne r6, r4
+;   orr r1, r5, r6
+;   vmov d0, r1
+;   vcvt.f32.u32 d0, d0
+;   add r1, r3, r2
+;   rsb r1, r1, #159
+;   lsl r1, r1, #23
+;   orr r0, r1, r0
+;   vmov d1, r0
+;   vmul.f32 d0, d0, d1
+;   add sp, sp, #4
+;   pop {r4, r5, r6, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, r6, fp, lr}
+;   add fp, sp, #0xc
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov r2, r0
+;   asr r0, r1, #0x1f
+;   eor r2, r2, r0
+;   eor r1, r1, r0
+;   subs r2, r2, r0
+;   sbc r3, r1, r0
+;   and r0, r0, #0x80000000
+;   mov r1, #0
+;   mov r6, #0x20
+;   cmp r3, #0
+;   mov r5, r3
+;   moveq r5, r2
+;   mov r4, r2
+;   moveq r4, r1
+;   mov r2, r1
+;   moveq r2, r6
+;   clz r3, r5
+;   rsb r6, r3, #0x20
+;   lsl r5, r5, r3
+;   lsr r6, r4, r6
+;   orr r5, r5, r6
+;   lsl r6, r4, r3
+;   mov r4, #1
+;   cmp r6, #0
+;   mov r6, r1
+;   movne r6, r4
+;   orr r1, r5, r6
+;   vmov s0, r1
+;   vcvt.f32.u32 s0, s0
+;   add r1, r3, r2
+;   rsb r1, r1, #0x9f
+;   lsl r1, r1, #0x17
+;   orr r0, r1, r0
+;   vmov s2, r0
+;   vmul.f32 s0, s0, s2
+;   add sp, sp, #4
+;   pop {r4, r5, r6, fp, pc}
+
+function %f32_from_u64(i64) -> f32 {
+block0(v0: i64):
+    v1 = fcvt_from_uint.f32 v0
+    return v1
+}
+
+; VCode:
+;   push {r4, r5, r8, fp, lr}
+;   add fp, sp, #12
+;   sub sp, sp, #4
+; block0:
+;   mov r3, #0
+;   mov r5, #32
+;   cmp r1, #0
+;   mov r8, r1; moveq r8, r0
+;   mov r2, r0; moveq r2, r3
+;   mov r0, r3; moveq r0, r5
+;   clz r1, r8
+;   rsb r5, r1, #32
+;   lsl r4, r8, r1
+;   lsr r5, r2, r5
+;   orr r4, r4, r5
+;   lsl r5, r2, r1
+;   mov r2, #1
+;   cmp r5, #0
+;   mov r5, r3; movne r5, r2
+;   orr r2, r4, r5
+;   vmov d0, r2
+;   vcvt.f32.u32 d0, d0
+;   add r0, r1, r0
+;   rsb r0, r0, #159
+;   lsl r0, r0, #23
+;   vmov d1, r0
+;   vmul.f32 d0, d0, d1
+;   add sp, sp, #4
+;   pop {r4, r5, r8, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, r8, fp, lr}
+;   add fp, sp, #0xc
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov r3, #0
+;   mov r5, #0x20
+;   cmp r1, #0
+;   mov r8, r1
+;   moveq r8, r0
+;   mov r2, r0
+;   moveq r2, r3
+;   mov r0, r3
+;   moveq r0, r5
+;   clz r1, r8
+;   rsb r5, r1, #0x20
+;   lsl r4, r8, r1
+;   lsr r5, r2, r5
+;   orr r4, r4, r5
+;   lsl r5, r2, r1
+;   mov r2, #1
+;   cmp r5, #0
+;   mov r5, r3
+;   movne r5, r2
+;   orr r2, r4, r5
+;   vmov s0, r2
+;   vcvt.f32.u32 s0, s0
+;   add r0, r1, r0
+;   rsb r0, r0, #0x9f
+;   lsl r0, r0, #0x17
+;   vmov s2, r0
+;   vmul.f32 s0, s0, s2
+;   add sp, sp, #4
+;   pop {r4, r5, r8, fp, pc}
+
