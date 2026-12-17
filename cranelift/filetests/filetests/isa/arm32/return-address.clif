@@ -1,0 +1,26 @@
+test compile precise-output
+set preserve_frame_pointers=true
+target armv7
+
+;; In A32 the saved `lr` is used as is.
+function %ra() -> i32 {
+block0:
+    v0 = get_return_address.i32
+    return v0
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+; block0:
+;   ldr r0, [fp, #4]
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {fp, lr}
+;   mov fp, sp
+; block1: ; offset 0x8
+;   ldr r0, [fp, #4]
+;   pop {fp, pc}
+

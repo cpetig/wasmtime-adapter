@@ -1,0 +1,371 @@
+test compile precise-output
+target armv7 has_idiv thumb_mode
+
+function %callee(i32) -> i32 tail {
+block0(v0: i32):
+    v2 = iconst.i32 10
+    v1 = iadd v0, v2
+    return v1
+}
+
+; VCode:
+; block0:
+;   add r0, r0, #10
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   add.w r0, r0, #0xa
+;   bx lr
+
+;; Colocated direct tail call.
+function %colocated(i32) -> i32 tail {
+    fn0 = colocated %callee(i32) -> i32 tail
+block0(v0: i32):
+    return_call fn0(v0)
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+; block0:
+;   return_call TestCase(%callee) new_stack_arg_size:0 r0=r0
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+; block1: ; offset 0x6
+;   pop.w {fp, lr}
+;   b.w #0xe ; reloc_external Call %callee 0
+
+;; Far (non-colocated) tail call.
+function %far(i32) -> i32 tail {
+    fn0 = %callee(i32) -> i32 tail
+block0(v0: i32):
+    return_call fn0(v0)
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+; block0:
+;   load_ext_name r2, TestCase(%callee) + 0
+;   return_call_ind r2 new_stack_arg_size:0 r0=r0
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+; block1: ; offset 0x6
+;   nop
+;   ldr.w r2, [pc, #4]
+;   b.w #0x14
+;   movs r0, r0 ; reloc_external Abs4 %callee 0
+;   movs r0, r0
+;   mov ip, r2
+;   pop.w {fp, lr}
+;   bx ip
+
+function %indirect(i32, i32) -> i32 tail {
+    sig0 = (i32) -> i32 tail
+block0(v0: i32, v1: i32):
+    return_call_indirect sig0, v1(v0)
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+; block0:
+;   return_call_ind r1 new_stack_arg_size:0 r0=r0
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+; block1: ; offset 0x6
+;   mov ip, r1
+;   pop.w {fp, lr}
+;   bx ip
+
+;; Frame, callee-saves and a frame that grows its incoming argument area.
+function %grow(i32) -> i32 tail {
+    fn0 = %g(i32, i32, i32, i32, i32, i32, i32, i32) -> i32 tail
+    fn1 = %h() -> i32 tail
+block0(v0: i32):
+    v1 = call fn1()
+    v2 = call fn1()
+    v3 = iadd v0, v1
+    v4 = call fn1()
+    v5 = iadd v3, v2
+    v6 = iadd v5, v4
+    return_call fn0(v6, v0, v1, v2, v3, v4, v5, v6)
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #16
+;   ldr ip, [sp, #16]
+;   str ip, [sp, #0]
+;   str lr, [sp, #4]
+;   mov fp, sp
+;   push {r4, r5, r6, r7, r8}
+;   sub sp, sp, #4
+; block0:
+;   mov r4, r0
+;   load_ext_name r0, TestCase(%h) + 0
+;   blx r0
+;   mov r5, r0
+;   load_ext_name r0, TestCase(%h) + 0
+;   blx r0
+;   mov r8, r0
+;   mov r1, r4
+;   mov r4, r5
+;   mov r5, r1
+;   add r6, r5, r4
+;   load_ext_name r0, TestCase(%h) + 0
+;   blx r0
+;   mov r1, r8
+;   add r2, r6, r1
+;   add r1, r2, r0
+;   load_ext_name r7, TestCase(%g) + 0
+;   str r6, [incoming_arg, #16]
+;   str r0, [incoming_arg, #12]
+;   str r2, [incoming_arg, #8]
+;   str r1, [incoming_arg, #4]
+;   mov r3, r8
+;   mov r2, r4
+;   mov r0, r1
+;   mov r1, r5
+;   return_call_ind r7 new_stack_arg_size:16 r0=r0 r1=r1 r2=r2 r3=r3
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub.w sp, sp, #0x10
+;   ldr.w ip, [sp, #0x10]
+;   str.w ip, [sp]
+;   str.w lr, [sp, #4]
+;   mov fp, sp
+;   push.w {r4, r5, r6, r7, r8}
+;   sub.w sp, sp, #4
+; block1: ; offset 0x20
+;   mov r4, r0
+;   nop
+;   ldr.w r0, [pc, #4]
+;   b.w #0x30
+;   movs r0, r0 ; reloc_external Abs4 %h 0
+;   movs r0, r0
+;   blx r0
+;   mov r5, r0
+;   ldr.w r0, [pc, #4]
+;   b.w #0x40
+;   movs r0, r0 ; reloc_external Abs4 %h 0
+;   movs r0, r0
+;   blx r0
+;   mov r8, r0
+;   mov r1, r4
+;   mov r4, r5
+;   mov r5, r1
+;   add.w r6, r5, r4
+;   nop
+;   ldr.w r0, [pc, #4]
+;   b.w #0x5c
+;   movs r0, r0 ; reloc_external Abs4 %h 0
+;   movs r0, r0
+;   blx r0
+;   mov r1, r8
+;   add.w r2, r6, r1
+;   add.w r1, r2, r0
+;   ldr.w r7, [pc, #4]
+;   b.w #0x74
+;   movs r0, r0 ; reloc_external Abs4 %g 0
+;   movs r0, r0
+;   str.w r6, [sp, #0x20]
+;   str.w r0, [sp, #0x24]
+;   str.w r2, [sp, #0x28]
+;   str.w r1, [sp, #0x2c]
+;   mov r3, r8
+;   mov r2, r4
+;   mov r0, r1
+;   mov r1, r5
+;   mov lr, r7
+;   add.w sp, sp, #4
+;   pop.w {r4, r5, r6, r7, r8}
+;   mov ip, lr
+;   pop.w {fp, lr}
+;   bx ip
+
+function %grow_indirect(i32, i32) -> i32 tail {
+    sig0 = (i32, i32, i32, i32, i32, i32, i32, i32) -> i32 tail
+    fn1 = %h() -> i32 tail
+block0(v0: i32, v7: i32):
+    v1 = call fn1()
+    v2 = call fn1()
+    v3 = iadd v0, v1
+    v4 = call fn1()
+    v5 = iadd v3, v2
+    v6 = iadd v5, v4
+    return_call_indirect sig0, v7(v6, v0, v1, v2, v3, v4, v5, v6)
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #16
+;   ldr ip, [sp, #16]
+;   str ip, [sp, #0]
+;   str lr, [sp, #4]
+;   mov fp, sp
+;   push {r4, r5, r6, r7, r8}
+;   sub sp, sp, #4
+; block0:
+;   mov r4, r0
+;   mov r7, r1
+;   load_ext_name r0, TestCase(%h) + 0
+;   blx r0
+;   mov r5, r0
+;   load_ext_name r0, TestCase(%h) + 0
+;   blx r0
+;   mov r8, r0
+;   mov r1, r4
+;   mov r4, r5
+;   mov r5, r1
+;   add r6, r5, r4
+;   load_ext_name r0, TestCase(%h) + 0
+;   blx r0
+;   mov r1, r8
+;   add r2, r6, r1
+;   add r1, r2, r0
+;   str r6, [incoming_arg, #16]
+;   str r0, [incoming_arg, #12]
+;   str r2, [incoming_arg, #8]
+;   str r1, [incoming_arg, #4]
+;   mov r3, r8
+;   mov r2, r4
+;   mov r4, r7
+;   mov r0, r1
+;   mov r1, r5
+;   return_call_ind r4 new_stack_arg_size:16 r0=r0 r1=r1 r2=r2 r3=r3
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub.w sp, sp, #0x10
+;   ldr.w ip, [sp, #0x10]
+;   str.w ip, [sp]
+;   str.w lr, [sp, #4]
+;   mov fp, sp
+;   push.w {r4, r5, r6, r7, r8}
+;   sub.w sp, sp, #4
+; block1: ; offset 0x20
+;   mov r4, r0
+;   mov r7, r1
+;   ldr.w r0, [pc, #4]
+;   b.w #0x30
+;   movs r0, r0 ; reloc_external Abs4 %h 0
+;   movs r0, r0
+;   blx r0
+;   mov r5, r0
+;   ldr.w r0, [pc, #4]
+;   b.w #0x40
+;   movs r0, r0 ; reloc_external Abs4 %h 0
+;   movs r0, r0
+;   blx r0
+;   mov r8, r0
+;   mov r1, r4
+;   mov r4, r5
+;   mov r5, r1
+;   add.w r6, r5, r4
+;   nop
+;   ldr.w r0, [pc, #4]
+;   b.w #0x5c
+;   movs r0, r0 ; reloc_external Abs4 %h 0
+;   movs r0, r0
+;   blx r0
+;   mov r1, r8
+;   add.w r2, r6, r1
+;   add.w r1, r2, r0
+;   str.w r6, [sp, #0x20]
+;   str.w r0, [sp, #0x24]
+;   str.w r2, [sp, #0x28]
+;   str.w r1, [sp, #0x2c]
+;   mov r3, r8
+;   mov r2, r4
+;   mov r4, r7
+;   mov r0, r1
+;   mov r1, r5
+;   mov lr, r4
+;   add.w sp, sp, #4
+;   pop.w {r4, r5, r6, r7, r8}
+;   mov ip, lr
+;   pop.w {fp, lr}
+;   bx ip
+
+;; Stack arguments in and out.
+function %stack_in_out(i32, i32, i32, i32, i32, i32) -> i32 tail {
+    fn0 = colocated %callee_stack(i32, i32, i32, i32, i32, i32) -> i32 tail
+block0(v0: i32, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32):
+    return_call fn0(v5, v4, v3, v2, v1, v0)
+}
+
+; VCode:
+;   push {r4, r5, r9, fp, lr}
+;   add fp, sp, #12
+;   sub sp, sp, #4
+; block0:
+;   mov r9, r0
+;   ldr r5, [incoming_arg, #8]
+;   ldr r0, [incoming_arg, #4]
+;   str r1, [incoming_arg, #8]
+;   mov r1, r9
+;   str r1, [incoming_arg, #4]
+;   mov r4, r2
+;   mov r2, r3
+;   mov r3, r4
+;   mov r1, r5
+;   return_call TestCase(%callee_stack) new_stack_arg_size:8 r0=r0 r1=r1 r2=r2 r3=r3
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {r4, r5, sb, fp, lr}
+;   add.w fp, sp, #0xc
+;   sub.w sp, sp, #4
+; block1: ; offset 0xc
+;   mov sb, r0
+;   ldr.w r5, [sp, #0x18]
+;   ldr.w r0, [sp, #0x1c]
+;   str.w r1, [sp, #0x18]
+;   mov r1, sb
+;   str.w r1, [sp, #0x1c]
+;   mov r4, r2
+;   mov r2, r3
+;   mov r3, r4
+;   mov r1, r5
+;   add.w sp, sp, #4
+;   pop.w {r4, r5, sb, fp, lr}
+;   b.w #0x34 ; reloc_external Call %callee_stack 0
+
+function %float_args(f32, f64) -> f64 tail {
+    fn0 = colocated %callee_f(f32, f64) -> f64 tail
+block0(v0: f32, v1: f64):
+    return_call fn0(v0, v1)
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+; block0:
+;   return_call TestCase(%callee_f) new_stack_arg_size:0 d0=d0 d1=d1
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+; block1: ; offset 0x6
+;   pop.w {fp, lr}
+;   b.w #0xe ; reloc_external Call %callee_f 0
+

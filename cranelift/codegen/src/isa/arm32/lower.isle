@@ -242,9 +242,21 @@
 ;; `lr` may already be clobbered by a call, so the return address is loaded
 ;; from the frame record `push {fp, lr}` created (which
 ;; `preserve_frame_pointers` guarantees).
+;;
+;; In Thumb mode the saved `lr` has the interworking bit 0 set. The result is
+;; the code address of the return point instead (bit 0 clear), which is what
+;; exception tables, trap tables and the unwinder (see
+;; `get_next_older_pc_from_fp`) use for PCs.
 (rule (lower (get_return_address _))
   (if-let _ (preserve_frame_pointers))
+  (if-let false (is_thumb))
   (arm_load (AMode.RegOffset (fp_reg) 4) (LoadKind.Word)))
+(rule 1 (lower (get_return_address _))
+  (if-let _ (preserve_frame_pointers))
+  (if-let true (is_thumb))
+  (alu_rr_imm (ALUOp.Bic)
+              (arm_load (AMode.RegOffset (fp_reg) 4) (LoadKind.Word))
+              1))
 
 ;;;; Fences ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -728,7 +740,7 @@
         (abi Sig (abi_sig sig_ref))
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
-        (info BoxCallInfo (gen_call_info abi name uses defs patchable))
+        (info BoxCallInfo (gen_call_info abi name uses defs (try_call_none) patchable))
         (_ Unit (emit_side_effect (call_impl info (vfp_args_for_sig_ref sig_ref)))))
     output))
 
@@ -740,7 +752,7 @@
         (target Reg (load_ext_name name 0))
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
-        (info BoxCallIndInfo (gen_call_ind_info abi target uses defs))
+        (info BoxCallIndInfo (gen_call_ind_info abi target uses defs (try_call_none)))
         (_ Unit (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
     output))
 
@@ -751,9 +763,38 @@
         (target Reg (put_in_reg ptr))
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
-        (info BoxCallIndInfo (gen_call_ind_info abi target uses defs))
+        (info BoxCallIndInfo (gen_call_ind_info abi target uses defs (try_call_none)))
         (_ Unit (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
     output))
+
+;;;; `return_call` and `return_call_indirect` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Direct tail call to an in-range function.
+(rule 1 (lower (return_call (func_ref_data sig_ref name (RelocDistance.Near) false) args))
+  (let ((abi Sig (abi_sig sig_ref))
+        (uses CallArgList (gen_return_call_args abi args))
+        (info BoxReturnCallInfo (gen_return_call_info abi name uses)))
+    (side_effect (return_call_impl info (vfp_args_for_sig_ref sig_ref)))))
+
+;; Direct tail call to a far function: materialize its address first.
+(rule (lower (return_call (func_ref_data sig_ref name _dist false) args))
+  (let ((abi Sig (abi_sig sig_ref))
+        (target Reg (load_ext_name name 0))
+        (uses CallArgList (gen_return_call_args abi args))
+        (info BoxReturnCallIndInfo (gen_return_call_ind_info abi target uses)))
+    (side_effect (return_call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
+
+(rule (lower (return_call_indirect sig_ref ptr args))
+  (let ((abi Sig (abi_sig sig_ref))
+        (target Reg (put_in_reg ptr))
+        (uses CallArgList (gen_return_call_args abi args))
+        (info BoxReturnCallIndInfo (gen_return_call_ind_info abi target uses)))
+    (side_effect (return_call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
+
+;;;; Exception handlers ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (lower (get_exception_handler_address _ block (u64_from_imm64 idx)))
+  (label_address (block_exn_successor_label block idx)))
 
 ;; Address of a function symbol.
 (rule (lower (func_addr _ (func_ref_data _ name _dist _)))
@@ -813,6 +854,38 @@
     (side_effect_concat
       (vcmp (FpuSize.F64) (put_in_reg a) (put_in_reg b))
       (cond_br (cond_from_floatcc cc) taken not_taken))))
+
+;;;; `try_call` and `try_call_indirect` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Direct call to an in-range function.
+(rule 1 (lower_branch (try_call (func_ref_data sig_ref name (RelocDistance.Near) patchable) args et) targets)
+  (let ((abi Sig (abi_sig sig_ref))
+        (trycall OptionTryCallInfo (try_call_info et targets))
+        (uses CallArgList (gen_call_args abi args))
+        (defs CallRetList (gen_try_call_rets abi))
+        (info BoxCallInfo (gen_call_info abi name uses defs trycall patchable)))
+    (emit_side_effect (call_impl info (vfp_args_for_sig_ref sig_ref)))))
+
+;; Direct call to a far function (implicitly via a pointer).
+(rule (lower_branch (try_call (func_ref_data sig_ref name _dist false) args et) targets)
+  (let ((abi Sig (abi_sig sig_ref))
+        (trycall OptionTryCallInfo (try_call_info et targets))
+        (uses CallArgList (gen_call_args abi args))
+        (defs CallRetList (gen_try_call_rets abi))
+        (target Reg (load_ext_name name 0))
+        (info BoxCallIndInfo (gen_call_ind_info abi target uses defs trycall)))
+    (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
+
+;; Indirect call.
+(rule (lower_branch (try_call_indirect ptr args et) targets)
+  (if-let (exception_sig sig_ref) et)
+  (let ((abi Sig (abi_sig sig_ref))
+        (trycall OptionTryCallInfo (try_call_info et targets))
+        (target Reg (put_in_reg ptr))
+        (uses CallArgList (gen_call_args abi args))
+        (defs CallRetList (gen_try_call_rets abi))
+        (info BoxCallIndInfo (gen_call_ind_info abi target uses defs trycall)))
+    (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
 
 ;; Generic `brif`: branch when the value is non-zero.
 (rule (lower_branch (brif v _ _) (two_targets taken not_taken))
