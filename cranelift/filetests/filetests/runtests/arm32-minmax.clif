@@ -2,6 +2,7 @@ test interpret
 test run
 target x86_64
 target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %smax_i8(i8, i8) -> i8 {
 block0(v0: i8, v1: i8):

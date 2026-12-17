@@ -21,5 +21,14 @@ pub(crate) fn define() -> TargetIsa {
         false,
     );
 
+    settings.add_bool(
+        "thumb_mode",
+        "Emit Thumb-2 (T32) instead of A32 code. Implied by `thumb*` target \
+         triples, which Cortex-M requires. Functions are called through \
+         addresses with bit 0 set.",
+        "",
+        false,
+    );
+
     TargetIsa::new("arm32", settings.build())
 }
