@@ -11,6 +11,7 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+target armv7 has_idiv
 
 
 ;; These values are special for RISC-V since it has a dedicated

@@ -6,7 +6,8 @@ use cranelift_assembler_arm32 as asm;
 
 pub use crate::isa::arm32::lower::isle::generated_code::{
     ALUOp, AMode, AtomicSize, BarrierOp, BfxOp, BitOp, CmpOp, Cond, DspMul3Op, DspMul4Op,
-    DspMulLOp, ExtAddOp, ExtOp, LoadKind, ParAluOp, PkhOp, QAluOp, SatOp, ShiftOp, StoreKind,
+    DspMulLOp, ExtAddOp, ExtOp, FpuOp2, FpuOp3, FpuSize, LoadKind, ParAluOp, PkhOp, QAluOp, SatOp,
+    ShiftOp, StoreKind,
 };
 
 impl AtomicSize {
@@ -627,6 +628,243 @@ impl StoreKind {
             StoreKind::Word => "str",
             StoreKind::Byte => "strb",
             StoreKind::Half => "strh",
+        }
+    }
+}
+
+impl FpuSize {
+    pub(crate) fn suffix(self) -> &'static str {
+        match self {
+            FpuSize::F32 => "f32",
+            FpuSize::F64 => "f64",
+        }
+    }
+}
+
+impl FpuOp3 {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            FpuOp3::Vadd => "vadd",
+            FpuOp3::Vsub => "vsub",
+            FpuOp3::Vmul => "vmul",
+            FpuOp3::Vdiv => "vdiv",
+        }
+    }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::vfp::Vfp3Op {
+        match self {
+            FpuOp3::Vadd => asm::vfp::Vfp3Op::Vadd,
+            FpuOp3::Vsub => asm::vfp::Vfp3Op::Vsub,
+            FpuOp3::Vmul => asm::vfp::Vfp3Op::Vmul,
+            FpuOp3::Vdiv => asm::vfp::Vfp3Op::Vdiv,
+        }
+    }
+}
+
+impl FpuOp2 {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            FpuOp2::Vmov => "vmov",
+            FpuOp2::Vneg => "vneg",
+            FpuOp2::Vabs => "vabs",
+            FpuOp2::Vsqrt => "vsqrt",
+        }
+    }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::vfp::Vfp2Op {
+        match self {
+            FpuOp2::Vmov => asm::vfp::Vfp2Op::Vmov,
+            FpuOp2::Vneg => asm::vfp::Vfp2Op::Vneg,
+            FpuOp2::Vabs => asm::vfp::Vfp2Op::Vabs,
+            FpuOp2::Vsqrt => asm::vfp::Vfp2Op::Vsqrt,
+        }
+    }
+}
+
+/// How the floating-point arguments of a call are passed in VFP registers
+/// under the AAPCS-VFP (hard-float) procedure call standard.
+///
+/// AAPCS-VFP passes up to sixteen `f32`s in `s0`-`s15` and `f64`s in the
+/// aliasing `d0`-`d7`, back-filling a single-precision register left free
+/// when a double was aligned (`f(f32, f64, f32)` uses `s0`, `d1`, `s1`).
+/// The register allocator cannot model registers that alias each other, so
+/// float arguments are allocated to *staging* registers instead: the `k`th
+/// register-passed float argument lives in `d<k>` (an `f32` in its low half,
+/// `s<2k>`). Calls move the staging registers into the AAPCS-VFP positions
+/// right before the branch, and function entry moves them back.
+///
+/// The position of the `k`th argument is never above `s<2k>`, so moving
+/// arguments in increasing order (and back in decreasing order) never
+/// overwrites a staging register that is still to be read, and needs no
+/// scratch register.
+///
+/// This value records only what is needed to recompute the moves: the number
+/// of register-passed float arguments and which of them are `f64`s.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VfpArgs {
+    count: u8,
+    f64_mask: u16,
+}
+
+/// One float argument's move between its staging register and its AAPCS-VFP
+/// register; see [`VfpArgs`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VfpArgMove {
+    /// The staging register `d<staging>`.
+    pub staging: u8,
+    /// The first single-precision register of the AAPCS-VFP position; for
+    /// an `f64` this is even and the register is `d<target_s / 2>`.
+    pub target_s: u8,
+    /// Whether the argument is an `f64`.
+    pub is_f64: bool,
+}
+
+impl VfpArgMove {
+    /// Whether the argument has to move at all.
+    pub fn is_nop(&self) -> bool {
+        self.target_s == 2 * self.staging
+    }
+}
+
+/// Assigns AAPCS-VFP argument registers, in argument order.
+#[derive(Default)]
+pub(crate) struct AapcsVfpAllocator {
+    /// Bit `n` is set when `s<n>` is taken.
+    used: u16,
+    /// Set once an argument did not fit: AAPCS-VFP then passes all further
+    /// float arguments on the stack (no back-filling after that).
+    exhausted: bool,
+    args: VfpArgs,
+}
+
+impl AapcsVfpAllocator {
+    /// Allocates the next float argument. Returns its staging register
+    /// `d<k>`, or `None` if it is passed on the stack.
+    pub(crate) fn alloc(&mut self, is_f64: bool) -> Option<u8> {
+        if self.exhausted {
+            return None;
+        }
+        match first_free(self.used, is_f64) {
+            Some(s) => {
+                self.used |= if is_f64 { 0b11 << s } else { 1 << s };
+                let k = self.args.count;
+                if is_f64 {
+                    self.args.f64_mask |= 1 << k;
+                }
+                self.args.count += 1;
+                Some(k)
+            }
+            None => {
+                self.exhausted = true;
+                None
+            }
+        }
+    }
+
+    pub(crate) fn finish(self) -> VfpArgs {
+        self.args
+    }
+}
+
+/// The lowest free `s` register (an even one starting a free pair for an
+/// `f64`) among `s0`-`s15`.
+fn first_free(used: u16, is_f64: bool) -> Option<u8> {
+    if is_f64 {
+        (0..16u8).step_by(2).find(|s| used & (0b11 << s) == 0)
+    } else {
+        (0..16u8).find(|s| used & (1 << s) == 0)
+    }
+}
+
+impl VfpArgs {
+    /// The float arguments of a signature with these parameters.
+    pub fn from_params(params: &[crate::ir::AbiParam]) -> Self {
+        let mut alloc = AapcsVfpAllocator::default();
+        for param in params {
+            match param.value_type {
+                crate::ir::types::F32 => {
+                    alloc.alloc(false);
+                }
+                crate::ir::types::F64 => {
+                    alloc.alloc(true);
+                }
+                _ => {}
+            }
+        }
+        alloc.finish()
+    }
+
+    /// The moves for all register-passed float arguments, in argument order.
+    pub fn moves(self) -> smallvec::SmallVec<[VfpArgMove; 16]> {
+        let mut used = 0u16;
+        (0..self.count)
+            .map(|k| {
+                let is_f64 = self.f64_mask & (1 << k) != 0;
+                let target_s = first_free(used, is_f64).unwrap();
+                used |= if is_f64 {
+                    0b11 << target_s
+                } else {
+                    1 << target_s
+                };
+                VfpArgMove {
+                    staging: k,
+                    target_s,
+                    is_f64,
+                }
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod vfp_args_tests {
+    use super::*;
+    use crate::ir::AbiParam;
+    use crate::ir::types::{F32, F64, I32};
+
+    fn targets(tys: &[crate::ir::Type]) -> alloc::vec::Vec<(u8, u8, bool)> {
+        let params: alloc::vec::Vec<_> = tys.iter().map(|t| AbiParam::new(*t)).collect();
+        VfpArgs::from_params(&params)
+            .moves()
+            .iter()
+            .map(|m| (m.staging, m.target_s, m.is_f64))
+            .collect()
+    }
+
+    #[test]
+    fn aapcs_vfp_positions() {
+        // fmaf(a, b, c): s0, s1, s2.
+        assert_eq!(
+            targets(&[F32, F32, F32]),
+            [(0, 0, false), (1, 1, false), (2, 2, false)]
+        );
+        // f32, f64, f32: s0, d1, then s1 is back-filled.
+        assert_eq!(
+            targets(&[F32, F64, F32]),
+            [(0, 0, false), (1, 2, true), (2, 1, false)]
+        );
+        // Integer arguments do not take VFP registers.
+        assert_eq!(
+            targets(&[I32, F64, I32, F32]),
+            [(0, 0, true), (1, 2, false)]
+        );
+        // Seventeen f32s: s0-s15, the last goes on the stack.
+        assert_eq!(targets(&[F32; 17]).len(), 16);
+        // Nine f64s: d0-d7; the ninth and every float after it go on the
+        // stack, without back-filling.
+        let mut tys = alloc::vec![F64; 9];
+        tys.push(F32);
+        assert_eq!(targets(&tys).len(), 8);
+    }
+
+    #[test]
+    fn moves_never_clobber_pending_staging_registers() {
+        // Every argument's position is at or below its staging register.
+        let tys = [F32, F64, F32, F64, F32, F32, F64, F32, F32, F32];
+        for m in targets(&tys) {
+            assert!(m.1 <= 2 * m.0);
         }
     }
 }
