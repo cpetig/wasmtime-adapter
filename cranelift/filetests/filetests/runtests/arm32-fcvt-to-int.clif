@@ -1,0 +1,352 @@
+test interpret
+test run
+target x86_64
+target armv7
+
+;; Float -> integer conversions (trapping and saturating) to i32 and i64 are
+;; open-coded on arm32. Only non-trapping inputs are tested here.
+
+function %fcvt_to_sint_f64_i32(f64) -> i32 {
+block0(v0: f64):
+    v1 = fcvt_to_sint.i32 v0
+    return v1
+}
+; run: %fcvt_to_sint_f64_i32(0.0) == 0
+; run: %fcvt_to_sint_f64_i32(-0.0) == 0
+; run: %fcvt_to_sint_f64_i32(0x1.0p-1) == 0
+; run: %fcvt_to_sint_f64_i32(-0x1.0p-1) == 0
+; run: %fcvt_to_sint_f64_i32(0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_sint_f64_i32(0x1.0p0) == 1
+; run: %fcvt_to_sint_f64_i32(-0x1.0p0) == -1
+; run: %fcvt_to_sint_f64_i32(-0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_sint_f64_i32(0x1.8p0) == 1
+; run: %fcvt_to_sint_f64_i32(-0x1.8p0) == -1
+; run: %fcvt_to_sint_f64_i32(0x1.e240c9fbe76c9p16) == 123456
+; run: %fcvt_to_sint_f64_i32(-0x1.e240c9fbe76c9p16) == -123456
+; run: %fcvt_to_sint_f64_i32(0x1.fffffffcp30) == 2147483647
+; run: %fcvt_to_sint_f64_i32(-0x1.0p31) == -2147483648
+; run: %fcvt_to_sint_f64_i32(-0x1.00000001ccccdp31) == -2147483648
+
+function %fcvt_to_sint_f32_i32(f32) -> i32 {
+block0(v0: f32):
+    v1 = fcvt_to_sint.i32 v0
+    return v1
+}
+; run: %fcvt_to_sint_f32_i32(0.0) == 0
+; run: %fcvt_to_sint_f32_i32(-0.0) == 0
+; run: %fcvt_to_sint_f32_i32(0x1.0p-1) == 0
+; run: %fcvt_to_sint_f32_i32(-0x1.0p-1) == 0
+; run: %fcvt_to_sint_f32_i32(0x1.0p0) == 1
+; run: %fcvt_to_sint_f32_i32(-0x1.0p0) == -1
+; run: %fcvt_to_sint_f32_i32(-0x1.fffebp-1) == 0
+; run: %fcvt_to_sint_f32_i32(0x1.8p0) == 1
+; run: %fcvt_to_sint_f32_i32(-0x1.8p0) == -1
+; run: %fcvt_to_sint_f32_i32(0x1.e240cap16) == 123456
+; run: %fcvt_to_sint_f32_i32(-0x1.e240cap16) == -123456
+; run: %fcvt_to_sint_f32_i32(-0x1.0p31) == -2147483648
+; run: %fcvt_to_sint_f32_i32(0x1.fffffep-1) == 0
+; run: %fcvt_to_sint_f32_i32(0x1.fffffep30) == 2147483520
+; run: %fcvt_to_sint_f32_i32(0x1.0p24) == 16777216
+
+function %fcvt_to_uint_f64_i32(f64) -> i32 {
+block0(v0: f64):
+    v1 = fcvt_to_uint.i32 v0
+    return v1
+}
+; run: %fcvt_to_uint_f64_i32(0.0) == 0
+; run: %fcvt_to_uint_f64_i32(-0.0) == 0
+; run: %fcvt_to_uint_f64_i32(0x1.0p-1) == 0
+; run: %fcvt_to_uint_f64_i32(-0x1.0p-1) == 0
+; run: %fcvt_to_uint_f64_i32(0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_uint_f64_i32(0x1.0p0) == 1
+; run: %fcvt_to_uint_f64_i32(-0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_uint_f64_i32(0x1.8p0) == 1
+; run: %fcvt_to_uint_f64_i32(0x1.e240c9fbe76c9p16) == 123456
+; run: %fcvt_to_uint_f64_i32(0x1.fffffffcp30) == 2147483647
+; run: %fcvt_to_uint_f64_i32(0x1.0p31) == 2147483648
+; run: %fcvt_to_uint_f64_i32(0x1.fffffffep31) == 4294967295
+
+function %fcvt_to_uint_f32_i32(f32) -> i32 {
+block0(v0: f32):
+    v1 = fcvt_to_uint.i32 v0
+    return v1
+}
+; run: %fcvt_to_uint_f32_i32(0.0) == 0
+; run: %fcvt_to_uint_f32_i32(-0.0) == 0
+; run: %fcvt_to_uint_f32_i32(0x1.0p-1) == 0
+; run: %fcvt_to_uint_f32_i32(-0x1.0p-1) == 0
+; run: %fcvt_to_uint_f32_i32(0x1.0p0) == 1
+; run: %fcvt_to_uint_f32_i32(-0x1.fffebp-1) == 0
+; run: %fcvt_to_uint_f32_i32(0x1.8p0) == 1
+; run: %fcvt_to_uint_f32_i32(0x1.e240cap16) == 123456
+; run: %fcvt_to_uint_f32_i32(0x1.0p31) == 2147483648
+; run: %fcvt_to_uint_f32_i32(0x1.fffffep-1) == 0
+; run: %fcvt_to_uint_f32_i32(0x1.fffffep30) == 2147483520
+; run: %fcvt_to_uint_f32_i32(0x1.fffffep31) == 4294967040
+; run: %fcvt_to_uint_f32_i32(0x1.0p24) == 16777216
+
+function %fcvt_to_sint_f64_i64(f64) -> i64 {
+block0(v0: f64):
+    v1 = fcvt_to_sint.i64 v0
+    return v1
+}
+; run: %fcvt_to_sint_f64_i64(0.0) == 0
+; run: %fcvt_to_sint_f64_i64(-0.0) == 0
+; run: %fcvt_to_sint_f64_i64(0x1.0p-1) == 0
+; run: %fcvt_to_sint_f64_i64(-0x1.0p-1) == 0
+; run: %fcvt_to_sint_f64_i64(0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_sint_f64_i64(0x1.0p0) == 1
+; run: %fcvt_to_sint_f64_i64(-0x1.0p0) == -1
+; run: %fcvt_to_sint_f64_i64(-0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_sint_f64_i64(0x1.8p0) == 1
+; run: %fcvt_to_sint_f64_i64(-0x1.8p0) == -1
+; run: %fcvt_to_sint_f64_i64(0x1.e240c9fbe76c9p16) == 123456
+; run: %fcvt_to_sint_f64_i64(-0x1.e240c9fbe76c9p16) == -123456
+; run: %fcvt_to_sint_f64_i64(0x1.fffffffcp30) == 2147483647
+; run: %fcvt_to_sint_f64_i64(-0x1.0p31) == -2147483648
+; run: %fcvt_to_sint_f64_i64(-0x1.00000001ccccdp31) == -2147483648
+; run: %fcvt_to_sint_f64_i64(0x1.0p31) == 2147483648
+; run: %fcvt_to_sint_f64_i64(0x1.fffffffep31) == 4294967295
+; run: %fcvt_to_sint_f64_i64(0x1.0p32) == 4294967296
+; run: %fcvt_to_sint_f64_i64(0x1.00000001p32) == 4294967297
+; run: %fcvt_to_sint_f64_i64(0x1.0p53) == 9007199254740992
+; run: %fcvt_to_sint_f64_i64(0x1.fffffffffffffp62) == 9223372036854774784
+; run: %fcvt_to_sint_f64_i64(-0x1.0p63) == -9223372036854775808
+; run: %fcvt_to_sint_f64_i64(0x1.4d1120d7b16p61) == 3000000000000000000
+; run: %fcvt_to_sint_f64_i64(-0x1.4d1120d7b16p61) == -3000000000000000000
+
+function %fcvt_to_sint_f32_i64(f32) -> i64 {
+block0(v0: f32):
+    v1 = fcvt_to_sint.i64 v0
+    return v1
+}
+; run: %fcvt_to_sint_f32_i64(0.0) == 0
+; run: %fcvt_to_sint_f32_i64(-0.0) == 0
+; run: %fcvt_to_sint_f32_i64(0x1.0p-1) == 0
+; run: %fcvt_to_sint_f32_i64(-0x1.0p-1) == 0
+; run: %fcvt_to_sint_f32_i64(0x1.0p0) == 1
+; run: %fcvt_to_sint_f32_i64(-0x1.0p0) == -1
+; run: %fcvt_to_sint_f32_i64(-0x1.fffebp-1) == 0
+; run: %fcvt_to_sint_f32_i64(0x1.8p0) == 1
+; run: %fcvt_to_sint_f32_i64(-0x1.8p0) == -1
+; run: %fcvt_to_sint_f32_i64(0x1.e240cap16) == 123456
+; run: %fcvt_to_sint_f32_i64(-0x1.e240cap16) == -123456
+; run: %fcvt_to_sint_f32_i64(0x1.0p31) == 2147483648
+; run: %fcvt_to_sint_f32_i64(-0x1.0p31) == -2147483648
+; run: %fcvt_to_sint_f32_i64(0x1.0p32) == 4294967296
+; run: %fcvt_to_sint_f32_i64(0x1.0p53) == 9007199254740992
+; run: %fcvt_to_sint_f32_i64(-0x1.0p63) == -9223372036854775808
+; run: %fcvt_to_sint_f32_i64(0x1.4d112p61) == 2999999884200771584
+; run: %fcvt_to_sint_f32_i64(-0x1.4d112p61) == -2999999884200771584
+; run: %fcvt_to_sint_f32_i64(0x1.fffffep-1) == 0
+; run: %fcvt_to_sint_f32_i64(0x1.fffffep30) == 2147483520
+; run: %fcvt_to_sint_f32_i64(-0x1.000002p31) == -2147483904
+; run: %fcvt_to_sint_f32_i64(0x1.fffffep31) == 4294967040
+; run: %fcvt_to_sint_f32_i64(0x1.fffffep62) == 9223371487098961920
+; run: %fcvt_to_sint_f32_i64(0x1.0p24) == 16777216
+
+function %fcvt_to_sint_sat_f64_i64(f64) -> i64 {
+block0(v0: f64):
+    v1 = fcvt_to_sint_sat.i64 v0
+    return v1
+}
+; run: %fcvt_to_sint_sat_f64_i64(0.0) == 0
+; run: %fcvt_to_sint_sat_f64_i64(-0.0) == 0
+; run: %fcvt_to_sint_sat_f64_i64(0x1.0p-1) == 0
+; run: %fcvt_to_sint_sat_f64_i64(-0x1.0p-1) == 0
+; run: %fcvt_to_sint_sat_f64_i64(0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_sint_sat_f64_i64(0x1.0p0) == 1
+; run: %fcvt_to_sint_sat_f64_i64(-0x1.0p0) == -1
+; run: %fcvt_to_sint_sat_f64_i64(-0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_sint_sat_f64_i64(0x1.8p0) == 1
+; run: %fcvt_to_sint_sat_f64_i64(-0x1.8p0) == -1
+; run: %fcvt_to_sint_sat_f64_i64(0x1.e240c9fbe76c9p16) == 123456
+; run: %fcvt_to_sint_sat_f64_i64(-0x1.e240c9fbe76c9p16) == -123456
+; run: %fcvt_to_sint_sat_f64_i64(0x1.fffffffcp30) == 2147483647
+; run: %fcvt_to_sint_sat_f64_i64(-0x1.0p31) == -2147483648
+; run: %fcvt_to_sint_sat_f64_i64(-0x1.00000001ccccdp31) == -2147483648
+; run: %fcvt_to_sint_sat_f64_i64(0x1.0p31) == 2147483648
+; run: %fcvt_to_sint_sat_f64_i64(0x1.fffffffep31) == 4294967295
+; run: %fcvt_to_sint_sat_f64_i64(0x1.0p32) == 4294967296
+; run: %fcvt_to_sint_sat_f64_i64(0x1.00000001p32) == 4294967297
+; run: %fcvt_to_sint_sat_f64_i64(0x1.0p53) == 9007199254740992
+; run: %fcvt_to_sint_sat_f64_i64(0x1.fffffffffffffp62) == 9223372036854774784
+; run: %fcvt_to_sint_sat_f64_i64(0x1.0p63) == 9223372036854775807
+; run: %fcvt_to_sint_sat_f64_i64(-0x1.0p63) == -9223372036854775808
+; run: %fcvt_to_sint_sat_f64_i64(-0x1.0000000000001p63) == -9223372036854775808
+; run: %fcvt_to_sint_sat_f64_i64(0x1.fffffffffffffp63) == 9223372036854775807
+; run: %fcvt_to_sint_sat_f64_i64(0x1.0p64) == 9223372036854775807
+; run: %fcvt_to_sint_sat_f64_i64(0x1.93e5939a08ceap99) == 9223372036854775807
+; run: %fcvt_to_sint_sat_f64_i64(-0x1.93e5939a08ceap99) == -9223372036854775808
+; run: %fcvt_to_sint_sat_f64_i64(Inf) == 9223372036854775807
+; run: %fcvt_to_sint_sat_f64_i64(-Inf) == -9223372036854775808
+; run: %fcvt_to_sint_sat_f64_i64(NaN) == 0
+; run: %fcvt_to_sint_sat_f64_i64(0x1.4d1120d7b16p61) == 3000000000000000000
+; run: %fcvt_to_sint_sat_f64_i64(-0x1.4d1120d7b16p61) == -3000000000000000000
+
+function %fcvt_to_sint_sat_f32_i64(f32) -> i64 {
+block0(v0: f32):
+    v1 = fcvt_to_sint_sat.i64 v0
+    return v1
+}
+; run: %fcvt_to_sint_sat_f32_i64(0.0) == 0
+; run: %fcvt_to_sint_sat_f32_i64(-0.0) == 0
+; run: %fcvt_to_sint_sat_f32_i64(0x1.0p-1) == 0
+; run: %fcvt_to_sint_sat_f32_i64(-0x1.0p-1) == 0
+; run: %fcvt_to_sint_sat_f32_i64(0x1.0p0) == 1
+; run: %fcvt_to_sint_sat_f32_i64(-0x1.0p0) == -1
+; run: %fcvt_to_sint_sat_f32_i64(-0x1.fffebp-1) == 0
+; run: %fcvt_to_sint_sat_f32_i64(0x1.8p0) == 1
+; run: %fcvt_to_sint_sat_f32_i64(-0x1.8p0) == -1
+; run: %fcvt_to_sint_sat_f32_i64(0x1.e240cap16) == 123456
+; run: %fcvt_to_sint_sat_f32_i64(-0x1.e240cap16) == -123456
+; run: %fcvt_to_sint_sat_f32_i64(0x1.0p31) == 2147483648
+; run: %fcvt_to_sint_sat_f32_i64(-0x1.0p31) == -2147483648
+; run: %fcvt_to_sint_sat_f32_i64(0x1.0p32) == 4294967296
+; run: %fcvt_to_sint_sat_f32_i64(0x1.0p53) == 9007199254740992
+; run: %fcvt_to_sint_sat_f32_i64(0x1.0p63) == 9223372036854775807
+; run: %fcvt_to_sint_sat_f32_i64(-0x1.0p63) == -9223372036854775808
+; run: %fcvt_to_sint_sat_f32_i64(0x1.0p64) == 9223372036854775807
+; run: %fcvt_to_sint_sat_f32_i64(0x1.93e594p99) == 9223372036854775807
+; run: %fcvt_to_sint_sat_f32_i64(-0x1.93e594p99) == -9223372036854775808
+; run: %fcvt_to_sint_sat_f32_i64(Inf) == 9223372036854775807
+; run: %fcvt_to_sint_sat_f32_i64(-Inf) == -9223372036854775808
+; run: %fcvt_to_sint_sat_f32_i64(NaN) == 0
+; run: %fcvt_to_sint_sat_f32_i64(0x1.4d112p61) == 2999999884200771584
+; run: %fcvt_to_sint_sat_f32_i64(-0x1.4d112p61) == -2999999884200771584
+; run: %fcvt_to_sint_sat_f32_i64(0x1.fffffep-1) == 0
+; run: %fcvt_to_sint_sat_f32_i64(0x1.fffffep30) == 2147483520
+; run: %fcvt_to_sint_sat_f32_i64(-0x1.000002p31) == -2147483904
+; run: %fcvt_to_sint_sat_f32_i64(0x1.fffffep31) == 4294967040
+; run: %fcvt_to_sint_sat_f32_i64(0x1.fffffep62) == 9223371487098961920
+; run: %fcvt_to_sint_sat_f32_i64(-0x1.000002p63) == -9223372036854775808
+; run: %fcvt_to_sint_sat_f32_i64(0x1.fffffep63) == 9223372036854775807
+; run: %fcvt_to_sint_sat_f32_i64(0x1.0p24) == 16777216
+
+function %fcvt_to_uint_f64_i64(f64) -> i64 {
+block0(v0: f64):
+    v1 = fcvt_to_uint.i64 v0
+    return v1
+}
+; run: %fcvt_to_uint_f64_i64(0.0) == 0
+; run: %fcvt_to_uint_f64_i64(-0.0) == 0
+; run: %fcvt_to_uint_f64_i64(0x1.0p-1) == 0
+; run: %fcvt_to_uint_f64_i64(-0x1.0p-1) == 0
+; run: %fcvt_to_uint_f64_i64(0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_uint_f64_i64(0x1.0p0) == 1
+; run: %fcvt_to_uint_f64_i64(-0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_uint_f64_i64(0x1.8p0) == 1
+; run: %fcvt_to_uint_f64_i64(0x1.e240c9fbe76c9p16) == 123456
+; run: %fcvt_to_uint_f64_i64(0x1.fffffffcp30) == 2147483647
+; run: %fcvt_to_uint_f64_i64(0x1.0p31) == 2147483648
+; run: %fcvt_to_uint_f64_i64(0x1.fffffffep31) == 4294967295
+; run: %fcvt_to_uint_f64_i64(0x1.0p32) == 4294967296
+; run: %fcvt_to_uint_f64_i64(0x1.00000001p32) == 4294967297
+; run: %fcvt_to_uint_f64_i64(0x1.0p53) == 9007199254740992
+; run: %fcvt_to_uint_f64_i64(0x1.fffffffffffffp62) == 9223372036854774784
+; run: %fcvt_to_uint_f64_i64(0x1.0p63) == -9223372036854775808
+; run: %fcvt_to_uint_f64_i64(0x1.fffffffffffffp63) == -2048
+; run: %fcvt_to_uint_f64_i64(0x1.4d1120d7b16p61) == 3000000000000000000
+
+function %fcvt_to_uint_f32_i64(f32) -> i64 {
+block0(v0: f32):
+    v1 = fcvt_to_uint.i64 v0
+    return v1
+}
+; run: %fcvt_to_uint_f32_i64(0.0) == 0
+; run: %fcvt_to_uint_f32_i64(-0.0) == 0
+; run: %fcvt_to_uint_f32_i64(0x1.0p-1) == 0
+; run: %fcvt_to_uint_f32_i64(-0x1.0p-1) == 0
+; run: %fcvt_to_uint_f32_i64(0x1.0p0) == 1
+; run: %fcvt_to_uint_f32_i64(-0x1.fffebp-1) == 0
+; run: %fcvt_to_uint_f32_i64(0x1.8p0) == 1
+; run: %fcvt_to_uint_f32_i64(0x1.e240cap16) == 123456
+; run: %fcvt_to_uint_f32_i64(0x1.0p31) == 2147483648
+; run: %fcvt_to_uint_f32_i64(0x1.0p32) == 4294967296
+; run: %fcvt_to_uint_f32_i64(0x1.0p53) == 9007199254740992
+; run: %fcvt_to_uint_f32_i64(0x1.0p63) == -9223372036854775808
+; run: %fcvt_to_uint_f32_i64(0x1.4d112p61) == 2999999884200771584
+; run: %fcvt_to_uint_f32_i64(0x1.fffffep-1) == 0
+; run: %fcvt_to_uint_f32_i64(0x1.fffffep30) == 2147483520
+; run: %fcvt_to_uint_f32_i64(0x1.fffffep31) == 4294967040
+; run: %fcvt_to_uint_f32_i64(0x1.fffffep62) == 9223371487098961920
+; run: %fcvt_to_uint_f32_i64(0x1.fffffep63) == -1099511627776
+; run: %fcvt_to_uint_f32_i64(0x1.0p24) == 16777216
+
+function %fcvt_to_uint_sat_f64_i64(f64) -> i64 {
+block0(v0: f64):
+    v1 = fcvt_to_uint_sat.i64 v0
+    return v1
+}
+; run: %fcvt_to_uint_sat_f64_i64(0.0) == 0
+; run: %fcvt_to_uint_sat_f64_i64(-0.0) == 0
+; run: %fcvt_to_uint_sat_f64_i64(0x1.0p-1) == 0
+; run: %fcvt_to_uint_sat_f64_i64(-0x1.0p-1) == 0
+; run: %fcvt_to_uint_sat_f64_i64(0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_uint_sat_f64_i64(0x1.0p0) == 1
+; run: %fcvt_to_uint_sat_f64_i64(-0x1.0p0) == 0
+; run: %fcvt_to_uint_sat_f64_i64(-0x1.fffeb074a771dp-1) == 0
+; run: %fcvt_to_uint_sat_f64_i64(0x1.8p0) == 1
+; run: %fcvt_to_uint_sat_f64_i64(-0x1.8p0) == 0
+; run: %fcvt_to_uint_sat_f64_i64(0x1.e240c9fbe76c9p16) == 123456
+; run: %fcvt_to_uint_sat_f64_i64(-0x1.e240c9fbe76c9p16) == 0
+; run: %fcvt_to_uint_sat_f64_i64(0x1.fffffffcp30) == 2147483647
+; run: %fcvt_to_uint_sat_f64_i64(-0x1.0p31) == 0
+; run: %fcvt_to_uint_sat_f64_i64(-0x1.00000001ccccdp31) == 0
+; run: %fcvt_to_uint_sat_f64_i64(0x1.0p31) == 2147483648
+; run: %fcvt_to_uint_sat_f64_i64(0x1.fffffffep31) == 4294967295
+; run: %fcvt_to_uint_sat_f64_i64(0x1.0p32) == 4294967296
+; run: %fcvt_to_uint_sat_f64_i64(0x1.00000001p32) == 4294967297
+; run: %fcvt_to_uint_sat_f64_i64(0x1.0p53) == 9007199254740992
+; run: %fcvt_to_uint_sat_f64_i64(0x1.fffffffffffffp62) == 9223372036854774784
+; run: %fcvt_to_uint_sat_f64_i64(0x1.0p63) == -9223372036854775808
+; run: %fcvt_to_uint_sat_f64_i64(-0x1.0p63) == 0
+; run: %fcvt_to_uint_sat_f64_i64(-0x1.0000000000001p63) == 0
+; run: %fcvt_to_uint_sat_f64_i64(0x1.fffffffffffffp63) == -2048
+; run: %fcvt_to_uint_sat_f64_i64(0x1.0p64) == -1
+; run: %fcvt_to_uint_sat_f64_i64(0x1.93e5939a08ceap99) == -1
+; run: %fcvt_to_uint_sat_f64_i64(-0x1.93e5939a08ceap99) == 0
+; run: %fcvt_to_uint_sat_f64_i64(Inf) == -1
+; run: %fcvt_to_uint_sat_f64_i64(-Inf) == 0
+; run: %fcvt_to_uint_sat_f64_i64(NaN) == 0
+; run: %fcvt_to_uint_sat_f64_i64(0x1.4d1120d7b16p61) == 3000000000000000000
+; run: %fcvt_to_uint_sat_f64_i64(-0x1.4d1120d7b16p61) == 0
+
+function %fcvt_to_uint_sat_f32_i64(f32) -> i64 {
+block0(v0: f32):
+    v1 = fcvt_to_uint_sat.i64 v0
+    return v1
+}
+; run: %fcvt_to_uint_sat_f32_i64(0.0) == 0
+; run: %fcvt_to_uint_sat_f32_i64(-0.0) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.0p-1) == 0
+; run: %fcvt_to_uint_sat_f32_i64(-0x1.0p-1) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.0p0) == 1
+; run: %fcvt_to_uint_sat_f32_i64(-0x1.0p0) == 0
+; run: %fcvt_to_uint_sat_f32_i64(-0x1.fffebp-1) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.8p0) == 1
+; run: %fcvt_to_uint_sat_f32_i64(-0x1.8p0) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.e240cap16) == 123456
+; run: %fcvt_to_uint_sat_f32_i64(-0x1.e240cap16) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.0p31) == 2147483648
+; run: %fcvt_to_uint_sat_f32_i64(-0x1.0p31) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.0p32) == 4294967296
+; run: %fcvt_to_uint_sat_f32_i64(0x1.0p53) == 9007199254740992
+; run: %fcvt_to_uint_sat_f32_i64(0x1.0p63) == -9223372036854775808
+; run: %fcvt_to_uint_sat_f32_i64(-0x1.0p63) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.0p64) == -1
+; run: %fcvt_to_uint_sat_f32_i64(0x1.93e594p99) == -1
+; run: %fcvt_to_uint_sat_f32_i64(-0x1.93e594p99) == 0
+; run: %fcvt_to_uint_sat_f32_i64(Inf) == -1
+; run: %fcvt_to_uint_sat_f32_i64(-Inf) == 0
+; run: %fcvt_to_uint_sat_f32_i64(NaN) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.4d112p61) == 2999999884200771584
+; run: %fcvt_to_uint_sat_f32_i64(-0x1.4d112p61) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.fffffep-1) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.fffffep30) == 2147483520
+; run: %fcvt_to_uint_sat_f32_i64(-0x1.000002p31) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.fffffep31) == 4294967040
+; run: %fcvt_to_uint_sat_f32_i64(0x1.fffffep62) == 9223371487098961920
+; run: %fcvt_to_uint_sat_f32_i64(-0x1.000002p63) == 0
+; run: %fcvt_to_uint_sat_f32_i64(0x1.fffffep63) == -1099511627776
+; run: %fcvt_to_uint_sat_f32_i64(0x1.0p24) == 16777216

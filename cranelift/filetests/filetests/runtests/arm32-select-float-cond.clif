@@ -1,0 +1,30 @@
+;; The condition of a float `select` can be of any integer type, and the bits
+;; above a narrow one are undefined.
+test run
+target armv7 has_idiv
+
+function %select_i8(i32, f32, f32) -> f32 {
+block0(v0: i32, v1: f32, v2: f32):
+    v3 = ireduce.i8 v0
+    v4 = select v3, v1, v2
+    return v4
+}
+; run: %select_i8(0x100, 0x1.0, 0x2.0) == 0x2.0
+; run: %select_i8(0x101, 0x1.0, 0x2.0) == 0x1.0
+
+function %select_i16(i32, f64, f64) -> f64 {
+block0(v0: i32, v1: f64, v2: f64):
+    v3 = ireduce.i16 v0
+    v4 = select v3, v1, v2
+    return v4
+}
+; run: %select_i16(0x10000, 0x1.0, 0x2.0) == 0x2.0
+; run: %select_i16(0x10001, 0x1.0, 0x2.0) == 0x1.0
+
+function %select_i64(i64, f64, f64) -> f64 {
+block0(v0: i64, v1: f64, v2: f64):
+    v3 = select v0, v1, v2
+    return v3
+}
+; run: %select_i64(0, 0x1.0, 0x2.0) == 0x2.0
+; run: %select_i64(0x1_00000000, 0x1.0, 0x2.0) == 0x1.0

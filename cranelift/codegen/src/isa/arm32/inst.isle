@@ -55,6 +55,12 @@
 
 ;; A memory-barrier / exclusive-monitor-clear instruction (all use the full
 ;; system option).
+;; A bitfield extract (`sbfx`/`ubfx`).
+(type BfxOp
+  (enum
+    (Sbfx)
+    (Ubfx)))
+
 (type BarrierOp
   (enum
     (Dmb)
@@ -71,6 +77,28 @@
     (Half)
     (Word)
     (DWord)))
+
+;; The precision of a VFP floating-point operation.
+(type FpuSize
+  (enum
+    (F32)
+    (F64)))
+
+;; A three-register VFP data-processing operation.
+(type FpuOp3
+  (enum
+    (Vadd)
+    (Vsub)
+    (Vmul)
+    (Vdiv)))
+
+;; A two-register VFP data-processing operation.
+(type FpuOp2
+  (enum
+    (Vmov)
+    (Vneg)
+    (Vabs)
+    (Vsqrt)))
 
 ;; An ARM condition code (the "always" and "never" codes are omitted).
 (type Cond
@@ -110,6 +138,8 @@
 
 (type BoxCallInfo (primitive BoxCallInfo))
 (type BoxCallIndInfo (primitive BoxCallIndInfo))
+;; How a call's float arguments map to AAPCS-VFP registers (see `VfpArgs`).
+(type VfpArgs (primitive VfpArgs))
 (type VecMachLabel extern (enum))
 
 ;;;; Instruction formats ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -158,6 +188,8 @@
     (Mla (rd WritableReg) (rn Reg) (rm Reg) (ra Reg))
     ;; `mls rd, rn, rm, ra` — `rd = ra - rn * rm` (low 32 bits).
     (Mls (rd WritableReg) (rn Reg) (rm Reg) (ra Reg))
+    ;; Bitfield extract: `sbfx`/`ubfx rd, rn, #lsb, #width`.
+    (Bfx (op BfxOp) (rd WritableReg) (rn Reg) (lsb u8) (width u8))
     ;; `umull rd_lo, rd_hi, rn, rm` — unsigned 32x32->64 multiply.
     (Umull (rd_lo WritableReg) (rd_hi WritableReg) (rn Reg) (rm Reg))
     ;; `smull rd_lo, rd_hi, rn, rm` — signed 32x32->64 multiply.
@@ -254,6 +286,36 @@
                    (scratch_lo WritableReg) (scratch_hi WritableReg)
                    (tmp_res WritableReg))
 
+    ;; A three-register VFP op (`vadd`/`vsub`/`vmul`/`vdiv`).
+    (FpuRRR (op FpuOp3) (size FpuSize) (rd WritableReg) (rn Reg) (rm Reg))
+    ;; A two-register VFP op (`vmov`/`vneg`/`vabs`/`vsqrt`).
+    (FpuRR (op FpuOp2) (size FpuSize) (rd WritableReg) (rm Reg))
+    ;; A VFP load (`vldr`).
+    (FpuLoad (size FpuSize) (rd WritableReg) (mem AMode))
+    ;; A VFP store (`vstr`).
+    (FpuStore (size FpuSize) (rt Reg) (mem AMode))
+    ;; Move a GPR into the low half of an S register (`vmov s, r`) for f32 bits.
+    (MovToFpu32 (rd WritableReg) (rt Reg))
+    ;; Move two GPRs into a D register (`vmov d, rlo, rhi`) for f64 bits.
+    (MovToFpu64 (rd WritableReg) (rt_lo Reg) (rt_hi Reg))
+    ;; Move an S register into a GPR (`vmov r, s`).
+    (MovFromFpu32 (rt WritableReg) (rm Reg))
+    ;; Move a D register into two GPRs (`vmov rlo, rhi, d`).
+    (MovFromFpu64 (rt_lo WritableReg) (rt_hi WritableReg) (rm Reg))
+
+    ;; Compare two float registers and move the VFP flags into the CPSR
+    ;; (`vcmp` + `vmrs APSR_nzcv, FPSCR`).
+    (VcmpMrs (size FpuSize) (rn Reg) (rm Reg))
+    ;; Convert between f32 and f64 (`to_f64` selects fpromote vs fdemote).
+    (VcvtFF (to_f64 bool) (rd WritableReg) (rm Reg))
+    ;; Convert a float to a 32-bit integer (round toward zero, saturating).
+    ;; `rd` receives the integer in an S register.
+    (VcvtToInt (signed bool) (size FpuSize) (rd WritableReg) (rm Reg))
+    ;; Convert a 32-bit integer (held in the S register `rm`) to a float.
+    (VcvtFromInt (signed bool) (size FpuSize) (rd WritableReg) (rm Reg))
+    ;; A conditional float select, emitted as `vmov rd, rm; vmov<cond> rd, rn`.
+    (FpuCSel (cond Cond) (rd WritableReg) (rn Reg) (rm Reg))
+
     ;; `cmp/cmn/tst/teq rn, rm`.
     (CmpRR (op CmpOp) (rn Reg) (rm Reg))
     ;; `cmp/cmn/tst/teq rn, #imm` (plain value, encodable as for `MovRotImm`).
@@ -271,14 +333,17 @@
     (Push (reg_list u32))
     ;; `pop {reglist}` (LDMIA sp!).
     (Pop (reg_list u32))
+    ;; `vpush {d<first>-d<first+count-1>}` and the matching `vpop`.
+    (FpuPush (first u8) (count u8))
+    (FpuPop (first u8) (count u8))
 
     ;; Adjust the stack pointer by a signed constant (add/sub sp).
     (AdjustSp (amount i32))
 
     ;; A direct call (`bl`).
-    (Call (info BoxCallInfo))
+    (Call (info BoxCallInfo) (vfp VfpArgs))
     ;; An indirect call (`blx rm`).
-    (CallInd (info BoxCallIndInfo))
+    (CallInd (info BoxCallIndInfo) (vfp VfpArgs))
 
     ;; Load the absolute address of an external symbol into `rd` via an
     ;; inline literal: `ldr rd, [pc]; b .+8; .word <name+offset>` where the
@@ -431,6 +496,16 @@
 ;; the divide-by-zero (and signed overflow) traps; open-coded, no libcall.
 (decl gen_div64 (bool bool ValueRegs ValueRegs) ValueRegs)
 (extern constructor gen_div64 gen_div64)
+
+;; Float -> i32/i64 conversions (`fcvt_to_{s,u}int{,_sat}`): the destination
+;; type, signedness, whether it saturates (otherwise it traps), the source
+;; float type, and the source.
+(decl gen_fcvt_to_int (Type bool bool Type Reg) ValueRegs)
+(extern constructor gen_fcvt_to_int gen_fcvt_to_int)
+
+;; i64 -> f32/f64 (`fcvt_from_{s,u}int`): the destination type, signedness.
+(decl gen_fcvt_from_int64 (Type bool ValueRegs) Reg)
+(extern constructor gen_fcvt_from_int64 gen_fcvt_from_int64)
 
 ;;;; Bit operations and extends ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -618,6 +693,169 @@
         (_ Unit (emit_side_effect (dmb)))
         (_2 Unit (emit (MInst.AtomicStore64 addr (vr_lo src) (vr_hi src) sl sh res))))
     (side_effect (dmb))))
+
+;;;; Floating point ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl fpu_rrr (FpuOp3 FpuSize Reg Reg) Reg)
+(rule (fpu_rrr op size rn rm)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.FpuRRR op size rd rn rm))))
+    rd))
+
+(decl fpu_rr (FpuOp2 FpuSize Reg) Reg)
+(rule (fpu_rr op size rm)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.FpuRR op size rd rm))))
+    rd))
+
+;; An f32 constant: build the bit pattern in a GPR, then move it into an S reg.
+(decl f32_const (u64) Reg)
+(rule (f32_const bits)
+  (let ((r Reg (gen_constant bits))
+        (rd WritableReg (temp_writable_reg $F32))
+        (_ Unit (emit (MInst.MovToFpu32 rd r))))
+    rd))
+
+;; An f64 constant: build the two halves in GPRs, then move them into a D reg.
+(decl f64_const (u64) Reg)
+(rule (f64_const bits)
+  (let ((lo Reg (gen_constant bits))
+        (hi Reg (gen_constant (u64_high32 bits)))
+        (rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.MovToFpu64 rd lo hi))))
+    rd))
+
+(decl fpu_load (FpuSize AMode) Reg)
+(rule (fpu_load size mem)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.FpuLoad size rd mem))))
+    rd))
+
+(decl fpu_store (FpuSize Reg AMode) InstOutput)
+(rule (fpu_store size val mem)
+  (side_effect (SideEffectNoResult.Inst (MInst.FpuStore size val mem))))
+
+;; Map a Cranelift `FloatCC` to the ARM condition testing the VFP flags.
+(decl cond_from_floatcc (FloatCC) Cond)
+(extern constructor cond_from_floatcc cond_from_floatcc)
+
+;; The two float conditions that a single ARM condition can't express, built as
+;; a 0/1 boolean from the flags left by a `vcmp`. `one` (ordered and not-equal)
+;; keeps the not-equal result only when ordered (`vc`); `ueq` (unordered or
+;; equal) forces the equal result to 1 when unordered (`vs`).
+(decl gen_fcmp_one (FpuSize Reg Reg) Reg)
+(rule (gen_fcmp_one size a b)
+  (let ((_ Unit (emit_side_effect (vcmp size a b))))
+    (csel (Cond.Vc) (csetv (Cond.Ne)) (gen_constant 0))))
+(decl gen_fcmp_ueq (FpuSize Reg Reg) Reg)
+(rule (gen_fcmp_ueq size a b)
+  (let ((_ Unit (emit_side_effect (vcmp size a b))))
+    (csel (Cond.Vs) (gen_constant 1) (csetv (Cond.Eq)))))
+
+;; `fcopysign` via GPR bit manipulation (clear the sign of `a`, OR in `b`'s).
+(decl gen_copysign_f32 (Reg Reg) Reg)
+(extern constructor gen_copysign_f32 gen_copysign_f32)
+(decl gen_copysign_f64 (Reg Reg) Reg)
+(extern constructor gen_copysign_f64 gen_copysign_f64)
+
+;; `vcmp` + `vmrs` as a side effect (leaves the comparison in the CPSR).
+(decl vcmp (FpuSize Reg Reg) SideEffectNoResult)
+(rule (vcmp size rn rm)
+  (SideEffectNoResult.Inst (MInst.VcmpMrs size rn rm)))
+
+;; f32<->f64 conversion.
+(decl vcvt_ff (bool Reg) Reg)
+(rule (vcvt_ff to_f64 rm)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.VcvtFF to_f64 rd rm))))
+    rd))
+
+;; int (in a GPR) -> float.
+(decl vcvt_from_int (bool FpuSize Reg) Reg)
+(rule (vcvt_from_int signed size gpr)
+  (let ((s WritableReg (temp_writable_reg $F32))
+        (_ Unit (emit (MInst.MovToFpu32 s gpr)))
+        (rd WritableReg (temp_writable_reg $F64))
+        (_2 Unit (emit (MInst.VcvtFromInt signed size rd (writable_reg_to_reg s)))))
+    rd))
+
+;; float -> i32 (in a GPR), round toward zero, saturating.
+(decl vcvt_to_int (bool FpuSize Reg) Reg)
+(rule (vcvt_to_int signed size f)
+  (let ((s WritableReg (temp_writable_reg $F32))
+        (_ Unit (emit (MInst.VcvtToInt signed size s f)))
+        (rd WritableReg (temp_writable_reg $I32))
+        (_2 Unit (emit (MInst.MovFromFpu32 rd (writable_reg_to_reg s)))))
+    rd))
+
+;; bitcast helpers (`vmov` between the GPR and VFP files).
+(decl mov_from_fpu32 (Reg) Reg)
+(rule (mov_from_fpu32 rm)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.MovFromFpu32 rd rm))))
+    rd))
+
+(decl mov_to_fpu32 (Reg) Reg)
+(rule (mov_to_fpu32 rt)
+  (let ((rd WritableReg (temp_writable_reg $F32))
+        (_ Unit (emit (MInst.MovToFpu32 rd rt))))
+    rd))
+
+(decl mov_from_fpu64 (Reg) ValueRegs)
+(rule (mov_from_fpu64 rm)
+  (let ((lo WritableReg (temp_writable_reg $I32))
+        (hi WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.MovFromFpu64 lo hi rm))))
+    (value_regs (writable_reg_to_reg lo) (writable_reg_to_reg hi))))
+
+(decl mov_to_fpu64 (ValueRegs) Reg)
+(rule (mov_to_fpu64 regs)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.MovToFpu64 rd (vr_lo regs) (vr_hi regs)))))
+    rd))
+
+;; Conditional float select: `if_true` when `cond` holds, else `if_false`.
+(decl fpu_csel (Cond Reg Reg) Reg)
+(rule (fpu_csel cond if_true if_false)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.FpuCSel cond rd if_true if_false))))
+    rd))
+
+;; fmin/fmax with WebAssembly NaN propagation, using only VFPv3/VFPv4
+;; instructions: the ARMv8 `vminnm`/`vmaxnm` are UNDEFINED on ARMv7 cores such
+;; as the Cortex-A7/A9/A15 and the Cortex-M4F. After a `vcmp`, the result is
+;; `x` or `y` selected by the comparison (`pick_x` is the condition selecting
+;; `x`: `mi` (x < y) for min, `gt` for max), except that equal operands (which
+;; may be `-0.0` and `+0.0`) combine their bits (`orr` for min, `and` for max,
+;; so `-0.0 < +0.0`) and unordered ones give `x+y`, a NaN. All operands are
+;; computed before the `vcmp`, so that the flags it sets are still live for
+;; the selects.
+(decl gen_fminmax (bool FpuSize Reg Reg) Reg)
+(rule (gen_fminmax is_max size x y)
+  (let ((nan Reg (fpu_rrr (FpuOp3.Vadd) size x y))
+        (bits Reg (fpu_bits_op (fminmax_bits_op is_max) size x y))
+        (_ Unit (emit_side_effect (vcmp size x y)))
+        (picked Reg (fpu_csel (fminmax_pick_x is_max) x y))
+        (eq_picked Reg (fpu_csel (Cond.Eq) bits picked)))
+    (fpu_csel (Cond.Vs) nan eq_picked)))
+
+(decl fminmax_bits_op (bool) ALUOp)
+(rule (fminmax_bits_op false) (ALUOp.Orr))
+(rule (fminmax_bits_op true) (ALUOp.And))
+
+(decl fminmax_pick_x (bool) Cond)
+(rule (fminmax_pick_x false) (Cond.Mi))
+(rule (fminmax_pick_x true) (Cond.Gt))
+
+;; A bitwise operation on the raw bits of two floats, via the integer registers.
+(decl fpu_bits_op (ALUOp FpuSize Reg Reg) Reg)
+(rule (fpu_bits_op op (FpuSize.F32) x y)
+  (mov_to_fpu32 (alu_rrr op (mov_from_fpu32 x) (mov_from_fpu32 y))))
+(rule (fpu_bits_op op (FpuSize.F64) x y)
+  (let ((xr ValueRegs (mov_from_fpu64 x))
+        (yr ValueRegs (mov_from_fpu64 y)))
+    (mov_to_fpu64 (value_regs (alu_rrr op (vr_lo xr) (vr_lo yr))
+                              (alu_rrr op (vr_hi xr) (vr_hi yr))))))
 
 ;;;; Shifts ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -982,10 +1220,13 @@
 (decl gen_call_ind_info (Sig Reg CallArgList CallRetList) BoxCallIndInfo)
 (extern constructor gen_call_ind_info gen_call_ind_info)
 
-(decl call_impl (BoxCallInfo) SideEffectNoResult)
-(rule (call_impl info)
-  (SideEffectNoResult.Inst (MInst.Call info)))
+(decl call_impl (BoxCallInfo VfpArgs) SideEffectNoResult)
+(rule (call_impl info vfp)
+  (SideEffectNoResult.Inst (MInst.Call info vfp)))
 
+;; The AAPCS-VFP float argument layout of a call's signature.
+(decl vfp_args_for_sig_ref (SigRef) VfpArgs)
+(extern constructor vfp_args_for_sig_ref vfp_args_for_sig_ref)
 
 ;; Load the absolute address of an external symbol (plus a byte offset) into a
 ;; fresh register. Used for far/non-colocated calls and symbol addresses.
@@ -997,9 +1238,9 @@
         (_ Unit (emit (MInst.LoadExtName rd name offset))))
     rd))
 
-(decl call_ind_impl (BoxCallIndInfo) SideEffectNoResult)
-(rule (call_ind_impl info)
-  (SideEffectNoResult.Inst (MInst.CallInd info)))
+(decl call_ind_impl (BoxCallIndInfo VfpArgs) SideEffectNoResult)
+(rule (call_ind_impl info vfp)
+  (SideEffectNoResult.Inst (MInst.CallInd info vfp)))
 
 ;; Map an `IntCC` to the corresponding ARM condition code.
 (decl cond_from_intcc (IntCC) Cond)

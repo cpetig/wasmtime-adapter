@@ -273,6 +273,157 @@
 (rule 4 (lower (atomic_store _flags src @ (value_type $I64) addr))
   (atomic_store_i64 (put_in_regs src) (put_in_reg addr)))
 
+;;;; Floating point ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (lower (f32const _ (u32_from_ieee32 n)))
+  (f32_const (u32_to_u64 n)))
+(rule (lower (f64const _ (u64_from_ieee64 n)))
+  (f64_const n))
+
+(rule (lower (fadd $F32 x y))
+  (fpu_rrr (FpuOp3.Vadd) (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
+(rule (lower (fadd $F64 x y))
+  (fpu_rrr (FpuOp3.Vadd) (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
+(rule (lower (fsub $F32 x y))
+  (fpu_rrr (FpuOp3.Vsub) (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
+(rule (lower (fsub $F64 x y))
+  (fpu_rrr (FpuOp3.Vsub) (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
+(rule (lower (fmul $F32 x y))
+  (fpu_rrr (FpuOp3.Vmul) (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
+(rule (lower (fmul $F64 x y))
+  (fpu_rrr (FpuOp3.Vmul) (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
+(rule (lower (fdiv $F32 x y))
+  (fpu_rrr (FpuOp3.Vdiv) (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
+(rule (lower (fdiv $F64 x y))
+  (fpu_rrr (FpuOp3.Vdiv) (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
+
+(rule (lower (fneg $F32 x))
+  (fpu_rr (FpuOp2.Vneg) (FpuSize.F32) (put_in_reg x)))
+(rule (lower (fneg $F64 x))
+  (fpu_rr (FpuOp2.Vneg) (FpuSize.F64) (put_in_reg x)))
+(rule (lower (fabs $F32 x))
+  (fpu_rr (FpuOp2.Vabs) (FpuSize.F32) (put_in_reg x)))
+(rule (lower (fabs $F64 x))
+  (fpu_rr (FpuOp2.Vabs) (FpuSize.F64) (put_in_reg x)))
+(rule (lower (sqrt $F32 x))
+  (fpu_rr (FpuOp2.Vsqrt) (FpuSize.F32) (put_in_reg x)))
+(rule (lower (sqrt $F64 x))
+  (fpu_rr (FpuOp2.Vsqrt) (FpuSize.F64) (put_in_reg x)))
+
+;; Priority 1 so the float result/value type wins over the integer load/store
+;; rules (ISLE can't prove `$F32` disjoint from `fits_in_32`).
+;;
+;; `vldr`/`vstr` fault (SIGBUS on Linux) when the address isn't word-aligned,
+;; regardless of the system's unaligned-access setting, while Wasm (and CLIF
+;; without the `aligned` flag) allows any alignment. Plain `ldr`/`str` accept
+;; unaligned addresses, so go through the integer registers.
+(rule 1 (lower (load $F32 flags addr offset))
+  (mov_to_fpu32 (arm_load (amode addr offset) (LoadKind.Word))))
+(rule 1 (lower (load $F64 flags addr offset))
+  (mov_to_fpu64 (value_regs (arm_load (amode addr offset) (LoadKind.Word))
+                            (arm_load (amode_hi addr offset) (LoadKind.Word)))))
+(rule 1 (lower (store flags val @ (value_type $F32) addr offset))
+  (arm_store (mov_from_fpu32 (put_in_reg val)) (amode addr offset) (StoreKind.Word)))
+(rule 1 (lower (store flags val @ (value_type $F64) addr offset))
+  (let ((regs ValueRegs (mov_from_fpu64 (put_in_reg val)))
+        (_ InstOutput (arm_store (vr_lo regs) (amode addr offset) (StoreKind.Word))))
+    (arm_store (vr_hi regs) (amode_hi addr offset) (StoreKind.Word))))
+
+;; Float comparisons.
+(rule (lower (fcmp _ cc a @ (value_type $F32) b))
+  (let ((_ Unit (emit_side_effect (vcmp (FpuSize.F32) (put_in_reg a) (put_in_reg b)))))
+    (csetv (cond_from_floatcc cc))))
+(rule (lower (fcmp _ cc a @ (value_type $F64) b))
+  (let ((_ Unit (emit_side_effect (vcmp (FpuSize.F64) (put_in_reg a) (put_in_reg b)))))
+    (csetv (cond_from_floatcc cc))))
+
+;; `one` (ordered and not-equal) and `ueq` (unordered or equal) can't be
+;; expressed as a single ARM condition, so they get a two-condition sequence.
+(rule 1 (lower (fcmp _ (FloatCC.OrderedNotEqual) a @ (value_type $F32) b))
+  (gen_fcmp_one (FpuSize.F32) (put_in_reg a) (put_in_reg b)))
+(rule 1 (lower (fcmp _ (FloatCC.OrderedNotEqual) a @ (value_type $F64) b))
+  (gen_fcmp_one (FpuSize.F64) (put_in_reg a) (put_in_reg b)))
+(rule 1 (lower (fcmp _ (FloatCC.UnorderedOrEqual) a @ (value_type $F32) b))
+  (gen_fcmp_ueq (FpuSize.F32) (put_in_reg a) (put_in_reg b)))
+(rule 1 (lower (fcmp _ (FloatCC.UnorderedOrEqual) a @ (value_type $F64) b))
+  (gen_fcmp_ueq (FpuSize.F64) (put_in_reg a) (put_in_reg b)))
+
+;; f32 <-> f64.
+(rule (lower (fpromote $F64 x))
+  (vcvt_ff true (put_in_reg x)))
+(rule (lower (fdemote $F32 x))
+  (vcvt_ff false (put_in_reg x)))
+
+;; int -> float.
+(rule (lower (fcvt_from_sint $F32 x @ (value_type $I32)))
+  (vcvt_from_int true (FpuSize.F32) (put_in_reg x)))
+(rule (lower (fcvt_from_sint $F64 x @ (value_type $I32)))
+  (vcvt_from_int true (FpuSize.F64) (put_in_reg x)))
+(rule (lower (fcvt_from_uint $F32 x @ (value_type $I32)))
+  (vcvt_from_int false (FpuSize.F32) (put_in_reg x)))
+(rule (lower (fcvt_from_uint $F64 x @ (value_type $I32)))
+  (vcvt_from_int false (FpuSize.F64) (put_in_reg x)))
+
+;; float -> i32 (saturating).
+(rule (lower (fcvt_to_sint_sat $I32 x @ (value_type $F32)))
+  (vcvt_to_int true (FpuSize.F32) (put_in_reg x)))
+(rule (lower (fcvt_to_sint_sat $I32 x @ (value_type $F64)))
+  (vcvt_to_int true (FpuSize.F64) (put_in_reg x)))
+(rule (lower (fcvt_to_uint_sat $I32 x @ (value_type $F32)))
+  (vcvt_to_int false (FpuSize.F32) (put_in_reg x)))
+(rule (lower (fcvt_to_uint_sat $I32 x @ (value_type $F64)))
+  (vcvt_to_int false (FpuSize.F64) (put_in_reg x)))
+
+;; i64 -> float (correctly rounded; see `lower_fcvt_from_int64`).
+(rule (lower (fcvt_from_sint ty @ (ty_scalar_float _) x @ (value_type $I64)))
+  (gen_fcvt_from_int64 ty true (put_in_regs x)))
+(rule (lower (fcvt_from_uint ty @ (ty_scalar_float _) x @ (value_type $I64)))
+  (gen_fcvt_from_int64 ty false (put_in_regs x)))
+
+;; float -> i32/i64, trapping on NaN and overflow.
+(rule (lower (fcvt_to_sint ty @ (ty_32_or_64 _) x @ (value_type sty)))
+  (gen_fcvt_to_int ty true false sty (put_in_reg x)))
+(rule (lower (fcvt_to_uint ty @ (ty_32_or_64 _) x @ (value_type sty)))
+  (gen_fcvt_to_int ty false false sty (put_in_reg x)))
+;; float -> i64, saturating.
+(rule (lower (fcvt_to_sint_sat $I64 x @ (value_type sty)))
+  (gen_fcvt_to_int $I64 true true sty (put_in_reg x)))
+(rule (lower (fcvt_to_uint_sat $I64 x @ (value_type sty)))
+  (gen_fcvt_to_int $I64 false true sty (put_in_reg x)))
+
+;; fmin/fmax (WebAssembly NaN-propagating).
+(rule (lower (fmin $F32 x y))
+  (gen_fminmax false (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
+(rule (lower (fmin $F64 x y))
+  (gen_fminmax false (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
+(rule (lower (fmax $F32 x y))
+  (gen_fminmax true (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
+(rule (lower (fmax $F64 x y))
+  (gen_fminmax true (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
+
+;; fcopysign.
+(rule (lower (fcopysign $F32 x y))
+  (gen_copysign_f32 (put_in_reg x) (put_in_reg y)))
+(rule (lower (fcopysign $F64 x y))
+  (gen_copysign_f64 (put_in_reg x) (put_in_reg y)))
+
+;; Float-valued select (priority 2 so it wins over the fits_in_32 rule for f32).
+(rule 2 (lower (select (ty_scalar_float _) c a b))
+  (let ((ra Reg (put_in_reg a))
+        (rb Reg (put_in_reg b))
+        (cond Cond (is_nonzero_cmp c)))
+    (fpu_csel cond ra rb)))
+
+;; Bitcasts between the integer and float register files.
+(rule (lower (bitcast $I32 _ x @ (value_type $F32)))
+  (mov_from_fpu32 (put_in_reg x)))
+(rule (lower (bitcast $F32 _ x @ (value_type $I32)))
+  (mov_to_fpu32 (put_in_reg x)))
+(rule (lower (bitcast $I64 _ x @ (value_type $F64)))
+  (mov_from_fpu64 (put_in_reg x)))
+(rule (lower (bitcast $F64 _ x @ (value_type $I64)))
+  (mov_to_fpu64 (put_in_regs x)))
+
 ;;;; Divides ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; `gen_sdiv`/`gen_udiv` emit the trap-on-zero check (and, for `sdiv`, the
 ;; `INT_MIN / -1` overflow check) before the hardware divide. Without it
@@ -573,7 +724,7 @@
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
         (info BoxCallInfo (gen_call_info abi name uses defs patchable))
-        (_ Unit (emit_side_effect (call_impl info))))
+        (_ Unit (emit_side_effect (call_impl info (vfp_args_for_sig_ref sig_ref)))))
     output))
 
 ;; Direct call to a far/non-colocated function: materialize the callee's
@@ -585,7 +736,7 @@
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
         (info BoxCallIndInfo (gen_call_ind_info abi target uses defs))
-        (_ Unit (emit_side_effect (call_ind_impl info))))
+        (_ Unit (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
     output))
 
 ;; Indirect call through a register (`blx`).
@@ -596,7 +747,7 @@
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
         (info BoxCallIndInfo (gen_call_ind_info abi target uses defs))
-        (_ Unit (emit_side_effect (call_ind_impl info))))
+        (_ Unit (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
     output))
 
 ;; Address of a function symbol.
@@ -625,6 +776,38 @@
 (rule 2 (lower_branch (brif (icmp _ cc a @ (value_type $I64) b) _ _) (two_targets taken not_taken))
   (emit_side_effect
     (cond_br (lower_icmp_i64 cc (put_in_regs a) (put_in_regs b)) taken not_taken)))
+
+;; `one`/`ueq` feeding a `brif`: materialize the two-condition boolean, then
+;; branch on whether it is non-zero (priority 2 beats the generic fused rule,
+;; whose single-condition mapping can't represent these).
+(rule 2 (lower_branch (brif (fcmp _ (FloatCC.OrderedNotEqual) a @ (value_type $F32) b) _ _) (two_targets taken not_taken))
+  (emit_side_effect (side_effect_concat
+    (cmp_imm (gen_fcmp_one (FpuSize.F32) (put_in_reg a) (put_in_reg b)) 0)
+    (cond_br (Cond.Ne) taken not_taken))))
+(rule 2 (lower_branch (brif (fcmp _ (FloatCC.OrderedNotEqual) a @ (value_type $F64) b) _ _) (two_targets taken not_taken))
+  (emit_side_effect (side_effect_concat
+    (cmp_imm (gen_fcmp_one (FpuSize.F64) (put_in_reg a) (put_in_reg b)) 0)
+    (cond_br (Cond.Ne) taken not_taken))))
+(rule 2 (lower_branch (brif (fcmp _ (FloatCC.UnorderedOrEqual) a @ (value_type $F32) b) _ _) (two_targets taken not_taken))
+  (emit_side_effect (side_effect_concat
+    (cmp_imm (gen_fcmp_ueq (FpuSize.F32) (put_in_reg a) (put_in_reg b)) 0)
+    (cond_br (Cond.Ne) taken not_taken))))
+(rule 2 (lower_branch (brif (fcmp _ (FloatCC.UnorderedOrEqual) a @ (value_type $F64) b) _ _) (two_targets taken not_taken))
+  (emit_side_effect (side_effect_concat
+    (cmp_imm (gen_fcmp_ueq (FpuSize.F64) (put_in_reg a) (put_in_reg b)) 0)
+    (cond_br (Cond.Ne) taken not_taken))))
+
+;; Fuse an `fcmp` feeding a `brif`.
+(rule 1 (lower_branch (brif (fcmp _ cc a @ (value_type $F32) b) _ _) (two_targets taken not_taken))
+  (emit_side_effect
+    (side_effect_concat
+      (vcmp (FpuSize.F32) (put_in_reg a) (put_in_reg b))
+      (cond_br (cond_from_floatcc cc) taken not_taken))))
+(rule 1 (lower_branch (brif (fcmp _ cc a @ (value_type $F64) b) _ _) (two_targets taken not_taken))
+  (emit_side_effect
+    (side_effect_concat
+      (vcmp (FpuSize.F64) (put_in_reg a) (put_in_reg b))
+      (cond_br (cond_from_floatcc cc) taken not_taken))))
 
 ;; Generic `brif`: branch when the value is non-zero.
 (rule (lower_branch (brif v _ _) (two_targets taken not_taken))

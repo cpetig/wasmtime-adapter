@@ -2,6 +2,7 @@ test interpret
 test run
 target pulley32
 target pulley32be
+target armv7 has_idiv
 
 ;; Tests a fdemote+load combo which some backends may optimize
 function %fdemote_load(i32, f64) -> f32 {
