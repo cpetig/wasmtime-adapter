@@ -2,6 +2,7 @@ test interpret
 test run
 target pulley64
 target s390x arch15
+target armv7 has_idiv
 
 function %i64_i32_offset_mul_unsigned(i64, i32) -> i64 {
 block0(v0: i64, v1: i32):

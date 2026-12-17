@@ -5,6 +5,8 @@ target aarch64
 target s390x
 target riscv64
 target riscv64 has_c has_zcb
+target armv7
+target armv7 has_idiv
 target pulley32
 target pulley32be
 target pulley64

@@ -580,3 +580,387 @@ block0(v0: i32, v1: i32, v2: i32):
 ; run: %cas_i32(0x80000000, 0x80000000, 0x7fffffff) == [0x80000000, 0x7fffffff]
 ; run: %cas_i32(0x5a5a5a5a, 0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0xffffffff]
 
+
+function %rmw_add_i64_old(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 add v2, v1
+    v4 = atomic_load.i64 v2
+    return v3
+}
+; run: %rmw_add_i64_old(0x0, 0x1) == 0x0
+; run: %rmw_add_i64_old(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_add_i64_old(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_add_i64_old(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_add_i64_old(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_add_i64_old(0x1, 0x1) == 0x1
+
+function %rmw_add_i64_new(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 add v2, v1
+    v4 = atomic_load.i64 v2
+    return v4
+}
+; run: %rmw_add_i64_new(0x0, 0x1) == 0x1
+; run: %rmw_add_i64_new(0xffffffffffffffff, 0x1) == 0x0
+; run: %rmw_add_i64_new(0x8000000000000000, 0x7fffffffffffffff) == 0xffffffffffffffff
+; run: %rmw_add_i64_new(0x7fffffffffffffff, 0x8000000000000000) == 0xffffffffffffffff
+; run: %rmw_add_i64_new(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a59
+; run: %rmw_add_i64_new(0x1, 0x1) == 0x2
+
+function %rmw_sub_i64_old(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 sub v2, v1
+    v4 = atomic_load.i64 v2
+    return v3
+}
+; run: %rmw_sub_i64_old(0x0, 0x1) == 0x0
+; run: %rmw_sub_i64_old(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_sub_i64_old(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_sub_i64_old(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_sub_i64_old(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_sub_i64_old(0x1, 0x1) == 0x1
+
+function %rmw_sub_i64_new(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 sub v2, v1
+    v4 = atomic_load.i64 v2
+    return v4
+}
+; run: %rmw_sub_i64_new(0x0, 0x1) == 0xffffffffffffffff
+; run: %rmw_sub_i64_new(0xffffffffffffffff, 0x1) == 0xfffffffffffffffe
+; run: %rmw_sub_i64_new(0x8000000000000000, 0x7fffffffffffffff) == 0x1
+; run: %rmw_sub_i64_new(0x7fffffffffffffff, 0x8000000000000000) == 0xffffffffffffffff
+; run: %rmw_sub_i64_new(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5b
+; run: %rmw_sub_i64_new(0x1, 0x1) == 0x0
+
+function %rmw_and_i64_old(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 and v2, v1
+    v4 = atomic_load.i64 v2
+    return v3
+}
+; run: %rmw_and_i64_old(0x0, 0x1) == 0x0
+; run: %rmw_and_i64_old(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_and_i64_old(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_and_i64_old(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_and_i64_old(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_and_i64_old(0x1, 0x1) == 0x1
+
+function %rmw_and_i64_new(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 and v2, v1
+    v4 = atomic_load.i64 v2
+    return v4
+}
+; run: %rmw_and_i64_new(0x0, 0x1) == 0x0
+; run: %rmw_and_i64_new(0xffffffffffffffff, 0x1) == 0x1
+; run: %rmw_and_i64_new(0x8000000000000000, 0x7fffffffffffffff) == 0x0
+; run: %rmw_and_i64_new(0x7fffffffffffffff, 0x8000000000000000) == 0x0
+; run: %rmw_and_i64_new(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_and_i64_new(0x1, 0x1) == 0x1
+
+function %rmw_or_i64_old(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 or v2, v1
+    v4 = atomic_load.i64 v2
+    return v3
+}
+; run: %rmw_or_i64_old(0x0, 0x1) == 0x0
+; run: %rmw_or_i64_old(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_or_i64_old(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_or_i64_old(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_or_i64_old(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_or_i64_old(0x1, 0x1) == 0x1
+
+function %rmw_or_i64_new(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 or v2, v1
+    v4 = atomic_load.i64 v2
+    return v4
+}
+; run: %rmw_or_i64_new(0x0, 0x1) == 0x1
+; run: %rmw_or_i64_new(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_or_i64_new(0x8000000000000000, 0x7fffffffffffffff) == 0xffffffffffffffff
+; run: %rmw_or_i64_new(0x7fffffffffffffff, 0x8000000000000000) == 0xffffffffffffffff
+; run: %rmw_or_i64_new(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0xffffffffffffffff
+; run: %rmw_or_i64_new(0x1, 0x1) == 0x1
+
+function %rmw_xor_i64_old(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 xor v2, v1
+    v4 = atomic_load.i64 v2
+    return v3
+}
+; run: %rmw_xor_i64_old(0x0, 0x1) == 0x0
+; run: %rmw_xor_i64_old(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_xor_i64_old(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_xor_i64_old(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_xor_i64_old(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_xor_i64_old(0x1, 0x1) == 0x1
+
+function %rmw_xor_i64_new(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 xor v2, v1
+    v4 = atomic_load.i64 v2
+    return v4
+}
+; run: %rmw_xor_i64_new(0x0, 0x1) == 0x1
+; run: %rmw_xor_i64_new(0xffffffffffffffff, 0x1) == 0xfffffffffffffffe
+; run: %rmw_xor_i64_new(0x8000000000000000, 0x7fffffffffffffff) == 0xffffffffffffffff
+; run: %rmw_xor_i64_new(0x7fffffffffffffff, 0x8000000000000000) == 0xffffffffffffffff
+; run: %rmw_xor_i64_new(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0xa5a5a5a5a5a5a5a5
+; run: %rmw_xor_i64_new(0x1, 0x1) == 0x0
+
+function %rmw_nand_i64_old(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 nand v2, v1
+    v4 = atomic_load.i64 v2
+    return v3
+}
+; run: %rmw_nand_i64_old(0x0, 0x1) == 0x0
+; run: %rmw_nand_i64_old(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_nand_i64_old(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_nand_i64_old(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_nand_i64_old(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_nand_i64_old(0x1, 0x1) == 0x1
+
+function %rmw_nand_i64_new(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 nand v2, v1
+    v4 = atomic_load.i64 v2
+    return v4
+}
+; run: %rmw_nand_i64_new(0x0, 0x1) == 0xffffffffffffffff
+; run: %rmw_nand_i64_new(0xffffffffffffffff, 0x1) == 0xfffffffffffffffe
+; run: %rmw_nand_i64_new(0x8000000000000000, 0x7fffffffffffffff) == 0xffffffffffffffff
+; run: %rmw_nand_i64_new(0x7fffffffffffffff, 0x8000000000000000) == 0xffffffffffffffff
+; run: %rmw_nand_i64_new(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0xa5a5a5a5a5a5a5a5
+; run: %rmw_nand_i64_new(0x1, 0x1) == 0xfffffffffffffffe
+
+function %rmw_xchg_i64_old(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 xchg v2, v1
+    v4 = atomic_load.i64 v2
+    return v3
+}
+; run: %rmw_xchg_i64_old(0x0, 0x1) == 0x0
+; run: %rmw_xchg_i64_old(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_xchg_i64_old(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_xchg_i64_old(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_xchg_i64_old(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_xchg_i64_old(0x1, 0x1) == 0x1
+
+function %rmw_xchg_i64_new(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 xchg v2, v1
+    v4 = atomic_load.i64 v2
+    return v4
+}
+; run: %rmw_xchg_i64_new(0x0, 0x1) == 0x1
+; run: %rmw_xchg_i64_new(0xffffffffffffffff, 0x1) == 0x1
+; run: %rmw_xchg_i64_new(0x8000000000000000, 0x7fffffffffffffff) == 0x7fffffffffffffff
+; run: %rmw_xchg_i64_new(0x7fffffffffffffff, 0x8000000000000000) == 0x8000000000000000
+; run: %rmw_xchg_i64_new(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0xffffffffffffffff
+; run: %rmw_xchg_i64_new(0x1, 0x1) == 0x1
+
+function %rmw_umin_i64_old(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 umin v2, v1
+    v4 = atomic_load.i64 v2
+    return v3
+}
+; run: %rmw_umin_i64_old(0x0, 0x1) == 0x0
+; run: %rmw_umin_i64_old(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_umin_i64_old(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_umin_i64_old(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_umin_i64_old(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_umin_i64_old(0x1, 0x1) == 0x1
+
+function %rmw_umin_i64_new(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 umin v2, v1
+    v4 = atomic_load.i64 v2
+    return v4
+}
+; run: %rmw_umin_i64_new(0x0, 0x1) == 0x0
+; run: %rmw_umin_i64_new(0xffffffffffffffff, 0x1) == 0x1
+; run: %rmw_umin_i64_new(0x8000000000000000, 0x7fffffffffffffff) == 0x7fffffffffffffff
+; run: %rmw_umin_i64_new(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_umin_i64_new(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_umin_i64_new(0x1, 0x1) == 0x1
+
+function %rmw_umax_i64_old(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 umax v2, v1
+    v4 = atomic_load.i64 v2
+    return v3
+}
+; run: %rmw_umax_i64_old(0x0, 0x1) == 0x0
+; run: %rmw_umax_i64_old(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_umax_i64_old(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_umax_i64_old(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_umax_i64_old(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_umax_i64_old(0x1, 0x1) == 0x1
+
+function %rmw_umax_i64_new(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 umax v2, v1
+    v4 = atomic_load.i64 v2
+    return v4
+}
+; run: %rmw_umax_i64_new(0x0, 0x1) == 0x1
+; run: %rmw_umax_i64_new(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_umax_i64_new(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_umax_i64_new(0x7fffffffffffffff, 0x8000000000000000) == 0x8000000000000000
+; run: %rmw_umax_i64_new(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0xffffffffffffffff
+; run: %rmw_umax_i64_new(0x1, 0x1) == 0x1
+
+function %rmw_smin_i64_old(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 smin v2, v1
+    v4 = atomic_load.i64 v2
+    return v3
+}
+; run: %rmw_smin_i64_old(0x0, 0x1) == 0x0
+; run: %rmw_smin_i64_old(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_smin_i64_old(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_smin_i64_old(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_smin_i64_old(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_smin_i64_old(0x1, 0x1) == 0x1
+
+function %rmw_smin_i64_new(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 smin v2, v1
+    v4 = atomic_load.i64 v2
+    return v4
+}
+; run: %rmw_smin_i64_new(0x0, 0x1) == 0x0
+; run: %rmw_smin_i64_new(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_smin_i64_new(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_smin_i64_new(0x7fffffffffffffff, 0x8000000000000000) == 0x8000000000000000
+; run: %rmw_smin_i64_new(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0xffffffffffffffff
+; run: %rmw_smin_i64_new(0x1, 0x1) == 0x1
+
+function %rmw_smax_i64_old(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 smax v2, v1
+    v4 = atomic_load.i64 v2
+    return v3
+}
+; run: %rmw_smax_i64_old(0x0, 0x1) == 0x0
+; run: %rmw_smax_i64_old(0xffffffffffffffff, 0x1) == 0xffffffffffffffff
+; run: %rmw_smax_i64_old(0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %rmw_smax_i64_old(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_smax_i64_old(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_smax_i64_old(0x1, 0x1) == 0x1
+
+function %rmw_smax_i64_new(i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v2
+    v3 = atomic_rmw.i64 smax v2, v1
+    v4 = atomic_load.i64 v2
+    return v4
+}
+; run: %rmw_smax_i64_new(0x0, 0x1) == 0x1
+; run: %rmw_smax_i64_new(0xffffffffffffffff, 0x1) == 0x1
+; run: %rmw_smax_i64_new(0x8000000000000000, 0x7fffffffffffffff) == 0x7fffffffffffffff
+; run: %rmw_smax_i64_new(0x7fffffffffffffff, 0x8000000000000000) == 0x7fffffffffffffff
+; run: %rmw_smax_i64_new(0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+; run: %rmw_smax_i64_new(0x1, 0x1) == 0x1
+
+function %cas_i64_old(i64, i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64, v2: i64):
+    v3 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v3
+    v4 = atomic_cas.i64 v3, v1, v2
+    v5 = atomic_load.i64 v3
+    return v4
+}
+; run: %cas_i64_old(0x0, 0x0, 0x1) == 0x0
+; run: %cas_i64_old(0x0, 0x1, 0x2) == 0x0
+; run: %cas_i64_old(0xffffffffffffffff, 0xffffffffffffffff, 0x0) == 0xffffffffffffffff
+; run: %cas_i64_old(0xffffffffffffffff, 0x0, 0x5) == 0xffffffffffffffff
+; run: %cas_i64_old(0x8000000000000000, 0x8000000000000000, 0x7fffffffffffffff) == 0x8000000000000000
+; run: %cas_i64_old(0x5a5a5a5a5a5a5a5a, 0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0x5a5a5a5a5a5a5a5a
+
+function %cas_i64_new(i64, i64, i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64, v1: i64, v2: i64):
+    v3 = stack_addr.i32 ss0
+    atomic_store.i64 v0, v3
+    v4 = atomic_cas.i64 v3, v1, v2
+    v5 = atomic_load.i64 v3
+    return v5
+}
+; run: %cas_i64_new(0x0, 0x0, 0x1) == 0x1
+; run: %cas_i64_new(0x0, 0x1, 0x2) == 0x0
+; run: %cas_i64_new(0xffffffffffffffff, 0xffffffffffffffff, 0x0) == 0x0
+; run: %cas_i64_new(0xffffffffffffffff, 0x0, 0x5) == 0xffffffffffffffff
+; run: %cas_i64_new(0x8000000000000000, 0x8000000000000000, 0x7fffffffffffffff) == 0x7fffffffffffffff
+; run: %cas_i64_new(0x5a5a5a5a5a5a5a5a, 0x5a5a5a5a5a5a5a5a, 0xffffffffffffffff) == 0xffffffffffffffff

@@ -8,6 +8,137 @@
 (rule (lower (iconst (fits_in_32 ty) (u64_from_imm64 n)))
   (imm ty n))
 
+;;;; 64-bit integer operations (register pairs) ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; These use an explicit priority so they don't overlap the `fits_in_32` rules
+;; (ISLE can't prove `$I64` and `fits_in_32` are disjoint on its own).
+
+(rule 4 (lower (iconst $I64 (u64_from_imm64 n)))
+  (value_regs (gen_constant n) (gen_constant (u64_high32 n))))
+
+(rule 4 (lower (iadd $I64 x y))
+  (add_i64 (put_in_regs x) (put_in_regs y)))
+(rule 4 (lower (isub $I64 x y))
+  (sub_i64 (put_in_regs x) (put_in_regs y)))
+
+(rule 4 (lower (band $I64 x y))
+  (logical_i64 (ALUOp.And) (put_in_regs x) (put_in_regs y)))
+(rule 4 (lower (bor $I64 x y))
+  (logical_i64 (ALUOp.Orr) (put_in_regs x) (put_in_regs y)))
+(rule 4 (lower (bxor $I64 x y))
+  (logical_i64 (ALUOp.Eor) (put_in_regs x) (put_in_regs y)))
+(rule 4 (lower (bnot $I64 x))
+  (not_i64 (put_in_regs x)))
+
+;; `iconcat(lo, hi)` builds the pair; `isplit` takes it apart.
+(rule 4 (lower (iconcat $I64 lo hi))
+  (value_regs (put_in_reg lo) (put_in_reg hi)))
+(rule 4 (lower (isplit $I64 x))
+  (let ((regs ValueRegs (put_in_regs x)))
+    (output_pair (value_reg (vr_lo regs)) (value_reg (vr_hi regs)))))
+
+;; Widen/narrow between i32 and i64.
+(rule 4 (lower (uextend $I64 x @ (value_type $I32)))
+  (value_regs (put_in_reg x) (gen_constant 0)))
+(rule 4 (lower (sextend $I64 x @ (value_type $I32)))
+  (let ((lo Reg (put_in_reg x)))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
+(rule 4 (lower (ireduce (fits_in_32 _) x @ (value_type $I64)))
+  (vr_lo (put_in_regs x)))
+(rule 4 (lower (uextend $I64 x @ (value_type $I8)))
+  (value_regs (ext_rr (ExtOp.Uxtb) (put_in_reg x)) (gen_constant 0)))
+(rule 4 (lower (uextend $I64 x @ (value_type $I16)))
+  (value_regs (ext_rr (ExtOp.Uxth) (put_in_reg x)) (gen_constant 0)))
+(rule 4 (lower (sextend $I64 x @ (value_type $I8)))
+  (let ((lo Reg (ext_rr (ExtOp.Sxtb) (put_in_reg x))))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
+(rule 4 (lower (sextend $I64 x @ (value_type $I16)))
+  (let ((lo Reg (ext_rr (ExtOp.Sxth) (put_in_reg x))))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
+
+(rule 4 (lower (imul $I64 x y))
+  (mul_i64 (put_in_regs x) (put_in_regs y)))
+
+;; 64-bit shifts by a constant amount.
+(rule 4 (lower (ishl $I64 x (iconst _ (u64_from_imm64 n))))
+  (gen_i64_shift_imm (ShiftOp.Lsl) (put_in_regs x) n))
+(rule 4 (lower (ushr $I64 x (iconst _ (u64_from_imm64 n))))
+  (gen_i64_shift_imm (ShiftOp.Lsr) (put_in_regs x) n))
+(rule 4 (lower (sshr $I64 x (iconst _ (u64_from_imm64 n))))
+  (gen_i64_shift_imm (ShiftOp.Asr) (put_in_regs x) n))
+
+;; 64-bit shifts and rotates by a variable amount (the amount may be of any
+;; integer type; only its low bits matter).
+(rule 3 (lower (ishl $I64 x y))
+  (i64_shl_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (ushr $I64 x y))
+  (i64_ushr_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (sshr $I64 x y))
+  (i64_sshr_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (rotr $I64 x y))
+  (i64_rotr_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (rotl $I64 x y))
+  (i64_rotl_reg (put_in_regs x) (shift_amount y)))
+(rule 4 (lower (rotr $I64 x (iconst _ (u64_from_imm64 n))))
+  (gen_i64_shift_imm (ShiftOp.Ror) (put_in_regs x) n))
+(rule 4 (lower (rotl $I64 x (iconst _ (u64_from_imm64 n))))
+  (gen_i64_shift_imm (ShiftOp.Ror) (put_in_regs x) (u64_neg n)))
+
+(rule 4 (lower (ineg $I64 x))
+  (neg_i64 (put_in_regs x)))
+
+;; 64-bit counting.
+(rule 4 (lower (clz $I64 x))
+  (clz_i64 (put_in_regs x)))
+(rule 4 (lower (ctz $I64 x))
+  (ctz_i64 (put_in_regs x)))
+(rule 4 (lower (popcnt $I64 x))
+  (popcnt_i64 (put_in_regs x)))
+
+;; 64-bit bit reverse: reverse each half and swap them.
+(rule 4 (lower (bitrev $I64 x))
+  (let ((regs ValueRegs (put_in_regs x)))
+    (value_regs (bit_rr (BitOp.Rbit) (value_regs_get regs 1))
+                (bit_rr (BitOp.Rbit) (value_regs_get regs 0)))))
+
+;; 64-bit `min`/`max`.
+(rule 4 (lower (smax $I64 x y)) (minmax_i64 (IntCC.SignedGreaterThan) x y))
+(rule 4 (lower (smin $I64 x y)) (minmax_i64 (IntCC.SignedLessThan) x y))
+(rule 4 (lower (umax $I64 x y)) (minmax_i64 (IntCC.UnsignedGreaterThan) x y))
+(rule 4 (lower (umin $I64 x y)) (minmax_i64 (IntCC.UnsignedLessThan) x y))
+
+;; High half of a 64x64 -> 128-bit multiply.
+(rule 4 (lower (umulhi $I64 x y))
+  (umulhi_i64 (put_in_regs x) (put_in_regs y)))
+(rule 4 (lower (smulhi $I64 x y))
+  (smulhi_i64 (put_in_regs x) (put_in_regs y)))
+
+;; Sub-word loads widened to 64 bits, and stores of the low part of a 64-bit
+;; value.
+(rule 4 (lower (uload8 $I64 flags addr offset))
+  (value_regs (arm_load (amode addr offset) (LoadKind.UByte)) (gen_constant 0)))
+(rule 4 (lower (uload16 $I64 flags addr offset))
+  (value_regs (arm_load (amode addr offset) (LoadKind.UHalf)) (gen_constant 0)))
+(rule 4 (lower (uload32 $I64 flags addr offset))
+  (value_regs (arm_load (amode addr offset) (LoadKind.Word)) (gen_constant 0)))
+(rule 4 (lower (sload8 $I64 flags addr offset))
+  (let ((lo Reg (arm_load (amode addr offset) (LoadKind.SByte))))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
+(rule 4 (lower (sload16 $I64 flags addr offset))
+  (let ((lo Reg (arm_load (amode addr offset) (LoadKind.SHalf))))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
+(rule 4 (lower (sload32 $I64 flags addr offset))
+  (let ((lo Reg (arm_load (amode addr offset) (LoadKind.Word))))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
+
+;; 64-bit loads/stores as two 32-bit accesses.
+(rule 4 (lower (load $I64 flags addr offset))
+  (value_regs (arm_load (amode addr offset) (LoadKind.Word))
+              (arm_load (amode_hi addr offset) (LoadKind.Word))))
+(rule 4 (lower (store flags val @ (value_type $I64) addr offset))
+  (let ((regs ValueRegs (put_in_regs val))
+        (_ InstOutput (arm_store (vr_lo regs) (amode addr offset) (StoreKind.Word))))
+    (arm_store (vr_hi regs) (amode_hi addr offset) (StoreKind.Word))))
+
 ;;;; `iadd` / `isub` / `ineg` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule 2 (lower (iadd (fits_in_32 _) x (iconst _ (u64_from_imm64 n))))
@@ -21,6 +152,29 @@
   (sub_imm (put_in_reg x) n))
 (rule (lower (isub (fits_in_32 _) x y))
   (sub_reg (put_in_reg x) (put_in_reg y)))
+
+;;;; `uadd_overflow` / `uadd_overflow_trap` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; `adds` (and `adcs` for the high half of an i64) leaves the unsigned
+;; overflow in the carry flag.
+(decl uadd_with_carry (Type Value Value) ValueRegs)
+(rule (uadd_with_carry $I32 x y)
+  (value_reg (alu_rrr_flags (ALUOp.Add) (put_in_reg x) (put_in_reg y))))
+(rule (uadd_with_carry $I64 x y)
+  (let ((a ValueRegs (put_in_regs x))
+        (b ValueRegs (put_in_regs y))
+        (lo Reg (alu_rrr_flags (ALUOp.Add) (vr_lo a) (vr_lo b)))
+        (hi Reg (alu_rrr_flags (ALUOp.Adc) (vr_hi a) (vr_hi b))))
+    (value_regs lo hi)))
+
+(rule (lower (uadd_overflow (ty_32_or_64 ty) x y))
+  (let ((sum ValueRegs (uadd_with_carry ty x y)))
+    (output_pair sum (value_reg (csetv (Cond.Hs))))))
+
+(rule (lower (uadd_overflow_trap (ty_32_or_64 ty) x y code))
+  (let ((sum ValueRegs (uadd_with_carry ty x y))
+        (_ Unit (emit_side_effect (trap_if (Cond.Hs) code))))
+    (output sum)))
 
 ;; Negation is a reverse-subtract from zero.
 (rule (lower (ineg (fits_in_32 _) x))
@@ -108,36 +262,60 @@
 (rule (lower (atomic_store _flags src @ (value_type (fits_in_32 ty)) addr))
   (atomic_store_size ty (put_in_reg src) (put_in_reg addr)))
 
+;; 64-bit atomics use the paired exclusive instructions (priority 4 so `$I64`
+;; wins over the `fits_in_32` rules, which ISLE can't prove disjoint).
+(rule 4 (lower (atomic_rmw $I64 _flags op addr x))
+  (atomic_rmw_i64 op (put_in_reg addr) (put_in_regs x)))
+(rule 4 (lower (atomic_cas $I64 _flags addr e x))
+  (atomic_cas_i64 (put_in_reg addr) (put_in_regs e) (put_in_regs x)))
+(rule 4 (lower (atomic_load $I64 _flags addr))
+  (atomic_load_i64 (put_in_reg addr)))
+(rule 4 (lower (atomic_store _flags src @ (value_type $I64) addr))
+  (atomic_store_i64 (put_in_regs src) (put_in_reg addr)))
+
 ;;;; Divides ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; `gen_sdiv`/`gen_udiv` emit the trap-on-zero check (and, for `sdiv`, the
 ;; `INT_MIN / -1` overflow check) before the hardware divide. Without it
 ;; (e.g. Cortex-A8/A9), `gen_div32_soft` emits the same checks and an inline
 ;; shift-subtract loop.
 
-(rule (lower (sdiv $I32 x y))
-  (if-let true (use_idiv))
-  (gen_sdiv (put_in_reg x) (put_in_reg y)))
-(rule (lower (udiv $I32 x y))
-  (if-let true (use_idiv))
-  (gen_udiv (put_in_reg x) (put_in_reg y)))
-(rule (lower (urem $I32 x y))
-  (if-let true (use_idiv))
-  (gen_urem (put_in_reg x) (put_in_reg y)))
-(rule (lower (srem $I32 x y))
-  (if-let true (use_idiv))
-  (gen_srem (put_in_reg x) (put_in_reg y)))
-(rule (lower (udiv $I32 x y))
+(rule (lower (udiv $I32 x y)) (div32 false false (put_in_reg x) (put_in_reg y)))
+(rule (lower (sdiv $I32 x y)) (div32 true false (put_in_reg x) (put_in_reg y)))
+(rule (lower (urem $I32 x y)) (div32 false true (put_in_reg x) (put_in_reg y)))
+(rule (lower (srem $I32 x y)) (div32 true true (put_in_reg x) (put_in_reg y)))
+
+;; A 32-bit divide or remainder, with or without the hardware divide.
+(decl div32 (bool bool Reg Reg) Reg)
+(rule 1 (div32 signed rem x y)
   (if-let false (use_idiv))
-  (gen_div32_soft false false (put_in_reg x) (put_in_reg y)))
-(rule (lower (sdiv $I32 x y))
-  (if-let false (use_idiv))
-  (gen_div32_soft true false (put_in_reg x) (put_in_reg y)))
-(rule (lower (urem $I32 x y))
-  (if-let false (use_idiv))
-  (gen_div32_soft false true (put_in_reg x) (put_in_reg y)))
-(rule (lower (srem $I32 x y))
-  (if-let false (use_idiv))
-  (gen_div32_soft true true (put_in_reg x) (put_in_reg y)))
+  (gen_div32_soft signed rem x y))
+(rule (div32 false false x y) (gen_udiv x y))
+(rule (div32 true false x y) (gen_sdiv x y))
+(rule (div32 false true x y) (gen_urem x y))
+(rule (div32 true true x y) (gen_srem x y))
+
+;; i8/i16 divides: extend both operands and divide in 32 bits. The 32-bit
+;; `sdiv` can't overflow, so check for `MIN / -1` (whose quotient is
+;; `-MIN`) separately; `MIN % -1` is 0 either way.
+(rule -1 (lower (udiv ty @ (ty_8_or_16 _) x y))
+  (div32 false false (extend_narrow ty false (put_in_reg x)) (extend_narrow ty false (put_in_reg y))))
+(rule -1 (lower (urem ty @ (ty_8_or_16 _) x y))
+  (div32 false true (extend_narrow ty false (put_in_reg x)) (extend_narrow ty false (put_in_reg y))))
+(rule -1 (lower (srem ty @ (ty_8_or_16 _) x y))
+  (div32 true true (extend_narrow ty true (put_in_reg x)) (extend_narrow ty true (put_in_reg y))))
+(rule -1 (lower (sdiv ty @ (ty_8_or_16 _) x y))
+  (let ((q Reg (div32 true false (extend_narrow ty true (put_in_reg x))
+                                 (extend_narrow ty true (put_in_reg y))))
+        (_ Unit (emit_side_effect (cmp_imm q (u32_shl 1 (u32_sub (ty_bits ty) 1)))))
+        (_ Unit (emit_side_effect (trap_if (Cond.Eq) (trap_code_integer_overflow)))))
+    q))
+
+;; 64-bit divides: an inline shift-subtract loop (with a `udiv` fast path when
+;; both operands fit in 32 bits and the hardware has it).
+(rule (lower (udiv $I64 x y)) (gen_div64 false false (put_in_regs x) (put_in_regs y)))
+(rule (lower (sdiv $I64 x y)) (gen_div64 true false (put_in_regs x) (put_in_regs y)))
+(rule (lower (urem $I64 x y)) (gen_div64 false true (put_in_regs x) (put_in_regs y)))
+(rule (lower (srem $I64 x y)) (gen_div64 true true (put_in_regs x) (put_in_regs y)))
 
 ;;;; Counting / byte-swap / bit-reverse ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -192,6 +370,11 @@
   (bit_rr (BitOp.Rev16) (put_in_reg x)))
 (rule (lower (bitrev $I32 x))
   (bit_rr (BitOp.Rbit) (put_in_reg x)))
+;; i8/i16: the reversed value ends up in the top bits of the word.
+(rule (lower (bitrev $I8 x))
+  (gen_shift_imm (ShiftOp.Lsr) (bit_rr (BitOp.Rbit) (put_in_reg x)) 24))
+(rule (lower (bitrev $I16 x))
+  (gen_shift_imm (ShiftOp.Lsr) (bit_rr (BitOp.Rbit) (put_in_reg x)) 16))
 
 ;;;; Integer extends / reduces ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -221,6 +404,18 @@
 (rule (lower (icmp _ cc a @ (value_type (fits_in_32 _)) b))
   (csetv (emit_icmp_cmp cc a b)))
 
+;; 64-bit comparison producing a 0/1 boolean.
+(rule 4 (lower (icmp _ cc a @ (value_type $I64) b))
+  (csetv (lower_icmp_i64 cc (put_in_regs a) (put_in_regs b))))
+
+;; `bmask`: all ones when the input is non-zero, else zero (the 0/1
+;; boolean, negated).
+(decl bmask32 (Value) Reg)
+(rule (bmask32 x) (alu_rr_imm (ALUOp.Rsb) (csetv (is_nonzero_cmp x)) 0))
+(rule (lower (bmask (fits_in_32 _) x)) (bmask32 x))
+(rule 4 (lower (bmask $I64 x))
+  (let ((m Reg (bmask32 x))) (value_regs m m)))
+
 ;;;; `select` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; Fuse an `icmp` condition into the compare that precedes the select. The
@@ -239,6 +434,15 @@
         (cond Cond (is_nonzero_cmp c)))
     (csel cond ra rb)))
 
+;; 64-bit select: pick each half of the pair. The operands are materialized
+;; before the compare so nothing clobbers the flags in between.
+(rule 4 (lower (select $I64 c a b))
+  (let ((av ValueRegs (put_in_regs a))
+        (bv ValueRegs (put_in_regs b))
+        (cond Cond (is_nonzero_cmp c)))
+    (value_regs (csel cond (vr_lo av) (vr_lo bv))
+                (csel cond (vr_hi av) (vr_hi bv)))))
+
 ;;;; Shifts: `ishl` / `ushr` / `sshr` / `rotr` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule 1 (lower (ishl $I32 x (iconst _ (u64_from_imm64 n))))
@@ -255,6 +459,58 @@
   (gen_shift_imm (ShiftOp.Asr) (put_in_reg x) n))
 (rule (lower (sshr $I32 x y))
   (shift_reg (ShiftOp.Asr) (put_in_reg x) y))
+
+;; i8/i16 shifts take the amount modulo the width; right shifts first
+;; extend the value (its bits above the width are undefined).
+(rule 1 (lower (ishl ty @ $I8 x (iconst _ (u64_from_imm64 n))))
+  (gen_shift_imm (ShiftOp.Lsl) (put_in_reg x) (narrow_shift_imm ty n)))
+(rule (lower (ishl ty @ $I8 x y))
+  (shift_reg_raw (ShiftOp.Lsl) (put_in_reg x) (narrow_shift_amount ty y)))
+(rule 1 (lower (ushr ty @ $I8 x (iconst _ (u64_from_imm64 n))))
+  (gen_shift_imm (ShiftOp.Lsr) (extend_narrow ty false (put_in_reg x)) (narrow_shift_imm ty n)))
+(rule (lower (ushr ty @ $I8 x y))
+  (shift_reg_raw (ShiftOp.Lsr) (extend_narrow ty false (put_in_reg x))
+                 (narrow_shift_amount ty y)))
+(rule 1 (lower (sshr ty @ $I8 x (iconst _ (u64_from_imm64 n))))
+  (gen_shift_imm (ShiftOp.Asr) (extend_narrow ty true (put_in_reg x)) (narrow_shift_imm ty n)))
+(rule (lower (sshr ty @ $I8 x y))
+  (shift_reg_raw (ShiftOp.Asr) (extend_narrow ty true (put_in_reg x))
+                 (narrow_shift_amount ty y)))
+(rule 1 (lower (ishl ty @ $I16 x (iconst _ (u64_from_imm64 n))))
+  (gen_shift_imm (ShiftOp.Lsl) (put_in_reg x) (narrow_shift_imm ty n)))
+(rule (lower (ishl ty @ $I16 x y))
+  (shift_reg_raw (ShiftOp.Lsl) (put_in_reg x) (narrow_shift_amount ty y)))
+(rule 1 (lower (ushr ty @ $I16 x (iconst _ (u64_from_imm64 n))))
+  (gen_shift_imm (ShiftOp.Lsr) (extend_narrow ty false (put_in_reg x)) (narrow_shift_imm ty n)))
+(rule (lower (ushr ty @ $I16 x y))
+  (shift_reg_raw (ShiftOp.Lsr) (extend_narrow ty false (put_in_reg x))
+                 (narrow_shift_amount ty y)))
+(rule 1 (lower (sshr ty @ $I16 x (iconst _ (u64_from_imm64 n))))
+  (gen_shift_imm (ShiftOp.Asr) (extend_narrow ty true (put_in_reg x)) (narrow_shift_imm ty n)))
+(rule (lower (sshr ty @ $I16 x y))
+  (shift_reg_raw (ShiftOp.Asr) (extend_narrow ty true (put_in_reg x))
+                 (narrow_shift_amount ty y)))
+
+;; i8/i16 rotates: a 32-bit rotate of the value repeated in every byte /
+;; halfword, by the amount modulo the width.
+(rule 1 (lower (rotr ty @ $I8 x (iconst _ (u64_from_imm64 n))))
+  (gen_shift_imm (ShiftOp.Ror) (replicate_narrow $I8 (put_in_reg x)) (narrow_shift_imm ty n)))
+(rule (lower (rotr ty @ $I8 x y))
+  (shift_reg_raw (ShiftOp.Ror) (replicate_narrow $I8 (put_in_reg x)) (narrow_shift_amount ty y)))
+(rule 1 (lower (rotl ty @ $I8 x (iconst _ (u64_from_imm64 n))))
+  (gen_shift_imm (ShiftOp.Ror) (replicate_narrow $I8 (put_in_reg x))
+                 (narrow_shift_imm ty (u64_neg n))))
+(rule (lower (rotl ty @ $I8 x y))
+  (rotl_reg_32 (replicate_narrow $I8 (put_in_reg x)) (narrow_shift_amount ty y)))
+(rule 1 (lower (rotr ty @ $I16 x (iconst _ (u64_from_imm64 n))))
+  (gen_shift_imm (ShiftOp.Ror) (replicate_narrow $I16 (put_in_reg x)) (narrow_shift_imm ty n)))
+(rule (lower (rotr ty @ $I16 x y))
+  (shift_reg_raw (ShiftOp.Ror) (replicate_narrow $I16 (put_in_reg x)) (narrow_shift_amount ty y)))
+(rule 1 (lower (rotl ty @ $I16 x (iconst _ (u64_from_imm64 n))))
+  (gen_shift_imm (ShiftOp.Ror) (replicate_narrow $I16 (put_in_reg x))
+                 (narrow_shift_imm ty (u64_neg n))))
+(rule (lower (rotl ty @ $I16 x y))
+  (rotl_reg_32 (replicate_narrow $I16 (put_in_reg x)) (narrow_shift_amount ty y)))
 
 (rule 1 (lower (rotl $I32 x (iconst _ (u64_from_imm64 n))))
   (gen_shift_imm (ShiftOp.Ror) (put_in_reg x) (u64_neg n)))
@@ -300,6 +556,8 @@
   (arm_store (vr_lo (put_in_regs val)) (amode addr offset) (StoreKind.Byte)))
 (rule (lower (istore16 flags val addr offset))
   (arm_store (vr_lo (put_in_regs val)) (amode addr offset) (StoreKind.Half)))
+(rule (lower (istore32 flags val addr offset))
+  (arm_store (vr_lo (put_in_regs val)) (amode addr offset) (StoreKind.Word)))
 
 ;;;; `return` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -362,6 +620,11 @@
 ;; Fuse a 32-bit `icmp` feeding a `brif` into a compare plus conditional branch.
 (rule 1 (lower_branch (brif (icmp _ cc a @ (value_type (fits_in_32 _)) b) _ _) (two_targets taken not_taken))
   (emit_side_effect (cond_br (emit_icmp_cmp cc a b) taken not_taken)))
+
+;; Fuse a 64-bit `icmp` feeding a `brif`.
+(rule 2 (lower_branch (brif (icmp _ cc a @ (value_type $I64) b) _ _) (two_targets taken not_taken))
+  (emit_side_effect
+    (cond_br (lower_icmp_i64 cc (put_in_regs a) (put_in_regs b)) taken not_taken)))
 
 ;; Generic `brif`: branch when the value is non-zero.
 (rule (lower_branch (brif v _ _) (two_targets taken not_taken))

@@ -711,6 +711,33 @@ impl MachInstEmit for Inst {
                 );
             }
             Inst::Barrier { op } => put(sink, mode, asm::sync::Barrier { op: op.to_asm() }),
+            Inst::UDivRem64 {
+                q_lo,
+                q_hi,
+                r_lo,
+                r_hi,
+                n_lo,
+                n_hi,
+                d_lo,
+                d_hi,
+                cnt,
+                tmp,
+                fast,
+            } => {
+                debug_assert_eq!(q_lo.to_reg(), *n_lo);
+                debug_assert_eq!(q_hi.to_reg(), *n_hi);
+                emit_udivrem64(
+                    sink,
+                    mode,
+                    state,
+                    *fast,
+                    [machreg_to_gpr(q_lo.to_reg()), machreg_to_gpr(q_hi.to_reg())],
+                    [machreg_to_gpr(r_lo.to_reg()), machreg_to_gpr(r_hi.to_reg())],
+                    [machreg_to_gpr(*d_lo), machreg_to_gpr(*d_hi)],
+                    machreg_to_gpr(cnt.to_reg()),
+                    machreg_to_gpr(tmp.to_reg()),
+                )
+            }
             Inst::AtomicRmw {
                 op,
                 size,
@@ -749,6 +776,93 @@ impl MachInstEmit for Inst {
                 machreg_to_gpr(*new),
                 machreg_to_gpr(tmp.to_reg()),
             ),
+            Inst::AtomicRmw64 {
+                op,
+                rd_lo,
+                rd_hi,
+                addr,
+                operand_lo,
+                operand_hi,
+                tmp_new_lo,
+                tmp_new_hi,
+                tmp_res,
+            } => emit_atomic_rmw64(
+                sink,
+                mode,
+                state,
+                *op,
+                machreg_to_gpr(rd_lo.to_reg()),
+                machreg_to_gpr(rd_hi.to_reg()),
+                machreg_to_gpr(*addr),
+                machreg_to_gpr(*operand_lo),
+                machreg_to_gpr(*operand_hi),
+                machreg_to_gpr(tmp_new_lo.to_reg()),
+                machreg_to_gpr(tmp_new_hi.to_reg()),
+                machreg_to_gpr(tmp_res.to_reg()),
+            ),
+            Inst::AtomicCas64 {
+                rd_lo,
+                rd_hi,
+                addr,
+                expected_lo,
+                expected_hi,
+                new_lo,
+                new_hi,
+                tmp_res,
+            } => emit_atomic_cas64(
+                sink,
+                mode,
+                state,
+                machreg_to_gpr(rd_lo.to_reg()),
+                machreg_to_gpr(rd_hi.to_reg()),
+                machreg_to_gpr(*addr),
+                machreg_to_gpr(*expected_lo),
+                machreg_to_gpr(*expected_hi),
+                machreg_to_gpr(*new_lo),
+                machreg_to_gpr(*new_hi),
+                machreg_to_gpr(tmp_res.to_reg()),
+            ),
+            Inst::AtomicLoad64 { rd_lo, rd_hi, addr } => {
+                let rd_lo = machreg_to_gpr(rd_lo.to_reg());
+                debug_assert_eq!(machreg_to_gpr(rd_hi.to_reg()).0, rd_lo.0 + 1);
+                let addr = machreg_to_gpr(*addr);
+                // ldrexd rd_lo, rd_hi, [addr]; clrex
+                put(
+                    sink,
+                    mode,
+                    asm::sync::LoadEx {
+                        size: asm::sync::Size::DWord,
+                        rt: rd_lo,
+                        rn: addr,
+                    },
+                );
+                put(
+                    sink,
+                    mode,
+                    asm::sync::Barrier {
+                        op: asm::sync::BarrierOp::Clrex,
+                    },
+                );
+            }
+            Inst::AtomicStore64 {
+                addr,
+                src_lo,
+                src_hi,
+                scratch_lo,
+                scratch_hi,
+                tmp_res,
+            } => emit_atomic_store64(
+                sink,
+                mode,
+                state,
+                machreg_to_gpr(*addr),
+                machreg_to_gpr(*src_lo),
+                machreg_to_gpr(*src_hi),
+                machreg_to_gpr(scratch_lo.to_reg()),
+                machreg_to_gpr(scratch_hi.to_reg()),
+                machreg_to_gpr(tmp_res.to_reg()),
+            ),
+
             Inst::CmpRR { op, rn, rm } => {
                 let rn = machreg_to_gpr(*rn);
                 let rm = machreg_to_gpr(*rm);
@@ -1057,8 +1171,12 @@ impl MachInstEmit for Inst {
                 | Inst::Call { .. }
                 | Inst::CallInd { .. }
                 | Inst::UDivRem32 { .. }
+                | Inst::UDivRem64 { .. }
                 | Inst::AtomicRmw { .. }
                 | Inst::AtomicCas { .. }
+                | Inst::AtomicRmw64 { .. }
+                | Inst::AtomicCas64 { .. }
+                | Inst::AtomicStore64 { .. }
                 | Inst::LoadExtName { .. }
         );
         let end = sink.cur_offset();
@@ -1122,6 +1240,160 @@ fn legalize_offset(
         },
     );
     (ADDR_SCRATCH, 0)
+}
+
+/// Emit the inline 64-bit unsigned divide/remainder (see `Inst::UDivRem64`).
+///
+/// `q` holds the dividend on entry and the quotient on exit; `r` receives the
+/// remainder. The divisor `d` is non-zero. This is the classic restoring
+/// shift-subtract loop over the 128-bit value `r:q`, using the carry flag to
+/// carry the previous iteration's quotient bit into the next shift:
+///
+/// ```text
+///   [fast: orrs ip, nhi, dhi; bne slow; udiv/mls on the low words; b done]
+///   cmp dhi, #0; blt big          ; d >= 2^63: the quotient is 0 or 1
+///   mov r, #0; mov cnt, #64
+/// lp:
+///   adcs qlo, qlo, qlo; adcs qhi, qhi, qhi   ; shift in last quotient bit,
+///   adcs rlo, rlo, rlo; adc  rhi, rhi, rhi   ; shift out the dividend's top
+///   subs tmp, rlo, dlo; sbcs ip, rhi, dhi    ; carry set iff r >= d
+///   movcs rlo, tmp; movcs rhi, ip
+///   sub cnt, cnt, #1; teq cnt, #0; bne lp    ; (teq #0 preserves carry)
+///   adcs qlo, qlo, qlo; adc qhi, qhi, qhi    ; shift in the final bit
+///   b done
+/// big: ...
+/// done:
+/// ```
+///
+/// Because `r < d < 2^63` before every shift, `r` never overflows 64 bits.
+fn emit_udivrem64(
+    sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
+    state: &mut EmitState,
+    fast: bool,
+    [qlo, qhi]: [Gpr; 2],
+    [rlo, rhi]: [Gpr; 2],
+    [dlo, dhi]: [Gpr; 2],
+    cnt: Gpr,
+    tmp: Gpr,
+) {
+    let t1 = Gpr(12);
+    let done = sink.get_label();
+    let slow = sink.get_label();
+    let big = sink.get_label();
+    let lp = sink.get_label();
+
+    let dp = |sink: &mut MachBuffers<Inst>, op: DpOp, s: bool, rd: Gpr, rn: Gpr, rm: Gpr| {
+        put(
+            sink,
+            mode,
+            asm::dp::DpReg {
+                op,
+                s,
+                rd,
+                rn,
+                rm,
+                shift: asm::dp::Shift::NONE,
+            },
+        );
+    };
+    let dp_imm = |sink: &mut MachBuffers<Inst>, op: DpOp, s: bool, rd: Gpr, rn: Gpr, imm: u32| {
+        put(sink, mode, asm::dp::DpImm { op, s, rd, rn, imm });
+    };
+    let mov = |sink: &mut MachBuffers<Inst>, rd: Gpr, rm: Gpr| {
+        dp(sink, DpOp::Mov, false, rd, Gpr(0), rm);
+    };
+    let movcs = |sink: &mut MachBuffers<Inst>, rd: Gpr, rm: Gpr| {
+        put_cond(sink, mode, asm::Cond::Hs, |cond| asm::dp::MovRegCond {
+            cond,
+            rd,
+            rm,
+        });
+    };
+    let branch = |sink: &mut MachBuffers<Inst>, cond: Option<Cond>, target: MachLabel| {
+        let cur = sink.cur_offset();
+        match cond {
+            Some(cond) => {
+                sink.use_label_at_offset(cur, target, LabelUse::Branch26);
+                put(
+                    sink,
+                    mode,
+                    asm::branch::BCond {
+                        cond: cond.to_asm(),
+                        offset: 0,
+                    },
+                );
+            }
+            None => {
+                sink.use_label_at_offset(cur, target, LabelUse::Branch26);
+                put(sink, mode, asm::branch::B { offset: 0 });
+            }
+        }
+    };
+
+    if fast {
+        // Both operands fit in 32 bits: a single hardware divide.
+        dp(sink, DpOp::Orr, true, t1, qhi, dhi);
+        branch(sink, Some(Cond::Ne), slow);
+        put(
+            sink,
+            mode,
+            asm::div::Div {
+                signed: false,
+                rd: t1,
+                rn: qlo,
+                rm: dlo,
+            },
+        );
+        put(
+            sink,
+            mode,
+            asm::mul::Mls {
+                rd: rlo,
+                rn: t1,
+                rm: dlo,
+                ra: qlo,
+            },
+        );
+        mov(sink, qlo, t1);
+        dp_imm(sink, DpOp::Mov, false, qhi, Gpr(0), 0);
+        dp_imm(sink, DpOp::Mov, false, rhi, Gpr(0), 0);
+        branch(sink, None, done);
+        sink.bind_label(slow, state.ctrl_plane_mut());
+    }
+
+    dp_imm(sink, DpOp::Cmp, true, Gpr(0), dhi, 0);
+    branch(sink, Some(Cond::Lt), big);
+    dp_imm(sink, DpOp::Mov, false, rlo, Gpr(0), 0);
+    dp_imm(sink, DpOp::Mov, false, rhi, Gpr(0), 0);
+    dp_imm(sink, DpOp::Mov, false, cnt, Gpr(0), 64);
+    sink.bind_label(lp, state.ctrl_plane_mut());
+    dp(sink, DpOp::Adc, true, qlo, qlo, qlo);
+    dp(sink, DpOp::Adc, true, qhi, qhi, qhi);
+    dp(sink, DpOp::Adc, true, rlo, rlo, rlo);
+    dp(sink, DpOp::Adc, false, rhi, rhi, rhi);
+    dp(sink, DpOp::Sub, true, tmp, rlo, dlo);
+    dp(sink, DpOp::Sbc, true, t1, rhi, dhi);
+    movcs(sink, rlo, tmp);
+    movcs(sink, rhi, t1);
+    dp_imm(sink, DpOp::Sub, false, cnt, cnt, 1);
+    dp_imm(sink, DpOp::Teq, true, Gpr(0), cnt, 0);
+    branch(sink, Some(Cond::Ne), lp);
+    dp(sink, DpOp::Adc, true, qlo, qlo, qlo);
+    dp(sink, DpOp::Adc, false, qhi, qhi, qhi);
+    branch(sink, None, done);
+
+    // `d >= 2^63`: the quotient is `n >= d`, and the remainder `n - d` or `n`.
+    sink.bind_label(big, state.ctrl_plane_mut());
+    dp(sink, DpOp::Sub, true, tmp, qlo, dlo);
+    dp(sink, DpOp::Sbc, true, t1, qhi, dhi);
+    mov(sink, rlo, qlo);
+    mov(sink, rhi, qhi);
+    movcs(sink, rlo, tmp);
+    movcs(sink, rhi, t1);
+    dp_imm(sink, DpOp::Mov, false, qhi, Gpr(0), 0);
+    dp(sink, DpOp::Adc, false, qlo, qhi, qhi);
+    sink.bind_label(done, state.ctrl_plane_mut());
 }
 
 /// Emit the LDREX/op/STREX retry loop for an atomic read-modify-write.
@@ -1439,6 +1711,325 @@ fn emit_atomic_cas(
         },
     ); // bne loop
     sink.bind_label(done_lbl, state.ctrl_plane_mut());
+}
+
+/// Emit the LDREXD/op/STREXD retry loop for a 64-bit atomic read-modify-write.
+/// The old value is loaded into (rd_lo, rd_hi) and the new value computed into
+/// (nl, nh) before the paired store-exclusive.
+fn emit_atomic_rmw64(
+    sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
+    state: &mut EmitState,
+    op: AtomicRmwOp,
+    rd_lo: Gpr,
+    rd_hi: Gpr,
+    addr: Gpr,
+    op_lo: Gpr,
+    op_hi: Gpr,
+    nl: Gpr,
+    nh: Gpr,
+    res: Gpr,
+) {
+    debug_assert_eq!(rd_hi.0, rd_lo.0 + 1, "ldrexd needs a consecutive pair");
+    debug_assert_eq!(nh.0, nl.0 + 1, "strexd needs a consecutive pair");
+    const MOV: DpOp = DpOp::Mov;
+    const MVN: DpOp = DpOp::Mvn;
+    let loop_lbl = sink.get_label();
+    sink.bind_label(loop_lbl, state.ctrl_plane_mut());
+    put(
+        sink,
+        mode,
+        asm::sync::LoadEx {
+            size: asm::sync::Size::DWord,
+            rt: rd_lo,
+            rn: addr,
+        },
+    ); // ldrexd rd_lo,rd_hi,[addr]
+
+    // Compute the new 64-bit value into (nl, nh).
+    let dp = |sink: &mut MachBuffers<Inst>, op: DpOp, s: bool, rd: Gpr, rn: Gpr, rm: Gpr| {
+        put(
+            sink,
+            mode,
+            asm::dp::DpReg {
+                op,
+                s,
+                rd,
+                rn,
+                rm,
+                shift: asm::dp::Shift::NONE,
+            },
+        );
+    };
+    match op {
+        AtomicRmwOp::Add => {
+            dp(sink, ALUOp::Add.to_asm(), true, nl, rd_lo, op_lo); // adds nl, rd_lo, op_lo
+            dp(sink, ALUOp::Adc.to_asm(), false, nh, rd_hi, op_hi); // adc  nh, rd_hi, op_hi
+        }
+        AtomicRmwOp::Sub => {
+            dp(sink, ALUOp::Sub.to_asm(), true, nl, rd_lo, op_lo); // subs nl, rd_lo, op_lo
+            dp(sink, ALUOp::Sbc.to_asm(), false, nh, rd_hi, op_hi); // sbc  nh, rd_hi, op_hi
+        }
+        AtomicRmwOp::And | AtomicRmwOp::Nand => {
+            dp(sink, ALUOp::And.to_asm(), false, nl, rd_lo, op_lo);
+            dp(sink, ALUOp::And.to_asm(), false, nh, rd_hi, op_hi);
+            if let AtomicRmwOp::Nand = op {
+                dp(sink, MVN, false, nl, Gpr(0), nl); // mvn nl, nl
+                dp(sink, MVN, false, nh, Gpr(0), nh); // mvn nh, nh
+            }
+        }
+        AtomicRmwOp::Or => {
+            dp(sink, ALUOp::Orr.to_asm(), false, nl, rd_lo, op_lo);
+            dp(sink, ALUOp::Orr.to_asm(), false, nh, rd_hi, op_hi);
+        }
+        AtomicRmwOp::Xor => {
+            dp(sink, ALUOp::Eor.to_asm(), false, nl, rd_lo, op_lo);
+            dp(sink, ALUOp::Eor.to_asm(), false, nh, rd_hi, op_hi);
+        }
+        AtomicRmwOp::Xchg => {
+            dp(sink, MOV, false, nl, Gpr(0), op_lo); // mov nl, op_lo
+            dp(sink, MOV, false, nh, Gpr(0), op_hi); // mov nh, op_hi
+        }
+        AtomicRmwOp::Umin | AtomicRmwOp::Umax | AtomicRmwOp::Smin | AtomicRmwOp::Smax => {
+            // Set flags for `old - operand` (64-bit) via subs/sbcs, using
+            // (nl, nh) as scratch. The chosen condition is Z-independent (the
+            // sbcs Z flag reflects only the high word), so equality never
+            // affects the result — which is correct, since min/max of equal
+            // values is that value either way.
+            let cond = match op {
+                AtomicRmwOp::Umin => Cond::Lo, // old <u operand
+                AtomicRmwOp::Umax => Cond::Hs, // old >=u operand
+                AtomicRmwOp::Smin => Cond::Lt, // old <s operand
+                _ => Cond::Ge,                 // old >=s operand
+            };
+            dp(sink, ALUOp::Sub.to_asm(), true, nl, rd_lo, op_lo); // subs nl, rd_lo, op_lo
+            dp(sink, ALUOp::Sbc.to_asm(), true, nh, rd_hi, op_hi); // sbcs nh, rd_hi, op_hi
+            dp(sink, MOV, false, nl, Gpr(0), op_lo); // nl = operand (default)
+            dp(sink, MOV, false, nh, Gpr(0), op_hi);
+            // nl = rd_lo if cond; nh = rd_hi if cond
+            let cond_in_inst = cond.to_asm();
+            put(
+                sink,
+                mode,
+                asm::dp::MovRegCond {
+                    cond: cond_in_inst,
+                    rd: nl,
+                    rm: rd_lo,
+                },
+            );
+            put(
+                sink,
+                mode,
+                asm::dp::MovRegCond {
+                    cond: cond_in_inst,
+                    rd: nh,
+                    rm: rd_hi,
+                },
+            );
+        }
+    }
+
+    put(
+        sink,
+        mode,
+        asm::sync::StoreEx {
+            size: asm::sync::Size::DWord,
+            rd: res,
+            rt: nl,
+            rn: addr,
+        },
+    ); // strexd res, nl,nh,[addr]
+    put(
+        sink,
+        mode,
+        asm::dp::DpImm {
+            op: CmpOp::Cmp.to_asm(),
+            s: true,
+            rd: Gpr(0),
+            rn: res,
+            imm: 0,
+        },
+    ); // cmp res, #0
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
+    put(
+        sink,
+        mode,
+        asm::branch::BCond {
+            cond: Cond::Ne.to_asm(),
+            offset: 0,
+        },
+    ); // bne loop
+}
+
+/// Emit the LDREXD/compare/STREXD retry loop for a 64-bit compare-and-swap.
+fn emit_atomic_cas64(
+    sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
+    state: &mut EmitState,
+    rd_lo: Gpr,
+    rd_hi: Gpr,
+    addr: Gpr,
+    exp_lo: Gpr,
+    exp_hi: Gpr,
+    new_lo: Gpr,
+    new_hi: Gpr,
+    res: Gpr,
+) {
+    debug_assert_eq!(rd_hi.0, rd_lo.0 + 1, "ldrexd needs a consecutive pair");
+    debug_assert_eq!(new_hi.0, new_lo.0 + 1, "strexd needs a consecutive pair");
+    let loop_lbl = sink.get_label();
+    let done_lbl = sink.get_label();
+    sink.bind_label(loop_lbl, state.ctrl_plane_mut());
+    put(
+        sink,
+        mode,
+        asm::sync::LoadEx {
+            size: asm::sync::Size::DWord,
+            rt: rd_lo,
+            rn: addr,
+        },
+    ); // ldrexd rd_lo,rd_hi,[addr]
+    // Both halves must match `expected`.
+    put(
+        sink,
+        mode,
+        asm::dp::DpReg {
+            op: CmpOp::Cmp.to_asm(),
+            s: true,
+            rd: Gpr(0),
+            rn: rd_lo,
+            rm: exp_lo,
+            shift: asm::dp::Shift::NONE,
+        },
+    ); // cmp rd_lo, exp_lo
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, done_lbl, LabelUse::Branch26);
+    put(
+        sink,
+        mode,
+        asm::branch::BCond {
+            cond: Cond::Ne.to_asm(),
+            offset: 0,
+        },
+    ); // bne done
+    put(
+        sink,
+        mode,
+        asm::dp::DpReg {
+            op: CmpOp::Cmp.to_asm(),
+            s: true,
+            rd: Gpr(0),
+            rn: rd_hi,
+            rm: exp_hi,
+            shift: asm::dp::Shift::NONE,
+        },
+    ); // cmp rd_hi, exp_hi
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, done_lbl, LabelUse::Branch26);
+    put(
+        sink,
+        mode,
+        asm::branch::BCond {
+            cond: Cond::Ne.to_asm(),
+            offset: 0,
+        },
+    ); // bne done
+    put(
+        sink,
+        mode,
+        asm::sync::StoreEx {
+            size: asm::sync::Size::DWord,
+            rd: res,
+            rt: new_lo,
+            rn: addr,
+        },
+    ); // strexd res,new_lo,new_hi
+    put(
+        sink,
+        mode,
+        asm::dp::DpImm {
+            op: CmpOp::Cmp.to_asm(),
+            s: true,
+            rd: Gpr(0),
+            rn: res,
+            imm: 0,
+        },
+    ); // cmp res, #0
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
+    put(
+        sink,
+        mode,
+        asm::branch::BCond {
+            cond: Cond::Ne.to_asm(),
+            offset: 0,
+        },
+    ); // bne loop
+    sink.bind_label(done_lbl, state.ctrl_plane_mut());
+}
+
+/// Emit the LDREXD/STREXD retry loop for a 64-bit atomic store. The load is
+/// required to arm the exclusive monitor; its result is discarded.
+fn emit_atomic_store64(
+    sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
+    state: &mut EmitState,
+    addr: Gpr,
+    src_lo: Gpr,
+    src_hi: Gpr,
+    scratch_lo: Gpr,
+    scratch_hi: Gpr,
+    res: Gpr,
+) {
+    debug_assert_eq!(
+        scratch_hi.0,
+        scratch_lo.0 + 1,
+        "ldrexd needs a consecutive pair"
+    );
+    debug_assert_eq!(src_hi.0, src_lo.0 + 1, "strexd needs a consecutive pair");
+    let loop_lbl = sink.get_label();
+    sink.bind_label(loop_lbl, state.ctrl_plane_mut());
+    put(
+        sink,
+        mode,
+        asm::sync::LoadEx {
+            size: asm::sync::Size::DWord,
+            rt: scratch_lo,
+            rn: addr,
+        },
+    ); // ldrexd scratch,[addr]
+    put(
+        sink,
+        mode,
+        asm::sync::StoreEx {
+            size: asm::sync::Size::DWord,
+            rd: res,
+            rt: src_lo,
+            rn: addr,
+        },
+    ); // strexd res, src,[addr]
+    put(
+        sink,
+        mode,
+        asm::dp::DpImm {
+            op: CmpOp::Cmp.to_asm(),
+            s: true,
+            rd: Gpr(0),
+            rn: res,
+            imm: 0,
+        },
+    ); // cmp res, #0
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, loop_lbl, LabelUse::Branch26);
+    put(
+        sink,
+        mode,
+        asm::branch::BCond {
+            cond: Cond::Ne.to_asm(),
+            offset: 0,
+        },
+    ); // bne loop
 }
 
 enum LoadStore {
