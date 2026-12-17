@@ -1,0 +1,101 @@
+test interpret
+test run
+target x86_64
+target armv7 has_idiv
+
+function %urem_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = urem v0, v1
+    return v2
+}
+; run: %urem_i32(0x0, 0x1) == 0
+; run: %urem_i32(0x7, 0x3) == 1
+; run: %urem_i32(0x1, 0x2) == 1
+; run: %urem_i32(0xffffffff, 0x1) == 0
+; run: %urem_i32(0xffffffff, 0xffffffff) == 0
+; run: %urem_i32(0xffffffff, 0x2) == 1
+; run: %urem_i32(0x5, 0xffffffff) == 5
+; run: %urem_i32(0x80000000, 0x7fffffff) == 1
+; run: %urem_i32(0x7fffffff, 0x80000000) == 2147483647
+; run: %urem_i32(0x80000000, 0x80000000) == 0
+; run: %urem_i32(0xffffffff, 0x80000000) == 2147483647
+; run: %urem_i32(0x12345678, 0x186a0) == 19896
+; run: %urem_i32(0xdeadbeef, 0x7) == 6
+; run: %urem_i32(0x186a0, 0xa) == 0
+; run: %urem_i32(0x80000001, 0x3) == 0
+
+function %srem_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = srem v0, v1
+    return v2
+}
+; run: %srem_i32(0x7, 0x3) == 1
+; run: %srem_i32(0xfffffff9, 0x3) == -1
+; run: %srem_i32(0x7, 0xfffffffd) == 1
+; run: %srem_i32(0xfffffff9, 0xfffffffd) == -1
+; run: %srem_i32(0x0, 0xfffffffb) == 0
+; run: %srem_i32(0x5, 0xfffffff7) == 5
+; run: %srem_i32(0xfffffffb, 0x9) == -5
+; run: %srem_i32(0xffffffff, 0x1) == 0
+; run: %srem_i32(0xffffffff, 0xffffffff) == 0
+; run: %srem_i32(0x80000000, 0x1) == 0
+; run: %srem_i32(0x80000000, 0x2) == 0
+; run: %srem_i32(0x80000000, 0xfffffffe) == 0
+; run: %srem_i32(0x80000000, 0xffffffff) == 0
+; run: %srem_i32(0x80000000, 0x80000000) == 0
+; run: %srem_i32(0x7fffffff, 0xffffffff) == 0
+; run: %srem_i32(0x7fffffff, 0x80000000) == 2147483647
+; run: %srem_i32(0xffffffff, 0x80000000) == -1
+; run: %srem_i32(0x6, 0x80000000) == 6
+; run: %srem_i32(0x80000000, 0x7fffffff) == -1
+; run: %srem_i32(0x12345678, 0xfffe7960) == 19896
+; run: %srem_i32(0xedcba988, 0x1234) == -3496
+; run: %srem_i32(0xfffe7960, 0xfffffff9) == -5
+
+function %udiv_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = udiv v0, v1
+    return v2
+}
+; run: %udiv_i32(0x0, 0x1) == 0
+; run: %udiv_i32(0x7, 0x3) == 2
+; run: %udiv_i32(0x1, 0x2) == 0
+; run: %udiv_i32(0xffffffff, 0x1) == -1
+; run: %udiv_i32(0xffffffff, 0xffffffff) == 1
+; run: %udiv_i32(0xffffffff, 0x2) == 2147483647
+; run: %udiv_i32(0x5, 0xffffffff) == 0
+; run: %udiv_i32(0x80000000, 0x7fffffff) == 1
+; run: %udiv_i32(0x7fffffff, 0x80000000) == 0
+; run: %udiv_i32(0x80000000, 0x80000000) == 1
+; run: %udiv_i32(0xffffffff, 0x80000000) == 1
+; run: %udiv_i32(0x12345678, 0x186a0) == 3054
+; run: %udiv_i32(0xdeadbeef, 0x7) == 533704079
+; run: %udiv_i32(0x186a0, 0xa) == 10000
+; run: %udiv_i32(0x80000001, 0x3) == 715827883
+
+function %sdiv_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = sdiv v0, v1
+    return v2
+}
+; run: %sdiv_i32(0x7, 0x3) == 2
+; run: %sdiv_i32(0xfffffff9, 0x3) == -2
+; run: %sdiv_i32(0x7, 0xfffffffd) == -2
+; run: %sdiv_i32(0xfffffff9, 0xfffffffd) == 2
+; run: %sdiv_i32(0x0, 0xfffffffb) == 0
+; run: %sdiv_i32(0x5, 0xfffffff7) == 0
+; run: %sdiv_i32(0xfffffffb, 0x9) == 0
+; run: %sdiv_i32(0xffffffff, 0x1) == -1
+; run: %sdiv_i32(0xffffffff, 0xffffffff) == 1
+; run: %sdiv_i32(0x80000000, 0x1) == -2147483648
+; run: %sdiv_i32(0x80000000, 0x2) == -1073741824
+; run: %sdiv_i32(0x80000000, 0xfffffffe) == 1073741824
+; run: %sdiv_i32(0x80000000, 0x80000000) == 1
+; run: %sdiv_i32(0x7fffffff, 0xffffffff) == -2147483647
+; run: %sdiv_i32(0x7fffffff, 0x80000000) == 0
+; run: %sdiv_i32(0xffffffff, 0x80000000) == 0
+; run: %sdiv_i32(0x6, 0x80000000) == 0
+; run: %sdiv_i32(0x80000000, 0x7fffffff) == -1
+; run: %sdiv_i32(0x12345678, 0xfffe7960) == -3054
+; run: %sdiv_i32(0xedcba988, 0x1234) == -65540
+; run: %sdiv_i32(0xfffe7960, 0xfffffff9) == 14285
