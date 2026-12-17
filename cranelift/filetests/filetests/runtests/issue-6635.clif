@@ -1,6 +1,8 @@
 test run
 set enable_multi_ret_implicit_sret
 set preserve_frame_pointers=true
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 target x86_64
 target riscv64
 target riscv64 has_c has_zcb

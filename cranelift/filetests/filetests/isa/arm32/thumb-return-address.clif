@@ -1,0 +1,28 @@
+test compile precise-output
+set preserve_frame_pointers=true
+target armv7 thumb_mode
+
+;; The saved `lr` has the Thumb bit set; the result is the code address.
+function %ra() -> i32 {
+block0:
+    v0 = get_return_address.i32
+    return v0
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+; block0:
+;   ldr r0, [fp, #4]
+;   bic r0, r0, #1
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+; block1: ; offset 0x6
+;   ldr.w r0, [fp, #4]
+;   bic r0, r0, #1
+;   pop.w {fp, pc}
+

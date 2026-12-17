@@ -1,0 +1,145 @@
+test run
+set preserve_frame_pointers=true
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
+target pulley32
+target pulley32be
+
+;;;; Tail-Recursive Loop ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+function %loop(i32, i32) -> i8 tail {
+    fn0 = colocated %loop(i32, i32) -> i8 tail
+
+block0(v0: i32, v1: i32):
+    brif v0, block2, block1
+
+;; Loop counter reached zero, we're done iterating. Return a comparison of the
+;; current SP and the first loop iteration's SP.
+block1:
+    v2 = get_stack_pointer.i32
+    v3 = icmp eq v1, v2
+    return v3
+
+;; Another iteration of the loop. Decrement the loop counter and, if this was
+;; our first iteration, grab the initial SP.
+block2:
+    v7 = iconst.i32 -1
+    v4 = iadd v0, v7
+    brif v1, block4(v1), block3
+
+;; Grab the initial SP.
+block3:
+    v5 = get_stack_pointer.i32
+    jump block4(v5)
+
+;; Continue the loop.
+block4(v6: i32):
+    return_call fn0(v4, v6)
+}
+
+; run: %loop(100000, 0) == 1
+
+;;;; Tail-Recursive Loop With Stack Arguments ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+function %loop_stack_args(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) -> i8 tail {
+    fn0 = %loop_stack_args(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) -> i8 tail
+
+block0(v0: i32, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32, v6: i32, v7: i32, v8: i32, v9: i32, v10: i32, v11: i32, v12: i32, v13: i32, v14: i32, v15: i32, v16: i32, v17: i32, v18: i32, v19: i32, v20: i32, v21: i32, v22: i32, v23: i32, v24: i32, v25: i32):
+    brif v0, block2, block1
+
+;; Loop counter reached zero, we're done iterating. Return a comparison of the
+;; current SP and the first loop iteration's SP.
+block1:
+    v26 = get_stack_pointer.i32
+    v27 = icmp eq v25, v26
+    return v27
+
+;; Another iteration of the loop. Decrement the loop counter and, if this was
+;; our first iteration, grab the initial SP.
+block2:
+    v31 = iconst.i32 -1
+    v28 = iadd v0, v31
+    brif v25, block4(v25), block3
+
+;; Grab the initial SP.
+block3:
+    v29 = get_stack_pointer.i32
+    jump block4(v29)
+
+;; Continue the loop.
+block4(v30: i32):
+    return_call fn0(v28, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v30)
+}
+
+; run: %loop_stack_args(100000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) == 1
+
+;;;; Mutually-Recursive Loop With Different #s of Stack Arguments ;;;;;;;;;;;;;;
+
+function %mutual_loop_1(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) -> i8 tail {
+    fn0 = %mutual_loop_2(i32, i32) -> i8 tail
+
+block0(v0: i32, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32, v6: i32, v7: i32, v8: i32, v9: i32, v10: i32, v11: i32, v12: i32, v13: i32, v14: i32, v15: i32, v16: i32, v17: i32, v18: i32, v19: i32, v20: i32, v21: i32, v22: i32, v23: i32, v24: i32, v25: i32):
+    brif v0, block2, block1
+
+;; Loop counter reached zero, we're done iterating. Return a comparison of the
+;; current SP and the first loop iteration's SP.
+block1:
+    v26 = get_stack_pointer.i32
+    v27 = icmp eq v1, v26
+    return v27
+
+;; Another iteration of the loop. If this was our first iteration, grab the
+;; initial SP.
+block2:
+    brif v1, block4(v1), block3
+
+;; Grab the initial SP.
+block3:
+    v29 = get_stack_pointer.i32
+    jump block4(v29)
+
+;; Continue the loop.
+block4(v30: i32):
+    return_call fn0(v0, v30)
+}
+
+function %mutual_loop_2(i32, i32) -> i8 tail {
+    fn0 = %mutual_loop_1(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) -> i8 tail
+
+block0(v0: i32, v1: i32):
+    v4 = iconst.i32 -1
+    v2 = iadd v0, v4
+    v3 = iconst.i32 42
+    return_call fn0(v2, v1, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3, v3)
+}
+
+; run: %mutual_loop_2(100000, 0) == 1
+
+;;;; Indirect Return-Call Loop ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+function %indirect_main(i32) -> i8 tail {
+    sig0 = (i32) -> i8 tail
+    fn0 = %indirect_break(i32) -> i8 tail
+    fn1 = %indirect_continue(i32) -> i8 tail
+block0(v0: i32):
+    v1 = func_addr.i32 fn0
+    v2 = func_addr.i32 fn1
+    v3 = select v0, v2, v1
+    return_call_indirect sig0, v3(v0)
+}
+
+function %indirect_break(i32) -> i8 tail {
+block0(v0: i32):
+    v1 = iconst.i8 42
+    return v1
+}
+
+function %indirect_continue(i32) -> i8 tail {
+    fn0 = %indirect_main(i32) -> i8 tail
+block0(v0: i32):
+    v2 = iconst.i32 -1
+    v1 = iadd v0, v2
+    return_call fn0(v1)
+}
+
+; run: %indirect_main(100000) == 42

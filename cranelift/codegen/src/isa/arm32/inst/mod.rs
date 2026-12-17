@@ -3,8 +3,8 @@
 use crate::binemit::{Addend, CodeOffset, Reloc};
 use crate::ir::types::{F32, F64, I8, I16, I32, I64};
 use crate::ir::{Type, types};
-use crate::isa::FunctionAlignment;
 use crate::isa::arm32::abi::Arm32MachineDeps;
+use crate::isa::{self, FunctionAlignment};
 use crate::machinst::*;
 use crate::{CodegenError, CodegenResult};
 
@@ -28,6 +28,21 @@ mod emit_tests;
 // The `Inst` type itself is generated from `inst.isle` and re-exported here so
 // that the rest of the backend can refer to `Inst` variants directly.
 pub use crate::isa::arm32::lower::isle::generated_code::MInst as Inst;
+
+/// Additional information for `return_call[_ind]` instructions, left out of
+/// line to lower the size of the `Inst` enum.
+#[derive(Clone, Debug)]
+pub struct ReturnCallInfo<T> {
+    /// Where this call is going to.
+    pub dest: T,
+    /// Arguments to the call instruction.
+    pub uses: CallArgList,
+    /// The size of the new stack frame's stack arguments. It must already be
+    /// allocated on the stack.
+    pub new_stack_arg_size: u32,
+    /// The calling convention of both the caller and the callee.
+    pub call_conv: isa::CallConv,
+}
 
 //=============================================================================
 // Operand collection.
@@ -394,7 +409,24 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
                 }
             }
             collector.reg_clobbers(info.clobbers);
+            if let Some(try_call_info) = &mut info.try_call_info {
+                try_call_info.collect_operands(collector);
+            }
         }
+        Inst::ReturnCall { info, .. } => {
+            for CallArgPair { vreg, preg } in &mut info.uses {
+                collector.reg_fixed_use(vreg, *preg);
+            }
+        }
+        Inst::ReturnCallInd { info, .. } => {
+            // The target is moved out of the way before the frame is restored.
+            collector.reg_use(&mut info.dest);
+            for CallArgPair { vreg, preg } in &mut info.uses {
+                collector.reg_fixed_use(vreg, *preg);
+            }
+        }
+        Inst::StackLimitJump { .. } => {}
+        Inst::LabelAddress { dst, .. } => collector.reg_def(dst),
         Inst::LoadExtName { rd, .. } => {
             collector.reg_def(rd);
         }
@@ -413,6 +445,9 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
                 }
             }
             collector.reg_clobbers(info.clobbers);
+            if let Some(try_call_info) = &mut info.try_call_info {
+                try_call_info.collect_operands(collector);
+            }
         }
 
         Inst::Args { args } => {
@@ -477,6 +512,7 @@ impl MachInst for Inst {
     fn call_type(&self) -> CallType {
         match self {
             Inst::Call { .. } | Inst::CallInd { .. } => CallType::Regular,
+            Inst::ReturnCall { .. } | Inst::ReturnCallInd { .. } => CallType::TailCall,
             _ => CallType::None,
         }
     }
@@ -484,6 +520,9 @@ impl MachInst for Inst {
     fn is_term(&self) -> MachTerminator {
         match self {
             Inst::Rets { .. } => MachTerminator::Ret,
+            Inst::ReturnCall { .. } | Inst::ReturnCallInd { .. } => MachTerminator::RetCall,
+            Inst::Call { info, .. } if info.try_call_info.is_some() => MachTerminator::Branch,
+            Inst::CallInd { info, .. } if info.try_call_info.is_some() => MachTerminator::Branch,
             Inst::Jump { .. } | Inst::CondBr { .. } | Inst::BrTable { .. } => {
                 MachTerminator::Branch
             }
@@ -521,10 +560,10 @@ impl MachInst for Inst {
         Inst::Nop4
     }
 
-    // This is an A32 instruction also when emitting Thumb code, as the mode is
-    // not known here. Thumb code never contains it: the units only replace
-    // patchable calls, which this backend does not support, and separate stack
-    // maps at the same offset, which it only records after a call.
+    // The mode is not known here, so this is the A32 instruction:
+    // `compile_function` replaces it in the finished buffer of Thumb code. It is
+    // also used to separate stack maps at the same offset, but they are only
+    // recorded after a call here.
     fn gen_nop_units() -> Vec<Vec<u8>> {
         vec![0xe320f000u32.to_le_bytes().to_vec()]
     }
@@ -951,12 +990,48 @@ impl Inst {
                 alloc::format!("vpop {{d{first}-d{}}}", first + count - 1)
             }
             Inst::Call { info, vfp } => alloc::format!(
-                "{}bl {}",
+                "{}bl {}{}",
                 pretty_print_vfp_pack(*vfp),
                 info.dest.display(None),
+                pretty_print_try_call(info.try_call_info.as_ref()),
             ),
             Inst::CallInd { info, vfp } => {
-                alloc::format!("{}blx {}", pretty_print_vfp_pack(*vfp), r(info.dest))
+                alloc::format!(
+                    "{}blx {}{}",
+                    pretty_print_vfp_pack(*vfp),
+                    r(info.dest),
+                    pretty_print_try_call(info.try_call_info.as_ref()),
+                )
+            }
+            Inst::ReturnCall { info, vfp } => {
+                let mut s = alloc::format!(
+                    "{}return_call {:?} new_stack_arg_size:{}",
+                    pretty_print_vfp_pack(*vfp),
+                    info.dest,
+                    info.new_stack_arg_size
+                );
+                for ret in &info.uses {
+                    write!(&mut s, " {}={}", r(ret.vreg), r(ret.preg)).unwrap();
+                }
+                s
+            }
+            Inst::ReturnCallInd { info, vfp } => {
+                let mut s = alloc::format!(
+                    "{}return_call_ind {} new_stack_arg_size:{}",
+                    pretty_print_vfp_pack(*vfp),
+                    r(info.dest),
+                    info.new_stack_arg_size
+                );
+                for ret in &info.uses {
+                    write!(&mut s, " {}={}", r(ret.vreg), r(ret.preg)).unwrap();
+                }
+                s
+            }
+            Inst::StackLimitJump { limit, handler } => {
+                alloc::format!("cmp sp, {} ; blo {:?}", r(*limit), handler)
+            }
+            Inst::LabelAddress { dst, label } => {
+                alloc::format!("label_address {}, {}", r(dst.to_reg()), label.to_string())
             }
             Inst::LoadExtName { rd, name, offset } => {
                 alloc::format!("load_ext_name {}, {:?} + {}", r(rd.to_reg()), name, offset)
@@ -1008,19 +1083,34 @@ impl Inst {
 pub enum LabelUse {
     /// A 24-bit signed PC-relative branch offset, as used by the A32 `B`/`BL`
     /// instructions. The stored immediate is the offset in units of 4 bytes,
-    /// relative to the branch instruction's address plus 8.
+    /// relative to the branch instruction's address plus 8 (+/-32 MiB). Longer
+    /// branches use a veneer that computes the address.
     Branch26,
     /// The 25-bit signed PC-relative offset of the Thumb-2 `B.W` (encoding T4)
     /// and `BL` (T1) instructions, in units of 2 bytes, relative to the
     /// instruction's address plus 4 (+/-16 MiB). Only the offset fields are
-    /// patched, so it serves both opcodes.
+    /// patched, so it serves both opcodes. Longer branches use a veneer that
+    /// computes the address.
     T32Branch24,
     /// The 21-bit signed PC-relative offset of the Thumb-2 `B<cond>.W`
     /// (encoding T3), in units of 2 bytes, relative to the instruction's
     /// address plus 4 (+/-1 MiB). Longer branches use a veneer: a `B.W`
     /// ([`LabelUse::T32Branch24`]) in an island.
     T32BranchCond20,
+    /// The A32 sequence `movw rd, #lo; movt rd, #hi; add rd, rd, pc` that
+    /// computes the address of a label: the immediates hold the byte offset
+    /// of the label from the `add`'s `pc` (the address of the `add` plus 8),
+    /// so the whole 32-bit range is reachable. 12 bytes.
+    A32LabelAddress,
+    /// The T32 sequence `movw rd, #lo; movt rd, #hi; add rd, pc` computing
+    /// the address of a label, relative to the `add`'s `pc` (its address plus
+    /// 4), with bit 0 set so that the result can be used by `bx`. 10 bytes.
+    T32LabelAddress,
 }
+
+/// The reach of a [`LabelUse::A32LabelAddress`] or [`LabelUse::T32LabelAddress`]
+/// in either direction: the whole `i32` range, minus some slack.
+const LABEL_ADDRESS_RANGE: CodeOffset = 0x7fff_f000;
 
 /// A `CodeSink` collecting halfwords.
 #[derive(Default)]
@@ -1035,6 +1125,19 @@ impl asm::CodeSink for HalfwordSink {
     }
 }
 
+/// A `CodeSink` collecting bytes.
+#[derive(Default)]
+struct ByteSink(SmallVec<[u8; 16]>);
+
+impl asm::CodeSink for ByteSink {
+    fn put4(&mut self, word: u32) {
+        self.0.extend_from_slice(&word.to_le_bytes());
+    }
+    fn put2(&mut self, half: u16) {
+        self.0.extend_from_slice(&half.to_le_bytes());
+    }
+}
+
 impl MachInstLabelUse for LabelUse {
     const ALIGN: CodeOffset = 4;
 
@@ -1046,6 +1149,7 @@ impl MachInstLabelUse for LabelUse {
             LabelUse::T32Branch24 => (1 << 24) - 2 - 4,
             // 21-bit signed offset, relative to the address plus 4.
             LabelUse::T32BranchCond20 => (1 << 20) - 2 - 4,
+            LabelUse::A32LabelAddress | LabelUse::T32LabelAddress => LABEL_ADDRESS_RANGE,
         }
     }
 
@@ -1054,11 +1158,16 @@ impl MachInstLabelUse for LabelUse {
             LabelUse::Branch26 => (1 << 23) * 4,
             LabelUse::T32Branch24 => (1 << 24) - 4,
             LabelUse::T32BranchCond20 => (1 << 20) - 4,
+            LabelUse::A32LabelAddress | LabelUse::T32LabelAddress => LABEL_ADDRESS_RANGE,
         }
     }
 
     fn patch_size(self) -> CodeOffset {
-        4
+        match self {
+            LabelUse::A32LabelAddress => 12,
+            LabelUse::T32LabelAddress => 10,
+            _ => 4,
+        }
     }
 
     fn patch(self, buffer: &mut [u8], use_offset: CodeOffset, label_offset: CodeOffset) {
@@ -1072,6 +1181,34 @@ impl MachInstLabelUse for LabelUse {
                 let insn = u32::from_le_bytes(buffer[0..4].try_into().unwrap());
                 let insn = (insn & 0xff00_0000) | imm24;
                 buffer[0..4].copy_from_slice(&insn.to_le_bytes());
+            }
+            LabelUse::A32LabelAddress => {
+                // `pc` reads as the `add` (the third instruction) plus 8.
+                let offset = label_offset as i64 - (use_offset as i64 + 8 + 8);
+                let offset = i32::try_from(offset).unwrap() as u32;
+                for (i, imm16) in [offset & 0xffff, offset >> 16].into_iter().enumerate() {
+                    let at = i * 4;
+                    let insn = u32::from_le_bytes(buffer[at..at + 4].try_into().unwrap());
+                    let insn = (insn & 0xfff0_f000) | ((imm16 >> 12) << 16) | (imm16 & 0xfff);
+                    buffer[at..at + 4].copy_from_slice(&insn.to_le_bytes());
+                }
+            }
+            LabelUse::T32LabelAddress => {
+                // `pc` reads as the `add` (after two wide instructions) plus
+                // 4. Setting bit 0 marks the result as a Thumb address.
+                let offset = label_offset as i64 - (use_offset as i64 + 8 + 4);
+                let offset = (i32::try_from(offset).unwrap() as u32) | 1;
+                for (i, imm16) in [offset & 0xffff, offset >> 16].into_iter().enumerate() {
+                    let at = i * 4;
+                    let hw1 = u16::from_le_bytes(buffer[at..at + 2].try_into().unwrap());
+                    let hw2 = u16::from_le_bytes(buffer[at + 2..at + 4].try_into().unwrap());
+                    let (imm4, i_bit) = ((imm16 >> 12) as u16 & 0xf, (imm16 >> 11) as u16 & 1);
+                    let (imm3, imm8) = ((imm16 >> 8) as u16 & 7, imm16 as u16 & 0xff);
+                    let hw1 = (hw1 & 0xfbf0) | (i_bit << 10) | imm4;
+                    let hw2 = (hw2 & 0x0f00) | (imm3 << 12) | imm8;
+                    buffer[at..at + 2].copy_from_slice(&hw1.to_le_bytes());
+                    buffer[at + 2..at + 4].copy_from_slice(&hw2.to_le_bytes());
+                }
             }
             LabelUse::T32Branch24 | LabelUse::T32BranchCond20 => {
                 // The Thumb PC reads as the instruction address plus 4.
@@ -1106,18 +1243,23 @@ impl MachInstLabelUse for LabelUse {
     }
 
     fn supports_veneer(self) -> bool {
-        matches!(self, LabelUse::T32BranchCond20)
+        matches!(
+            self,
+            LabelUse::Branch26 | LabelUse::T32Branch24 | LabelUse::T32BranchCond20
+        )
     }
 
     fn veneer_size(self) -> CodeOffset {
         match self {
-            LabelUse::T32BranchCond20 => Self::worst_case_veneer_size(),
+            LabelUse::Branch26 => 16,
+            LabelUse::T32Branch24 => 12,
+            LabelUse::T32BranchCond20 => 4,
             _ => unreachable!("{self:?} has no veneer"),
         }
     }
 
     fn worst_case_veneer_size() -> CodeOffset {
-        4
+        16
     }
 
     fn generate_veneer(
@@ -1125,16 +1267,30 @@ impl MachInstLabelUse for LabelUse {
         buffer: &mut [u8],
         veneer_offset: CodeOffset,
     ) -> (CodeOffset, LabelUse) {
-        let LabelUse::T32BranchCond20 = self else {
-            unreachable!("{self:?} has no veneer");
+        let mut sink = ByteSink::default();
+        let kind = match self {
+            // An unconditional `b.w`, which has a longer range.
+            LabelUse::T32BranchCond20 => {
+                asm::branch::B { offset: 0 }.encode(asm::Mode::T32, &mut sink);
+                LabelUse::T32Branch24
+            }
+            // Compute the address in `ip`: the register allocator doesn't use
+            // it, and the ABI allows such veneers to change it in calls.
+            LabelUse::Branch26 | LabelUse::T32Branch24 => {
+                let (mode, kind) = match self {
+                    LabelUse::Branch26 => (asm::Mode::A32, LabelUse::A32LabelAddress),
+                    _ => (asm::Mode::T32, LabelUse::T32LabelAddress),
+                };
+                let ip = asm::Gpr(12);
+                asm::mov::Movw { rd: ip, imm16: 0 }.encode(mode, &mut sink);
+                asm::mov::Movt { rd: ip, imm16: 0 }.encode(mode, &mut sink);
+                asm::dp::AddPc { rd: ip }.encode(mode, &mut sink);
+                asm::branch::Bx { rm: ip }.encode(mode, &mut sink);
+                kind
+            }
+            _ => unreachable!("{self:?} has no veneer"),
         };
-        // An unconditional `b.w`, which has a longer range.
-        let mut sink = HalfwordSink::default();
-        asm::branch::B { offset: 0 }.encode(asm::Mode::T32, &mut sink);
-        for (bytes, half) in buffer.chunks_exact_mut(2).zip(sink.0) {
-            bytes.copy_from_slice(&half.to_le_bytes());
-        }
-        let kind = LabelUse::T32Branch24;
+        buffer.copy_from_slice(&sink.0);
         (veneer_offset, kind)
     }
 
@@ -1144,6 +1300,18 @@ impl MachInstLabelUse for LabelUse {
             Reloc::Arm32ThumbCall => Some(LabelUse::T32Branch24),
             _ => None,
         }
+    }
+}
+
+/// The `; b <continuation>; catch [...]` suffix of a `try_call`.
+fn pretty_print_try_call(info: Option<&TryCallInfo>) -> String {
+    match info {
+        Some(info) => alloc::format!(
+            "; b {:?}; catch [{}]",
+            info.continuation,
+            info.pretty_print_dests()
+        ),
+        None => String::new(),
     }
 }
 

@@ -1,0 +1,188 @@
+test compile precise-output
+set unwind_info=false
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+
+;; The check traps (`udf`) when `sp` is below the limit.
+function %trap(i32 vmctx) {
+    gv0 = vmctx
+    gv1 = load.i32 notrap aligned gv0
+    gv2 = load.i32 notrap aligned gv1+8
+    stack_limit = gv2
+    fn0 = %foo()
+block0(v0: i32):
+    call fn0()
+    return
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   ldr ip, [r0, #0]
+;   ldr ip, [ip, #8]
+;   add ip, ip, #8
+;   cmp sp, ip
+;   bhs 1f ; udf ; 1: ; stk_ovf
+; block0:
+;   load_ext_name r0, TestCase(%foo) + 0
+;   blx r0
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {fp, lr}
+;   mov fp, sp
+;   ldr ip, [r0]
+;   ldr ip, [ip, #8]
+;   add ip, ip, #8
+;   cmp sp, ip
+;   bhs #0x20
+;   udf #0 ; trap: stk_ovf
+; block1: ; offset 0x20
+;   ldr r0, [pc]
+;   b #0x2c
+;   andeq r0, r0, r0 ; reloc_external Abs4 %foo 0
+;   blx r0
+;   pop {fp, pc}
+
+;; A big frame: the limit is increased by the frame size first.
+function %trap_big(i32 vmctx) {
+    gv0 = vmctx
+    gv1 = load.i32 notrap aligned gv0
+    gv2 = load.i32 notrap aligned gv1+8
+    stack_limit = gv2
+    ss0 = explicit_slot 5000
+    fn0 = %foo()
+block0(v0: i32):
+    call fn0()
+    return
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   ldr ip, [r0, #0]
+;   ldr ip, [ip, #8]
+;   add ip, ip, #144
+;   add ip, ip, #4864
+;   cmp sp, ip
+;   bhs 1f ; udf ; 1: ; stk_ovf
+;   sub sp, sp, #5000
+; block0:
+;   load_ext_name r0, TestCase(%foo) + 0
+;   blx r0
+;   add sp, sp, #5000
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {fp, lr}
+;   mov fp, sp
+;   ldr ip, [r0]
+;   ldr ip, [ip, #8]
+;   add ip, ip, #0x90
+;   add ip, ip, #0x1300
+;   cmp sp, ip
+;   bhs #0x24
+;   udf #0 ; trap: stk_ovf
+;   movw ip, #0x1388
+;   sub sp, sp, ip
+; block1: ; offset 0x2c
+;   ldr r0, [pc]
+;   b #0x38
+;   andeq r0, r0, r0 ; reloc_external Abs4 %foo 0
+;   blx r0
+;   movw ip, #0x1388
+;   add sp, sp, ip
+;   pop {fp, pc}
+
+;; With a handler the check precedes the frame setup and tail-calls it.
+function %handler(i32 vmctx) tail {
+    gv0 = vmctx
+    gv1 = load.i32 notrap aligned gv0
+    gv2 = load.i32 notrap aligned gv1+8
+    stack_limit = gv2, handler = fn1
+    fn0 = %foo()
+    fn1 = colocated %overflow(i32 vmctx) tail
+block0(v0: i32):
+    call fn0()
+    return
+}
+
+; VCode:
+;   ldr ip, [r0, #0]
+;   ldr ip, [ip, #8]
+;   add ip, ip, #16
+;   cmp sp, ip ; blo TestCase(%overflow)
+;   push {fp, lr}
+;   mov fp, sp
+; block0:
+;   load_ext_name r0, TestCase(%foo) + 0
+;   blx r0
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ldr ip, [r0]
+;   ldr ip, [ip, #8]
+;   add ip, ip, #0x10
+;   cmp sp, ip
+;   blo #0x18 ; reloc_external Call %overflow 0
+;   push {fp, lr}
+;   mov fp, sp
+; block1: ; offset 0x1c
+;   ldr r0, [pc]
+;   b #0x28
+;   andeq r0, r0, r0 ; reloc_external Abs4 %foo 0
+;   blx r0
+;   pop {fp, pc}
+
+function %handler_big(i32 vmctx) tail {
+    gv0 = vmctx
+    gv1 = load.i32 notrap aligned gv0
+    gv2 = load.i32 notrap aligned gv1+8
+    stack_limit = gv2, handler = fn1
+    ss0 = explicit_slot 5000
+    fn0 = %foo()
+    fn1 = colocated %overflow(i32 vmctx) tail
+block0(v0: i32):
+    call fn0()
+    return
+}
+
+; VCode:
+;   ldr ip, [r0, #0]
+;   ldr ip, [ip, #8]
+;   add ip, ip, #152
+;   add ip, ip, #4864
+;   cmp sp, ip ; blo TestCase(%overflow)
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #5000
+; block0:
+;   load_ext_name r0, TestCase(%foo) + 0
+;   blx r0
+;   add sp, sp, #5000
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ldr ip, [r0]
+;   ldr ip, [ip, #8]
+;   add ip, ip, #0x98
+;   add ip, ip, #0x1300
+;   cmp sp, ip
+;   blo #0x1c ; reloc_external Call %overflow 0
+;   push {fp, lr}
+;   mov fp, sp
+;   movw ip, #0x1388
+;   sub sp, sp, ip
+; block1: ; offset 0x28
+;   ldr r0, [pc]
+;   b #0x34
+;   andeq r0, r0, r0 ; reloc_external Abs4 %foo 0
+;   blx r0
+;   movw ip, #0x1388
+;   add sp, sp, ip
+;   pop {fp, pc}
+
