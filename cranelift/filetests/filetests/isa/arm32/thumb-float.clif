@@ -84,11 +84,15 @@ block0(v0: i32):
 
 ; VCode:
 ; block0:
-;   vldr d0, [r0, #16]
+;   ldr r2, [r0, #16]
+;   ldr r0, [r0, #20]
+;   vmov d0, r2, r0
 ;   bx lr
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   vldr d0, [r0, #0x10]
+;   ldr.w r2, [r0, #0x10]
+;   ldr.w r0, [r0, #0x14]
+;   vmov d0, r2, r0
 ;   bx lr
 

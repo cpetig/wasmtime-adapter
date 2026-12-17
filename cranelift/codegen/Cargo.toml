@@ -57,6 +57,11 @@ env_logger = { workspace = true }
 proptest = { workspace = true }
 mutatis = { workspace = true }
 
+# The arm32 backend is the host backend (selected by `build.rs` without a
+# Cargo feature) on 32-bit Arm, which therefore needs its assembler.
+[target.'cfg(target_arch = "arm")'.dependencies]
+cranelift-assembler-arm32 = { workspace = true }
+
 [build-dependencies]
 cranelift-codegen-meta = { path = "meta", version = "0.140.0-dev" }
 cranelift-isle = { path = "../isle/isle", version = "=0.140.0-dev" }

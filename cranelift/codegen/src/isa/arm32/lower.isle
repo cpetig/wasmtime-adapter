@@ -283,14 +283,22 @@
 
 ;; Priority 1 so the float result/value type wins over the integer load/store
 ;; rules (ISLE can't prove `$F32` disjoint from `fits_in_32`).
+;;
+;; `vldr`/`vstr` fault (SIGBUS on Linux) when the address isn't word-aligned,
+;; regardless of the system's unaligned-access setting, while Wasm (and CLIF
+;; without the `aligned` flag) allows any alignment. Plain `ldr`/`str` accept
+;; unaligned addresses, so go through the integer registers.
 (rule 1 (lower (load $F32 flags addr offset))
-  (fpu_load (FpuSize.F32) (amode addr offset)))
+  (mov_to_fpu32 (arm_load (amode addr offset) (LoadKind.Word))))
 (rule 1 (lower (load $F64 flags addr offset))
-  (fpu_load (FpuSize.F64) (amode addr offset)))
+  (mov_to_fpu64 (value_regs (arm_load (amode addr offset) (LoadKind.Word))
+                            (arm_load (amode_hi addr offset) (LoadKind.Word)))))
 (rule 1 (lower (store flags val @ (value_type $F32) addr offset))
-  (fpu_store (FpuSize.F32) (put_in_reg val) (amode addr offset)))
+  (arm_store (mov_from_fpu32 (put_in_reg val)) (amode addr offset) (StoreKind.Word)))
 (rule 1 (lower (store flags val @ (value_type $F64) addr offset))
-  (fpu_store (FpuSize.F64) (put_in_reg val) (amode addr offset)))
+  (let ((regs ValueRegs (mov_from_fpu64 (put_in_reg val)))
+        (_ InstOutput (arm_store (vr_lo regs) (amode addr offset) (StoreKind.Word))))
+    (arm_store (vr_hi regs) (amode_hi addr offset) (StoreKind.Word))))
 
 ;; Float comparisons.
 (rule (lower (fcmp _ cc a @ (value_type $F32) b))
@@ -626,6 +634,10 @@
 ;; Address of a function symbol.
 (rule (lower (func_addr _ (func_ref_data _ name _dist _)))
   (load_ext_name name 0))
+
+;; A function in the same image is addressed position-independently.
+(rule 1 (lower (func_addr _ (func_ref_data _ name (RelocDistance.Near) _)))
+  (load_ext_name_near name))
 
 ;; Address of a data/global symbol (plus a constant byte offset).
 (rule (lower (symbol_value _ (symbol_value_data name _dist offset)))

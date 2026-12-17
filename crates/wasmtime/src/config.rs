@@ -3252,9 +3252,15 @@ impl Config {
         // commits its stacks, but it's also a good idea on other
         // platforms to ensure guard pages are hit for large frame
         // sizes.
-        self.compiler_config_mut()
-            .flags
-            .insert("enable_probestack".into(), UserSpecified::No);
+        //
+        // FIXME: Cranelift's 32-bit Arm backend doesn't implement stack
+        // probes yet. Wasm stack overflow is detected by explicit stack limit
+        // checks in function prologues regardless.
+        if !matches!(target.architecture, target_lexicon::Architecture::Arm(_)) {
+            self.compiler_config_mut()
+                .flags
+                .insert("enable_probestack".into(), UserSpecified::No);
+        }
 
         // The current wasm multivalue implementation depends on this.
         // FIXME(#9510) handle this in wasmtime-cranelift instead.
@@ -5070,6 +5076,25 @@ fn detect_host_feature(feature: &str) -> Option<bool> {
             "vxrs_ext2" => Some(get_facility_bit(148)),
             "vxrs_ext3" => Some(get_facility_bit(198)),
 
+            _ => None,
+        };
+    }
+
+    // 32-bit Arm on Linux: consult the hardware capabilities from the auxiliary
+    // vector (bit positions from `arch/arm/include/uapi/asm/hwcap.h`).
+    #[cfg(all(target_arch = "arm", target_os = "linux", feature = "runtime"))]
+    {
+        const HWCAP_NEON: usize = 1 << 12;
+        const HWCAP_IDIVA: usize = 1 << 17;
+        const HWCAP_IDIVT: usize = 1 << 18;
+        let (hwcap, _) = rustix::param::linux_hwcap();
+        return match feature {
+            "neon" => Some(hwcap & HWCAP_NEON != 0),
+            // Hardware divide is advertised separately for A32 and T32. The
+            // module's `thumb_mode` flag isn't visible here so accept either;
+            // all cores that have one of them in practice have both unless
+            // they're M/R-profile (Thumb-only), which don't run Linux.
+            "idiv" => Some(hwcap & (HWCAP_IDIVA | HWCAP_IDIVT) != 0),
             _ => None,
         };
     }

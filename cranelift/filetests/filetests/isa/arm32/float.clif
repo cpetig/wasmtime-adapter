@@ -104,12 +104,14 @@ block0(v0: i32):
 
 ; VCode:
 ; block0:
-;   vldr d0, [r0, #8]
+;   ldr r2, [r0, #8]
+;   vmov d0, r2
 ;   bx lr
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   vldr s0, [r0, #8]
+;   ldr r2, [r0, #8]
+;   vmov s0, r2
 ;   bx lr
 
 function %store_f64(i32, f64) {
@@ -120,12 +122,16 @@ block0(v0: i32, v1: f64):
 
 ; VCode:
 ; block0:
-;   vstr d0, [r0, #0]
+;   vmov r3, r1, d0
+;   str r3, [r0, #0]
+;   str r1, [r0, #4]
 ;   bx lr
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   vstr d0, [r0]
+;   vmov r3, r1, d0
+;   str r3, [r0]
+;   str r1, [r0, #4]
 ;   bx lr
 
 function %fcmp_one_f32(f32, f32) -> i8 {
