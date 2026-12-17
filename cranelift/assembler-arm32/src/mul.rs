@@ -28,7 +28,26 @@ impl Mul {
         )
     }
 }
-impl_encode!(Mul, a1, t2);
+impl Mul {
+    /// 16-bit encoding T1 (`muls rdm, rn, rdm`): sets the flags, so only in
+    /// [`Mode::T32NarrowFlagsDead`](crate::Mode::T32NarrowFlagsDead).
+    fn narrow(&self, flags_dead: bool) -> Option<u16> {
+        if !flags_dead || !self.rd.is_low() {
+            return None;
+        }
+        let other = if self.rd == self.rm {
+            self.rn
+        } else if self.rd == self.rn {
+            self.rm
+        } else {
+            return None;
+        };
+        other
+            .is_low()
+            .then(|| (0x4340 | (other.bits() << 3) | self.rd.bits()) as u16)
+    }
+}
+impl_encode!(Mul, a1, t2, narrow narrow);
 
 /// `mla rd, rn, rm, ra` (`rd = rn * rm + ra`) -- MLA, ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]

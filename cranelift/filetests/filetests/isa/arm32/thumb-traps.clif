@@ -15,8 +15,8 @@ block0(v0: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   cmp.w r0, #0
-;   beq.w #0xa
+;   cmp r0, #0
+;   beq.w #8
 ;   udf #0 ; trap: user1
 ;   bx lr
 
@@ -34,8 +34,8 @@ block0(v0: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   cmp.w r0, #0
-;   bne.w #0xa
+;   cmp r0, #0
+;   bne.w #8
 ;   udf #0 ; trap: user1
 ;   bx lr
 
@@ -73,9 +73,9 @@ block0(v0: i16):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   uxth.w r2, r0
-;   cmp.w r2, #0
-;   bne.w #0xe
+;   uxth r2, r0
+;   cmp r2, #0
+;   bne.w #0xa
 ;   udf #0 ; trap: user1
 ;   bx lr
 
@@ -114,8 +114,8 @@ block0(v0: i32, v1: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   cmp.w r0, r1
-;   bhs.w #0xa
+;   cmp r0, r1
+;   bhs.w #8
 ;   udf #0 ; trap: heap_oob
 ;   bx lr
 
@@ -138,8 +138,8 @@ block0(v0: i64, v1: i64):
 ; block0: ; offset 0x0
 ;   eor.w r0, r0, r2
 ;   eor.w r1, r1, r3
-;   orrs.w r0, r0, r1
-;   beq.w #0x12
+;   orrs r0, r1
+;   beq.w #0x10
 ;   udf #0 ; trap: heap_oob
 ;   bx lr
 
@@ -159,8 +159,8 @@ block0(v0: i32, v1: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   cmp.w r1, #0
-;   bne.w #0xa
+;   cmp r1, #0
+;   bne.w #8
 ;   udf #0 ; trap: int_divz
 ;   udiv r2, r0, r1
 ;   mls r0, r2, r1, r0
@@ -182,8 +182,8 @@ block0(v0: i32, v1: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   cmp.w r1, #0
-;   bne.w #0xa
+;   cmp r1, #0
+;   bne.w #8
 ;   udf #0 ; trap: int_divz
 ;   sdiv r2, r0, r1
 ;   mls r0, r2, r1, r0
@@ -210,10 +210,10 @@ block0:
 ; block0: ; offset 0x0
 ;   push.w {fp, lr}
 ;   mov fp, sp
-;   sub.w sp, sp, #0x10
-; block1: ; offset 0xa
-;   add.w r0, sp, #8
-;   add.w sp, sp, #0x10
+;   sub sp, #0x10
+; block1: ; offset 0x8
+;   add r0, sp, #8
+;   add sp, #0x10
 ;   pop.w {fp, lr}
 ;   bx lr
 

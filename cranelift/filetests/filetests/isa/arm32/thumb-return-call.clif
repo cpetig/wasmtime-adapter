@@ -148,28 +148,28 @@ block0(v0: i32):
 ; block0: ; offset 0x0
 ;   push.w {fp, lr}
 ;   mov fp, sp
-;   sub.w sp, sp, #0x10
+;   sub sp, #0x10
 ;   ldr.w ip, [sp, #0x10]
 ;   str.w ip, [sp]
 ;   str.w lr, [sp, #4]
 ;   mov fp, sp
-;   sub.w sp, sp, #0x18
-;   str.w r4, [sp, #0x14]
-;   str.w r5, [sp, #0x10]
-;   str.w r6, [sp, #0xc]
-;   str.w r7, [sp, #8]
+;   sub sp, #0x18
+;   str r4, [sp, #0x14]
+;   str r5, [sp, #0x10]
+;   str r6, [sp, #0xc]
+;   str r7, [sp, #8]
 ;   str.w r8, [sp, #4]
-; block1: ; offset 0x30
+; block1: ; offset 0x24
 ;   mov r4, r0
 ;   nop
 ;   ldr.w r0, [pc, #4]
-;   b.w #0x40
+;   b.w #0x34
 ;   movs r0, r0 ; reloc_external Abs4 %h 0
 ;   movs r0, r0
 ;   blx r0
 ;   mov r5, r0
 ;   ldr.w r0, [pc, #4]
-;   b.w #0x50
+;   b.w #0x44
 ;   movs r0, r0 ; reloc_external Abs4 %h 0
 ;   movs r0, r0
 ;   blx r0
@@ -180,7 +180,7 @@ block0(v0: i32):
 ;   add.w r6, r5, r4
 ;   nop
 ;   ldr.w r0, [pc, #4]
-;   b.w #0x6c
+;   b.w #0x60
 ;   movs r0, r0 ; reloc_external Abs4 %h 0
 ;   movs r0, r0
 ;   blx r0
@@ -188,24 +188,24 @@ block0(v0: i32):
 ;   add.w r2, r6, r1
 ;   add.w r1, r2, r0
 ;   ldr.w r7, [pc, #4]
-;   b.w #0x84
+;   b.w #0x78
 ;   movs r0, r0 ; reloc_external Abs4 %g 0
 ;   movs r0, r0
-;   str.w r6, [sp, #0x20]
-;   str.w r0, [sp, #0x24]
-;   str.w r2, [sp, #0x28]
-;   str.w r1, [sp, #0x2c]
+;   str r6, [sp, #0x20]
+;   str r0, [sp, #0x24]
+;   str r2, [sp, #0x28]
+;   str r1, [sp, #0x2c]
 ;   mov r3, r8
 ;   mov r2, r4
 ;   mov r0, r1
 ;   mov r1, r5
 ;   mov lr, r7
-;   ldr.w r4, [sp, #0x14]
-;   ldr.w r5, [sp, #0x10]
-;   ldr.w r6, [sp, #0xc]
-;   ldr.w r7, [sp, #8]
+;   ldr r4, [sp, #0x14]
+;   ldr r5, [sp, #0x10]
+;   ldr r6, [sp, #0xc]
+;   ldr r7, [sp, #8]
 ;   ldr.w r8, [sp, #4]
-;   add.w sp, sp, #0x18
+;   add sp, #0x18
 ;   mov ip, lr
 ;   pop.w {fp, lr}
 ;   bx ip
@@ -270,28 +270,28 @@ block0(v0: i32, v7: i32):
 ; block0: ; offset 0x0
 ;   push.w {fp, lr}
 ;   mov fp, sp
-;   sub.w sp, sp, #0x10
+;   sub sp, #0x10
 ;   ldr.w ip, [sp, #0x10]
 ;   str.w ip, [sp]
 ;   str.w lr, [sp, #4]
 ;   mov fp, sp
-;   sub.w sp, sp, #0x18
-;   str.w r4, [sp, #0x14]
-;   str.w r5, [sp, #0x10]
-;   str.w r6, [sp, #0xc]
-;   str.w r7, [sp, #8]
+;   sub sp, #0x18
+;   str r4, [sp, #0x14]
+;   str r5, [sp, #0x10]
+;   str r6, [sp, #0xc]
+;   str r7, [sp, #8]
 ;   str.w r8, [sp, #4]
-; block1: ; offset 0x30
+; block1: ; offset 0x24
 ;   mov r4, r0
 ;   mov r7, r1
 ;   ldr.w r0, [pc, #4]
-;   b.w #0x40
+;   b.w #0x34
 ;   movs r0, r0 ; reloc_external Abs4 %h 0
 ;   movs r0, r0
 ;   blx r0
 ;   mov r5, r0
 ;   ldr.w r0, [pc, #4]
-;   b.w #0x50
+;   b.w #0x44
 ;   movs r0, r0 ; reloc_external Abs4 %h 0
 ;   movs r0, r0
 ;   blx r0
@@ -302,29 +302,29 @@ block0(v0: i32, v7: i32):
 ;   add.w r6, r5, r4
 ;   nop
 ;   ldr.w r0, [pc, #4]
-;   b.w #0x6c
+;   b.w #0x60
 ;   movs r0, r0 ; reloc_external Abs4 %h 0
 ;   movs r0, r0
 ;   blx r0
 ;   mov r1, r8
 ;   add.w r2, r6, r1
 ;   add.w r1, r2, r0
-;   str.w r6, [sp, #0x20]
-;   str.w r0, [sp, #0x24]
-;   str.w r2, [sp, #0x28]
-;   str.w r1, [sp, #0x2c]
+;   str r6, [sp, #0x20]
+;   str r0, [sp, #0x24]
+;   str r2, [sp, #0x28]
+;   str r1, [sp, #0x2c]
 ;   mov r3, r8
 ;   mov r2, r4
 ;   mov r4, r7
 ;   mov r0, r1
 ;   mov r1, r5
 ;   mov lr, r4
-;   ldr.w r4, [sp, #0x14]
-;   ldr.w r5, [sp, #0x10]
-;   ldr.w r6, [sp, #0xc]
-;   ldr.w r7, [sp, #8]
+;   ldr r4, [sp, #0x14]
+;   ldr r5, [sp, #0x10]
+;   ldr r6, [sp, #0xc]
+;   ldr r7, [sp, #8]
 ;   ldr.w r8, [sp, #4]
-;   add.w sp, sp, #0x18
+;   add sp, #0x18
 ;   mov ip, lr
 ;   pop.w {fp, lr}
 ;   bx ip
@@ -360,27 +360,27 @@ block0(v0: i32, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32):
 ; block0: ; offset 0x0
 ;   push.w {fp, lr}
 ;   mov fp, sp
-;   sub.w sp, sp, #0x10
-;   str.w r4, [sp, #0xc]
-;   str.w r5, [sp, #8]
+;   sub sp, #0x10
+;   str r4, [sp, #0xc]
+;   str r5, [sp, #8]
 ;   str.w sb, [sp, #4]
-; block1: ; offset 0x16
+; block1: ; offset 0x10
 ;   mov sb, r0
-;   ldr.w r5, [sp, #0x18]
-;   ldr.w r0, [sp, #0x1c]
-;   str.w r1, [sp, #0x18]
+;   ldr r5, [sp, #0x18]
+;   ldr r0, [sp, #0x1c]
+;   str r1, [sp, #0x18]
 ;   mov r1, sb
-;   str.w r1, [sp, #0x1c]
+;   str r1, [sp, #0x1c]
 ;   mov r4, r2
 ;   mov r2, r3
 ;   mov r3, r4
 ;   mov r1, r5
-;   ldr.w r4, [sp, #0xc]
-;   ldr.w r5, [sp, #8]
+;   ldr r4, [sp, #0xc]
+;   ldr r5, [sp, #8]
 ;   ldr.w sb, [sp, #4]
-;   add.w sp, sp, #0x10
+;   add sp, #0x10
 ;   pop.w {fp, lr}
-;   b.w #0x4a ; reloc_external Call %callee_stack 0
+;   b.w #0x36 ; reloc_external Call %callee_stack 0
 
 function %float_args(f32, f64) -> f64 tail {
     fn0 = colocated %callee_f(f32, f64) -> f64 tail

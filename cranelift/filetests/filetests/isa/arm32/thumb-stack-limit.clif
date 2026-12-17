@@ -36,10 +36,11 @@ block0(v0: i32):
 ;   ldr.w ip, [r0]
 ;   ldr.w ip, [ip, #8]
 ;   add.w ip, ip, #8
-;   cmp.w sp, ip
-;   bhs.w #0x1c
+;   cmp sp, ip
+;   bhs.w #0x1a
 ;   udf #0 ; trap: stk_ovf
-; block1: ; offset 0x1c
+; block1: ; offset 0x1a
+;   nop
 ;   ldr.w r0, [pc, #4]
 ;   b.w #0x28
 ;   movs r0, r0 ; reloc_external Abs4 %foo 0
@@ -86,12 +87,13 @@ block0(v0: i32):
 ;   ldr.w ip, [ip, #8]
 ;   add.w ip, ip, #0x90
 ;   add.w ip, ip, #0x1300
-;   cmp.w sp, ip
-;   bhs.w #0x20
+;   cmp sp, ip
+;   bhs.w #0x1e
 ;   udf #0 ; trap: stk_ovf
 ;   movw ip, #0x1388
 ;   sub.w sp, sp, ip
-; block1: ; offset 0x28
+; block1: ; offset 0x26
+;   nop
 ;   ldr.w r0, [pc, #4]
 ;   b.w #0x34
 ;   movs r0, r0 ; reloc_external Abs4 %foo 0
@@ -133,15 +135,14 @@ block0(v0: i32):
 ;   ldr.w ip, [r0]
 ;   ldr.w ip, [ip, #8]
 ;   add.w ip, ip, #0x10
-;   cmp.w sp, ip
-;   bhs.w #0x18
-;   b.w #0x18 ; reloc_external Call %overflow 0
+;   cmp sp, ip
+;   bhs.w #0x16
+;   b.w #0x16 ; reloc_external Call %overflow 0
 ;   push.w {fp, lr}
 ;   mov fp, sp
-; block1: ; offset 0x1e
-;   nop
+; block1: ; offset 0x1c
 ;   ldr.w r0, [pc, #4]
-;   b.w #0x2c
+;   b.w #0x28
 ;   movs r0, r0 ; reloc_external Abs4 %foo 0
 ;   movs r0, r0
 ;   blx r0
@@ -183,17 +184,16 @@ block0(v0: i32):
 ;   ldr.w ip, [ip, #8]
 ;   add.w ip, ip, #0x98
 ;   add.w ip, ip, #0x1300
-;   cmp.w sp, ip
-;   bhs.w #0x1c
-;   b.w #0x1c ; reloc_external Call %overflow 0
+;   cmp sp, ip
+;   bhs.w #0x1a
+;   b.w #0x1a ; reloc_external Call %overflow 0
 ;   push.w {fp, lr}
 ;   mov fp, sp
 ;   movw ip, #0x1388
 ;   sub.w sp, sp, ip
-; block1: ; offset 0x2a
-;   nop
+; block1: ; offset 0x28
 ;   ldr.w r0, [pc, #4]
-;   b.w #0x38
+;   b.w #0x34
 ;   movs r0, r0 ; reloc_external Abs4 %foo 0
 ;   movs r0, r0
 ;   blx r0

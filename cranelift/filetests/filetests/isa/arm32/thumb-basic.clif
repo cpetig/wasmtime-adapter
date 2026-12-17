@@ -14,7 +14,7 @@ block0(v0: i32, v1: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   add.w r0, r0, r1
+;   add r0, r1
 ;   bx lr
 
 function %imms(i32) -> i32 {
@@ -44,7 +44,7 @@ block0(v0: i32):
 ;   movt r1, #0x1234
 ;   eor.w r0, r0, r1
 ;   movw r1, #0xfff
-;   add.w r0, r0, r1
+;   add r0, r1
 ;   bx lr
 
 function %i64add(i64, i64) -> i64 {
@@ -68,7 +68,7 @@ block0(v0: i64, v1: i64):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   adds.w r0, r0, r2
+;   adds r0, r0, r2
 ;   adc.w r2, r1, r3
 ;   lsl.w r3, r0, #5
 ;   lsl.w r2, r2, #5
@@ -98,10 +98,10 @@ block0(v0: i32, v1: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   ldr.w r2, [r0, #8]
+;   ldr r2, [r0, #8]
 ;   ldrb.w r0, [r0, #0xfa0]
-;   uxtb.w r0, r0
-;   add.w r0, r2, r0
+;   uxtb r0, r0
+;   add r0, r2
 ;   str r0, [r1, #-0x10]
 ;   bx lr
 
@@ -142,10 +142,10 @@ block0(v0: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   add.w r0, r0, r0
+;   add r0, r0
 ;   movw r1, #0 ; reloc_external Arm32ThumbPCRelAddr %g 0
 ;   movt r1, #0
 ;   add r1, pc
-;   add.w r0, r0, r1
+;   add r0, r1
 ;   bx lr
 

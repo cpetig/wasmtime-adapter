@@ -80,17 +80,17 @@ block0(v0: i64):
 ; block0: ; offset 0x0
 ;   push.w {fp, lr}
 ;   mov fp, sp
-;   sub.w sp, sp, #0x10
-;   str.w r4, [sp, #0xc]
-;   str.w r7, [sp, #8]
+;   sub sp, #0x10
+;   str r4, [sp, #0xc]
+;   str r7, [sp, #8]
 ;   str.w sb, [sp, #4]
-; block1: ; offset 0x16
+; block1: ; offset 0x10
 ;   ubfx r3, r0, #0, #0xb
 ;   mov.w r2, #0
 ;   mov.w r7, #0x800
 ;   bic sb, r0, #0x700
 ;   bic r4, sb, #0xff
-;   cmp.w r3, #0
+;   cmp r3, #0
 ;   mov r3, r2
 ;   it ne
 ;   movne r3, r7
@@ -111,10 +111,10 @@ block0(v0: i64):
 ;   vmul.f64 d0, d0, d2
 ;   vadd.f64 d0, d0, d1
 ;   vcvt.f32.f64 s0, d0
-;   ldr.w r4, [sp, #0xc]
-;   ldr.w r7, [sp, #8]
+;   ldr r4, [sp, #0xc]
+;   ldr r7, [sp, #8]
 ;   ldr.w sb, [sp, #4]
-;   add.w sp, sp, #0x10
+;   add sp, #0x10
 ;   pop.w {fp, lr}
 ;   bx lr
 
@@ -258,7 +258,7 @@ block0(v0: f64):
 ;   vmov r0, s0
 ;   eor.w r0, r0, r2
 ;   eor.w r1, r1, r2
-;   subs.w r0, r0, r2
+;   subs r0, r0, r2
 ;   sbc.w r1, r1, r2
 ;   bx lr
 
@@ -359,10 +359,10 @@ block0(v0: f64):
 ; block0: ; offset 0x0
 ;   push.w {fp, lr}
 ;   mov fp, sp
-;   sub.w sp, sp, #8
-;   str.w r4, [sp, #4]
-;   str.w r5, [sp]
-; block1: ; offset 0x12
+;   sub sp, #8
+;   str r4, [sp, #4]
+;   str r5, [sp]
+; block1: ; offset 0xc
 ;   vmov r2, r3, d0
 ;   asr.w r5, r3, #0x1f
 ;   vabs.f64 d7, d0
@@ -386,7 +386,7 @@ block0(v0: f64):
 ;   mvn r0, #0x80000000
 ;   eor.w r3, r0, r5
 ;   mvn.w r4, r5
-;   cmp.w r1, #0
+;   cmp r1, #0
 ;   mov r0, r2
 ;   it lt
 ;   movlt r0, r4
@@ -395,11 +395,11 @@ block0(v0: f64):
 ;   movlt r2, r3
 ;   eor.w r0, r0, r5
 ;   eor.w r1, r2, r5
-;   subs.w r0, r0, r5
+;   subs r0, r0, r5
 ;   sbc.w r1, r1, r5
-;   ldr.w r4, [sp, #4]
-;   ldr.w r5, [sp]
-;   add.w sp, sp, #8
+;   ldr r4, [sp, #4]
+;   ldr r5, [sp]
+;   add sp, #8
 ;   pop.w {fp, lr}
 ;   bx lr
 

@@ -214,7 +214,7 @@ impl TargetIsa for Arm32Backend {
         use capstone::prelude::*;
         let mode = match self.mode {
             asm::Mode::A32 => arch::arm::ArchMode::Arm,
-            asm::Mode::T32 => arch::arm::ArchMode::Thumb,
+            _ => arch::arm::ArchMode::Thumb,
         };
         let mut cs = Capstone::new().arm().mode(mode).build()?;
         cs.set_skipdata(true)?;

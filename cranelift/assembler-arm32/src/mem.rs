@@ -16,7 +16,7 @@ fn sign_and_magnitude(offset: i32) -> (u32, u32) {
 pub fn ldr_offset_encodable(offset: i32, mode: Mode) -> bool {
     match mode {
         Mode::A32 => offset.unsigned_abs() < 4096,
-        Mode::T32 => (-255..4096).contains(&offset),
+        _ => (-255..4096).contains(&offset),
     }
 }
 
@@ -25,7 +25,7 @@ pub fn ldr_offset_encodable(offset: i32, mode: Mode) -> bool {
 pub fn half_offset_encodable(offset: i32, mode: Mode) -> bool {
     match mode {
         Mode::A32 => offset.unsigned_abs() < 256,
-        Mode::T32 => (-255..4096).contains(&offset),
+        _ => (-255..4096).contains(&offset),
     }
 }
 
@@ -84,7 +84,15 @@ impl LdrImm {
         t32_mem_imm(b12, b8, self.rt, self.rn, self.offset)
     }
 }
-impl_encode!(LdrImm, a1, t3);
+impl LdrImm {
+    /// 16-bit encodings: T1 (`ldr`/`ldrb` low register base, 5-bit scaled
+    /// offset) and T2 (`ldr` sp-relative, 8-bit word offset). They do not
+    /// touch the flags.
+    fn narrow(&self, _flags_dead: bool) -> Option<u16> {
+        narrow_mem_imm(self.byte, true, self.rt, self.rn, self.offset)
+    }
+}
+impl_encode!(LdrImm, a1, t3, narrow narrow);
 
 /// `str{b} rt, [rn, #+/-imm12]` -- STR/STRB (immediate, offset), ARM ARM
 /// encoding A1; T32 as for [`LdrImm`].
@@ -117,7 +125,37 @@ impl StrImm {
         t32_mem_imm(b12, b8, self.rt, self.rn, self.offset)
     }
 }
-impl_encode!(StrImm, a1, t3);
+impl StrImm {
+    /// 16-bit encodings, as for [`LdrImm`].
+    fn narrow(&self, _flags_dead: bool) -> Option<u16> {
+        narrow_mem_imm(self.byte, false, self.rt, self.rn, self.offset)
+    }
+}
+impl_encode!(StrImm, a1, t3, narrow narrow);
+
+/// The 16-bit `ldr`/`str`/`ldrb`/`strb rt, [rn, #offset]` encodings.
+fn narrow_mem_imm(byte: bool, load: bool, rt: Gpr, rn: Gpr, offset: i32) -> Option<u16> {
+    if !rt.is_low() || offset < 0 {
+        return None;
+    }
+    let off = offset as u32;
+    if byte {
+        // LDRB/STRB T1: imm5, unscaled.
+        if rn.is_low() && off < 32 {
+            let base: u32 = if load { 0x7800 } else { 0x7000 };
+            return Some((base | (off << 6) | (rn.bits() << 3) | rt.bits()) as u16);
+        }
+    } else if rn.is_low() && off % 4 == 0 && off < 128 {
+        // LDR/STR T1: imm5 scaled by 4.
+        let base: u32 = if load { 0x6800 } else { 0x6000 };
+        return Some((base | ((off / 4) << 6) | (rn.bits() << 3) | rt.bits()) as u16);
+    } else if rn == Gpr::SP && off % 4 == 0 && off < 1024 {
+        // LDR/STR T2 (sp-relative): imm8 scaled by 4.
+        let base: u32 = if load { 0x9800 } else { 0x9000 };
+        return Some((base | (rt.bits() << 8) | (off / 4)) as u16);
+    }
+    None
+}
 
 fn ldr_str_imm(load: bool, byte: bool, rt: Gpr, rn: Gpr, offset: i32) -> u32 {
     let (u_bit, mag) = sign_and_magnitude(offset);
@@ -162,7 +200,14 @@ impl LdrReg {
         )
     }
 }
-impl_encode!(LdrReg, a1, t2);
+impl LdrReg {
+    /// 16-bit encoding T1 (low registers only).
+    fn narrow(&self, _flags_dead: bool) -> Option<u16> {
+        let base: u32 = if self.byte { 0x5c00 } else { 0x5800 };
+        narrow_mem_reg(base, self.rt, self.rn, self.rm)
+    }
+}
+impl_encode!(LdrReg, a1, t2, narrow narrow);
 
 /// `str{b} rt, [rn, rm]` -- STR/STRB (register), ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -193,7 +238,20 @@ impl StrReg {
         )
     }
 }
-impl_encode!(StrReg, a1, t2);
+impl StrReg {
+    /// 16-bit encoding T1 (low registers only).
+    fn narrow(&self, _flags_dead: bool) -> Option<u16> {
+        let base: u32 = if self.byte { 0x5400 } else { 0x5000 };
+        narrow_mem_reg(base, self.rt, self.rn, self.rm)
+    }
+}
+impl_encode!(StrReg, a1, t2, narrow narrow);
+
+/// A 16-bit register-offset load/store (`base | rm << 6 | rn << 3 | rt`).
+fn narrow_mem_reg(base: u32, rt: Gpr, rn: Gpr, rm: Gpr) -> Option<u16> {
+    (rt.is_low() && rn.is_low() && rm.is_low())
+        .then(|| (base | (rm.bits() << 6) | (rn.bits() << 3) | rt.bits()) as u16)
+}
 
 fn ldr_str_reg(load: bool, byte: bool, rt: Gpr, rn: Gpr, rm: Gpr) -> u32 {
     COND_AL
@@ -278,7 +336,21 @@ impl HalfImm {
         t32_mem_imm(b12, b8, self.rt, self.rn, self.offset)
     }
 }
-impl_encode!(HalfImm, a1, t2);
+impl HalfImm {
+    /// 16-bit encodings T1 of `ldrh`/`strh` (low registers, 5-bit offset
+    /// scaled by 2). `ldrsb`/`ldrsh` have no 16-bit immediate form.
+    fn narrow(&self, _flags_dead: bool) -> Option<u16> {
+        let base: u32 = match self.op {
+            HalfOp::Strh => 0x8000,
+            HalfOp::Ldrh => 0x8800,
+            HalfOp::Ldrsb | HalfOp::Ldrsh => return None,
+        };
+        let off = u32::try_from(self.offset).ok()?;
+        (self.rt.is_low() && self.rn.is_low() && off % 2 == 0 && off < 64)
+            .then(|| (base | ((off / 2) << 6) | (self.rn.bits() << 3) | self.rt.bits()) as u16)
+    }
+}
+impl_encode!(HalfImm, a1, t2, narrow narrow);
 
 /// `ldmia`/`stmia rn{!}, {reglist}` -- LDM/STM (increment after), ARM ARM
 /// encoding A1.
@@ -358,7 +430,14 @@ impl Push {
         }
     }
 }
-impl_encode!(Push, a1, t2);
+impl Push {
+    /// 16-bit encoding T1: `push {r0-r7, lr}`.
+    fn narrow(&self, _flags_dead: bool) -> Option<u16> {
+        (self.reg_list & !0x40ff == 0 && self.reg_list != 0)
+            .then(|| 0xb400 | ((self.reg_list >> 6) & 0x100) | (self.reg_list & 0xff))
+    }
+}
+impl_encode!(Push, a1, t2, narrow narrow);
 
 /// `pop {reglist}` (`ldmia sp!`) -- POP, ARM ARM encoding A1.
 #[derive(Clone, Copy, Debug)]
@@ -390,7 +469,14 @@ impl Pop {
         }
     }
 }
-impl_encode!(Pop, a1, t2);
+impl Pop {
+    /// 16-bit encoding T1: `pop {r0-r7, pc}`.
+    fn narrow(&self, _flags_dead: bool) -> Option<u16> {
+        (self.reg_list & !0x80ff == 0 && self.reg_list != 0)
+            .then(|| 0xbc00 | ((self.reg_list >> 7) & 0x100) | (self.reg_list & 0xff))
+    }
+}
+impl_encode!(Pop, a1, t2, narrow narrow);
 
 /// `ldr rt, [pc, #+/-imm12]` -- LDR (literal), ARM ARM encoding A1 / T2
 /// (32-bit). `offset` is the byte offset from the PC base: A32

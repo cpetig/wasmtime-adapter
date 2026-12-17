@@ -9,10 +9,16 @@
 //!
 //! T32 targets ARMv7-M / ARMv7E-M (e.g. Cortex-M4F with FPv4-SP) as well as
 //! ARMv7-A Thumb-2. Encodings are named after the ARM ARM (DDI 0406C /
-//! DDI 0403E) `T1`, `T2`, ... encodings. Wide (32-bit) encodings are used
-//! everywhere, so that sizes are predictable; a narrow 16-bit encoding is used
-//! only where it is the only sensible form (`IT`, `BX`, `BLX` register, `UDF
-//! #imm8`, register `MOV` since the wide one is unpredictable with `sp`).
+//! DDI 0403E) `T1`, `T2`, ... encodings. [`Mode::T32`] uses wide (32-bit)
+//! encodings everywhere, so that sizes are predictable; a narrow 16-bit
+//! encoding is used only where it is the only sensible form (`IT`, `BX`, `BLX`
+//! register, `UDF #imm8`, register `MOV` since the wide one is unpredictable
+//! with `sp`). [`Mode::T32Narrow`] additionally uses the 16-bit encoding of
+//! every form that has one with exactly the same effect, and
+//! [`Mode::T32NarrowFlagsDead`] those that also clobber the condition flags
+//! (most 16-bit data-processing encodings set them outside an `IT` block).
+//! The size of an instruction depends on its operands (low registers, small
+//! immediates) and on the mode only.
 //!
 //! A T32 instruction is emitted as halfwords, first (high) halfword first.
 //!
@@ -63,8 +69,54 @@ pub use regs::{Cond, DReg, FReg, Gpr, SReg};
 pub enum Mode {
     /// 32-bit Arm instructions (every instruction is one little-endian word).
     A32,
-    /// Thumb-2 instructions (one or two little-endian halfwords).
+    /// Thumb-2 instructions (one or two little-endian halfwords), using the
+    /// 32-bit form of each instruction except where the 16-bit one is the
+    /// only sensible choice (see the module docs).
     T32,
+    /// Thumb-2 like [`Mode::T32`], but using a 16-bit encoding wherever one
+    /// exists *and behaves exactly like the 32-bit one*: the condition flags
+    /// are touched exactly as by the 32-bit instruction (instructions that do
+    /// not say `s` leave them alone).
+    T32Narrow,
+    /// Like [`Mode::T32Narrow`], and in addition the 16-bit forms that
+    /// *clobber* the condition flags NZCV (most 16-bit data-processing
+    /// encodings set them outside an `IT` block) may be used for instructions
+    /// that do not ask for flags. The caller guarantees that no flag value is
+    /// live across the instruction, and that the instruction is not inside an
+    /// `IT` block.
+    T32NarrowFlagsDead,
+}
+
+/// The instruction set of a [`Mode`], without the choice among the Thumb-2
+/// encodings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Isa {
+    /// 32-bit Arm instructions.
+    A32,
+    /// Thumb-2 instructions.
+    T32,
+}
+
+impl Mode {
+    /// Whether this is one of the Thumb-2 modes.
+    pub fn is_t32(self) -> bool {
+        !matches!(self, Mode::A32)
+    }
+
+    /// The instruction set of this mode.
+    pub fn isa(self) -> Isa {
+        if self.is_t32() { Isa::T32 } else { Isa::A32 }
+    }
+
+    /// Whether 16-bit encodings that preserve the flags may be used.
+    pub(crate) fn narrow(self) -> bool {
+        matches!(self, Mode::T32Narrow | Mode::T32NarrowFlagsDead)
+    }
+
+    /// Whether 16-bit encodings that clobber the flags may be used.
+    pub(crate) fn flags_dead(self) -> bool {
+        matches!(self, Mode::T32NarrowFlagsDead)
+    }
 }
 
 /// A destination for encoded instructions.
@@ -118,29 +170,44 @@ pub trait Encode {
 
 // Define the `encode`/`size` plumbing for an instruction form. The form must
 // provide `$a32(&self) -> u32` (or `none` if there is no A32 encoding) and
-// `$t32(&self) -> Thumb`.
+// `$t32(&self) -> Thumb`. Optionally (`narrow $n`) it provides
+// `$n(&self, flags_dead: bool) -> Option<u16>`, a 16-bit encoding equivalent
+// to the wide one, tried first in the narrow modes (see `Mode::T32Narrow`).
 macro_rules! impl_encode {
     ($ty:ident, none, $t32:ident) => {
-        impl $ty {
-            fn a32_word(&self) -> u32 {
-                panic!(concat!("no A32 encoding of ", stringify!($ty)))
-            }
-            fn thumb(&self) -> $crate::Thumb {
-                self.$t32()
-            }
-        }
+        impl_encode!(@forms $ty, (|_: &$ty| -> u32 { panic!(concat!("no A32 encoding of ", stringify!($ty))) }), (|s: &$ty| s.$t32()), (|_: &$ty, _: bool| -> Option<u16> { None }));
         impl_encode!(@common $ty);
     };
     ($ty:ident, $a32:ident, $t32:ident) => {
+        impl_encode!(@forms $ty, (|s: &$ty| s.$a32()), (|s: &$ty| s.$t32()), (|_: &$ty, _: bool| -> Option<u16> { None }));
+        impl_encode!(@common $ty);
+    };
+    ($ty:ident, $a32:ident, $t32:ident, narrow $n:ident) => {
+        impl_encode!(@forms $ty, (|s: &$ty| s.$a32()), (|s: &$ty| s.$t32()), (|s: &$ty, d: bool| s.$n(d)));
+        impl_encode!(@common $ty);
+    };
+    (@forms $ty:ident, ($a32:expr), ($t32:expr), ($narrow:expr)) => {
         impl $ty {
             fn a32_word(&self) -> u32 {
-                self.$a32()
+                ($a32)(self)
             }
             fn thumb(&self) -> $crate::Thumb {
-                self.$t32()
+                ($t32)(self)
+            }
+            fn thumb_narrow(&self, flags_dead: bool) -> $crate::Thumb {
+                match ($narrow)(self, flags_dead) {
+                    Some(h) => $crate::Thumb::Narrow(h),
+                    None => self.thumb(),
+                }
+            }
+            fn thumb_in(&self, mode: $crate::Mode) -> $crate::Thumb {
+                if mode.narrow() {
+                    self.thumb_narrow(mode.flags_dead())
+                } else {
+                    self.thumb()
+                }
             }
         }
-        impl_encode!(@common $ty);
     };
     (@common $ty:ident) => {
         impl $crate::Encode for $ty {
@@ -155,13 +222,13 @@ macro_rules! impl_encode {
         impl $ty {
             /// Encode this instruction in the given instruction set mode.
             ///
-            /// In [`Mode::T32`](crate::Mode::T32) the instruction is emitted
+            /// In the Thumb-2 modes the instruction is emitted
             /// as one or two halfwords, first (high) halfword first; no
             /// condition field exists in T32 (see the crate docs).
             pub fn encode(&self, mode: $crate::Mode, sink: &mut impl $crate::CodeSink) {
                 match mode {
                     $crate::Mode::A32 => sink.put4(self.a32_word()),
-                    $crate::Mode::T32 => self.thumb().emit(sink),
+                    _ => self.thumb_in(mode).emit(sink),
                 }
             }
 
@@ -172,7 +239,7 @@ macro_rules! impl_encode {
                         let _ = self.a32_word();
                         4
                     }
-                    $crate::Mode::T32 => self.thumb().size(),
+                    _ => self.thumb_in(mode).size(),
                 }
             }
         }

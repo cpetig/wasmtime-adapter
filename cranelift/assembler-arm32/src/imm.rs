@@ -86,6 +86,6 @@ pub fn encode_thumb_modified_imm(val: u32) -> Option<u32> {
 pub fn encodable(value: u32, mode: Mode) -> bool {
     match mode {
         Mode::A32 => encode_modified_imm(value).is_some(),
-        Mode::T32 => encode_thumb_modified_imm(value).is_some(),
+        _ => encode_thumb_modified_imm(value).is_some(),
     }
 }
