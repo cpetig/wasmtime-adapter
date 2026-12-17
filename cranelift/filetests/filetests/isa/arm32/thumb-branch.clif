@@ -153,10 +153,10 @@ block0(v0: i32, v1: i32, v2: i32):
 ;   sub sp, sp, #8
 ;   str r7, [sp, #4]
 ; block0:
-;   mov r3, r0
-;   mov r7, r1
-;   atomic_cas r1, [r3], r7, r2
-;   mov r0, r1
+;   mov r7, r0
+;   dmb sy
+;   atomic_cas r0, [r7], r1, r2
+;   dmb sy
 ;   ldr r7, [sp, #4]
 ;   add sp, sp, #8
 ;   pop {fp, lr}
@@ -169,15 +169,15 @@ block0(v0: i32, v1: i32, v2: i32):
 ;   sub.w sp, sp, #8
 ;   str.w r7, [sp, #4]
 ; block1: ; offset 0xe
-;   mov r3, r0
-;   mov r7, r1
-;   ldaex r1, [r3]
-;   cmp.w r1, r7
-;   bne.w #0x2a
-;   stlex r0, r2, [r3]
-;   cmp.w r0, #0
-;   bne.w #0x12
-;   mov r0, r1
+;   mov r7, r0
+;   dmb sy
+;   ldrex r0, [r7]
+;   cmp.w r0, r1
+;   bne.w #0x2c
+;   strex r3, r2, [r7]
+;   cmp.w r3, #0
+;   bne.w #0x14
+;   dmb sy
 ;   ldr.w r7, [sp, #4]
 ;   add.w sp, sp, #8
 ;   pop.w {fp, lr}
@@ -198,10 +198,12 @@ block0(v0: i32, v1: i64):
 ;   str r6, [sp, #4]
 ;   str r7, [sp, #0]
 ; block0:
+;   dmb sy
 ;   mov r4, r0
 ;   mov r5, r2
 ;   mov r6, r3
 ;   atomic_rmw.Umax.i64 r0, r1, [r4], r5, r6
+;   dmb sy
 ;   ldr r4, [sp, #12]
 ;   ldr r5, [sp, #8]
 ;   ldr r6, [sp, #4]
@@ -220,10 +222,11 @@ block0(v0: i32, v1: i64):
 ;   str.w r6, [sp, #4]
 ;   str.w r7, [sp]
 ; block1: ; offset 0x1a
+;   dmb sy
 ;   mov r4, r0
 ;   mov r5, r2
 ;   mov r6, r3
-;   ldaexd r0, r1, [r4]
+;   ldrexd r0, r1, [r4]
 ;   subs.w r2, r0, r5
 ;   sbcs.w r3, r1, r6
 ;   mov r2, r5
@@ -231,9 +234,10 @@ block0(v0: i32, v1: i64):
 ;   itt hs
 ;   movhs r2, r0
 ;   movhs r3, r1
-;   stlexd r7, r2, r3, [r4]
+;   strexd r7, r2, r3, [r4]
 ;   cmp.w r7, #0
-;   bne.w #0x20
+;   bne.w #0x24
+;   dmb sy
 ;   ldr.w r4, [sp, #0xc]
 ;   ldr.w r5, [sp, #8]
 ;   ldr.w r6, [sp, #4]

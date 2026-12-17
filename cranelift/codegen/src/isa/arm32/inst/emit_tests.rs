@@ -680,7 +680,6 @@ fn memory_multiple_and_exclusive() {
     );
     assert_eq!(
         u32_le(Inst::LoadEx {
-            acquire: false,
             size: AtomicSize::Word,
             rt: writable_xreg(1),
             rn: xreg(0),
@@ -688,119 +687,13 @@ fn memory_multiple_and_exclusive() {
         0xe190_1f9f // ldrex r1, [r0]
     );
     assert_eq!(
-        u32_le(Inst::LoadEx {
-            acquire: true,
-            size: AtomicSize::Word,
-            rt: writable_xreg(1),
-            rn: xreg(0),
-        }),
-        0xe190_1e9f // ldaex r1, [r0]
-    );
-    assert_eq!(
-        u32_le(Inst::LoadEx {
-            acquire: true,
-            size: AtomicSize::Byte,
-            rt: writable_xreg(1),
-            rn: xreg(0),
-        }),
-        0xe1d0_1e9f // ldaexb r1, [r0]
-    );
-    assert_eq!(
-        u32_le(Inst::LoadEx {
-            acquire: true,
-            size: AtomicSize::Half,
-            rt: writable_xreg(1),
-            rn: xreg(0),
-        }),
-        0xe1f0_1e9f // ldaexh r1, [r0]
-    );
-    assert_eq!(
         u32_le(Inst::StoreEx {
-            release: false,
             size: AtomicSize::Word,
             rd: writable_xreg(0),
             rt: xreg(1),
             rn: xreg(2),
         }),
         0xe182_0f91 // strex r0, r1, [r2]
-    );
-    assert_eq!(
-        u32_le(Inst::StoreEx {
-            release: true,
-            size: AtomicSize::Word,
-            rd: writable_xreg(0),
-            rt: xreg(1),
-            rn: xreg(2),
-        }),
-        0xe182_0e91 // stlex r0, r1, [r2]
-    );
-    assert_eq!(
-        u32_le(Inst::StoreEx {
-            release: true,
-            size: AtomicSize::Byte,
-            rd: writable_xreg(0),
-            rt: xreg(1),
-            rn: xreg(2),
-        }),
-        0xe1c2_0e91 // stlexb r0, r1, [r2]
-    );
-    assert_eq!(
-        u32_le(Inst::StoreEx {
-            release: true,
-            size: AtomicSize::Half,
-            rd: writable_xreg(0),
-            rt: xreg(1),
-            rn: xreg(2),
-        }),
-        0xe1e2_0e91 // stlexh r0, r1, [r2]
-    );
-    assert_eq!(
-        u32_le(Inst::LoadAcq {
-            size: AtomicSize::Word,
-            rt: writable_xreg(1),
-            rn: xreg(0),
-        }),
-        0xe190_1c9f // lda r1, [r0]
-    );
-    assert_eq!(
-        u32_le(Inst::LoadAcq {
-            size: AtomicSize::Byte,
-            rt: writable_xreg(1),
-            rn: xreg(0),
-        }),
-        0xe1d0_1c9f // ldab r1, [r0]
-    );
-    assert_eq!(
-        u32_le(Inst::LoadAcq {
-            size: AtomicSize::Half,
-            rt: writable_xreg(1),
-            rn: xreg(0),
-        }),
-        0xe1f0_1c9f // ldah r1, [r0]
-    );
-    assert_eq!(
-        u32_le(Inst::StoreRel {
-            size: AtomicSize::Word,
-            rt: xreg(1),
-            rn: xreg(0),
-        }),
-        0xe180_fc91 // stl r1, [r0]
-    );
-    assert_eq!(
-        u32_le(Inst::StoreRel {
-            size: AtomicSize::Byte,
-            rt: xreg(1),
-            rn: xreg(0),
-        }),
-        0xe1c0_fc91 // stlb r1, [r0]
-    );
-    assert_eq!(
-        u32_le(Inst::StoreRel {
-            size: AtomicSize::Half,
-            rt: xreg(1),
-            rn: xreg(0),
-        }),
-        0xe1e0_fc91 // stlh r1, [r0]
     );
 }
 

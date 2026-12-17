@@ -9,20 +9,34 @@ block0(v0: f64, v1: f64):
 
 ; VCode:
 ; block0:
-;   vminnm.f64 d3, d0, d1
-;   vadd.f64 d5, d0, d1
+;   vadd.f64 d3, d0, d1
+;   vmov r1, r0, d0
+;   vmov r3, r2, d1
+;   orr r1, r1, r3
+;   orr r0, r0, r2
+;   vmov d2, r1, r0
 ;   vcmp.f64 d0, d1; vmrs
-;   vmov d0, d3; vmovvs d0, d5
+;   vmov d4, d1; vmovmi d4, d0
+;   vmov d1, d4; vmoveq d1, d2
+;   vmov d0, d1; vmovvs d0, d3
 ;   bx lr
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   vminnm.f64 d3, d0, d1
-;   vadd.f64 d5, d0, d1
+;   vadd.f64 d3, d0, d1
+;   vmov r1, r0, d0
+;   vmov r3, r2, d1
+;   orr r1, r1, r3
+;   orr r0, r0, r2
+;   vmov d2, r1, r0
 ;   vcmp.f64 d0, d1
 ;   vmrs apsr_nzcv, fpscr
-;   vmov.f64 d0, d3
-;   vmovvs.f64 d0, d5
+;   vmov.f64 d4, d1
+;   vmovmi.f64 d4, d0
+;   vmov.f64 d1, d4
+;   vmoveq.f64 d1, d2
+;   vmov.f64 d0, d1
+;   vmovvs.f64 d0, d3
 ;   bx lr
 
 function %fmax32(f32, f32) -> f32 {
@@ -33,21 +47,33 @@ block0(v0: f32, v1: f32):
 
 ; VCode:
 ; block0:
-;   vmaxnm.f32 d3, d0, d1
-;   vadd.f32 d5, d0, d1
+;   vadd.f32 d3, d0, d1
+;   vmov r0, d0
+;   vmov r1, d1
+;   and r0, r0, r1
+;   vmov d2, r0
 ;   vcmp.f32 d0, d1; vmrs
-;   vmov d0, d3; vmovvs d0, d5
+;   vmov d4, d1; vmovgt d4, d0
+;   vmov d1, d4; vmoveq d1, d2
+;   vmov d0, d1; vmovvs d0, d3
 ;   bx lr
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   vmov.f32 s2, s1
-;   vmaxnm.f32 s6, s0, s2
-;   vadd.f32 s10, s0, s2
+;   vadd.f32 s6, s0, s2
+;   vmov r0, s0
+;   vmov r1, s2
+;   and r0, r0, r1
+;   vmov s4, r0
 ;   vcmp.f32 s0, s2
 ;   vmrs apsr_nzcv, fpscr
-;   vmov.f64 d0, d3
-;   vmovvs.f64 d0, d5
+;   vmov.f64 d4, d1
+;   vmovgt.f64 d4, d0
+;   vmov.f64 d1, d4
+;   vmoveq.f64 d1, d2
+;   vmov.f64 d0, d1
+;   vmovvs.f64 d0, d3
 ;   bx lr
 
 function %copysign32(f32, f32) -> f32 {

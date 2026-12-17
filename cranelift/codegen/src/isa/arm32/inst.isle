@@ -327,22 +327,19 @@
     ;; Load/store multiple, increment-after (`ldmia`/`stmia rn{!}, {list}`).
     (LdmStm (load bool) (rn Reg) (writeback bool) (reg_list u32))
 
-    ;; Load-exclusive (`ldrex{b,h}`) or load-acquire-exclusive (`ldaex{b,h}`).
-    (LoadEx (acquire bool) (size AtomicSize) (rt WritableReg) (rn Reg))
-    ;; Store-exclusive (`strex{b,h}`) or store-release-exclusive
-    ;; (`stlex{b,h}`); `rd` receives the success flag.
-    (StoreEx (release bool) (size AtomicSize) (rd WritableReg) (rt Reg) (rn Reg))
-    ;; Load-acquire (`lda{b,h} rt, [rn]`).
-    (LoadAcq (size AtomicSize) (rt WritableReg) (rn Reg))
-    ;; Store-release (`stl{b,h} rt, [rn]`).
-    (StoreRel (size AtomicSize) (rt Reg) (rn Reg))
+    ;; Load-exclusive (`ldrex{b,h}`). Only ARMv6K/ARMv7 instructions are used:
+    ;; the ARMv8 load-acquire/store-release forms are UNDEFINED on ARMv7 cores.
+    (LoadEx (size AtomicSize) (rt WritableReg) (rn Reg))
+    ;; Store-exclusive (`strex{b,h}`); `rd` receives the success flag.
+    (StoreEx (size AtomicSize) (rd WritableReg) (rt Reg) (rn Reg))
 
     ;; A memory barrier / clear-exclusive.
     (Barrier (op BarrierOp))
 
     ;; An atomic read-modify-write loop over a `size`-wide location:
-    ;;   loop: ldaex{,b,h} rd, [addr]; <op> tmp1, rd, operand;
-    ;;         stlex{,b,h} tmp2, tmp1, [addr]; cmp tmp2, #0; bne loop
+    ;;   loop: ldrex{,b,h} rd, [addr]; <op> tmp1, rd, operand;
+    ;;         strex{,b,h} tmp2, tmp1, [addr]; cmp tmp2, #0; bne loop
+    ;; The caller surrounds it with `dmb` barriers for sequential consistency.
     ;; `rd` receives the (zero-extended) old value.
     (AtomicRmw (op AtomicRmwOp) (size AtomicSize) (rd WritableReg) (addr Reg)
                (operand Reg) (tmp1 WritableReg) (tmp2 WritableReg))
@@ -352,7 +349,7 @@
                (new Reg) (tmp WritableReg))
 
     ;; A 64-bit atomic read-modify-write loop using the paired exclusive
-    ;; instructions (`ldaexd`/`stlexd`). The old value is returned in
+    ;; instructions (`ldrexd`/`strexd`). The old value is returned in
     ;; (rd_lo, rd_hi). All registers are pinned to a fixed even/odd layout in
     ;; the operand collector because A32 exclusive-pair instructions require
     ;; consecutive even/odd register pairs, which regalloc2 cannot model.
@@ -364,9 +361,9 @@
     (AtomicCas64 (rd_lo WritableReg) (rd_hi WritableReg) (addr Reg)
                  (expected_lo Reg) (expected_hi Reg) (new_lo Reg) (new_hi Reg)
                  (tmp_res WritableReg))
-    ;; A 64-bit sequentially-consistent atomic load (`ldaexd` + `clrex`).
+    ;; A 64-bit atomic load (`ldrexd` + `clrex`; the lowering adds the `dmb`).
     (AtomicLoad64 (rd_lo WritableReg) (rd_hi WritableReg) (addr Reg))
-    ;; A 64-bit sequentially-consistent atomic store via an `ldaexd`/`stlexd`
+    ;; A 64-bit atomic store via an `ldrexd`/`strexd`
     ;; retry loop; the loaded value is discarded into (scratch_lo, scratch_hi).
     (AtomicStore64 (addr Reg) (src_lo Reg) (src_hi Reg)
                    (scratch_lo WritableReg) (scratch_hi WritableReg)
@@ -401,8 +398,6 @@
     (VcvtFromInt (signed bool) (size FpuSize) (rd WritableReg) (rm Reg))
     ;; A conditional float select, emitted as `vmov rd, rm; vmov<cond> rd, rn`.
     (FpuCSel (cond Cond) (rd WritableReg) (rn Reg) (rm Reg))
-    ;; IEEE `vminnm`/`vmaxnm` (number min/max; ARMv8). `max` selects vmaxnm.
-    (FpuMinMax (max bool) (size FpuSize) (rd WritableReg) (rn Reg) (rm Reg))
 
     ;; `cmp/cmn/tst/teq rn, rm`.
     (CmpRR (op CmpOp) (rn Reg) (rm Reg))
@@ -714,26 +709,43 @@
   (let ((rd WritableReg (temp_writable_reg $I32))
         (tmp1 WritableReg (temp_writable_reg $I32))
         (tmp2 WritableReg (temp_writable_reg $I32))
-        (_ Unit (emit (MInst.AtomicRmw op (atomic_size ty) rd addr operand tmp1 tmp2))))
+        (_ Unit (emit_side_effect (dmb)))
+        (_2 Unit (emit (MInst.AtomicRmw op (atomic_size ty) rd addr operand tmp1 tmp2)))
+        (_3 Unit (emit_side_effect (dmb))))
     rd))
 
 (decl atomic_cas_size (Type Reg Reg Reg) Reg)
 (rule (atomic_cas_size ty addr expected new)
   (let ((rd WritableReg (temp_writable_reg $I32))
         (tmp WritableReg (temp_writable_reg $I32))
-        (_ Unit (emit (MInst.AtomicCas (atomic_size ty) rd addr expected new tmp))))
+        (_ Unit (emit_side_effect (dmb)))
+        (_2 Unit (emit (MInst.AtomicCas (atomic_size ty) rd addr expected new tmp)))
+        (_3 Unit (emit_side_effect (dmb))))
     rd))
 
-;; Sequentially-consistent load/store via load-acquire / store-release.
+;; Sequentially-consistent load/store as plain accesses between `dmb`
+;; barriers (the ARMv8 `lda`/`stl` are not available on ARMv7).
 (decl atomic_load_size (Type Reg) Reg)
 (rule (atomic_load_size ty addr)
-  (let ((rd WritableReg (temp_writable_reg $I32))
-        (_ Unit (emit (MInst.LoadAcq (atomic_size ty) rd addr))))
-    rd))
+  (let ((v Reg (arm_load (AMode.RegOffset addr 0) (atomic_load_kind ty)))
+        (_ Unit (emit_side_effect (dmb))))
+    v))
+
+(decl atomic_load_kind (Type) LoadKind)
+(rule (atomic_load_kind $I8) (LoadKind.UByte))
+(rule (atomic_load_kind $I16) (LoadKind.UHalf))
+(rule (atomic_load_kind $I32) (LoadKind.Word))
 
 (decl atomic_store_size (Type Reg Reg) InstOutput)
 (rule (atomic_store_size ty src addr)
-  (side_effect (SideEffectNoResult.Inst (MInst.StoreRel (atomic_size ty) src addr))))
+  (let ((_ Unit (emit_side_effect (dmb)))
+        (_2 Unit (emit (MInst.Store src (AMode.RegOffset addr 0) (atomic_store_kind ty)))))
+    (side_effect (dmb))))
+
+(decl atomic_store_kind (Type) StoreKind)
+(rule (atomic_store_kind $I8) (StoreKind.Byte))
+(rule (atomic_store_kind $I16) (StoreKind.Half))
+(rule (atomic_store_kind $I32) (StoreKind.Word))
 
 ;;;; Atomics (64-bit) ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -744,8 +756,10 @@
         (nl WritableReg (temp_writable_reg $I32))
         (nh WritableReg (temp_writable_reg $I32))
         (res WritableReg (temp_writable_reg $I32))
-        (_ Unit (emit (MInst.AtomicRmw64 op rd_lo rd_hi addr
-                        (vr_lo operand) (vr_hi operand) nl nh res))))
+        (_ Unit (emit_side_effect (dmb)))
+        (_2 Unit (emit (MInst.AtomicRmw64 op rd_lo rd_hi addr
+                         (vr_lo operand) (vr_hi operand) nl nh res)))
+        (_3 Unit (emit_side_effect (dmb))))
     (value_regs (writable_reg_to_reg rd_lo) (writable_reg_to_reg rd_hi))))
 
 (decl atomic_cas_i64 (Reg ValueRegs ValueRegs) ValueRegs)
@@ -753,25 +767,29 @@
   (let ((rd_lo WritableReg (temp_writable_reg $I32))
         (rd_hi WritableReg (temp_writable_reg $I32))
         (res WritableReg (temp_writable_reg $I32))
-        (_ Unit (emit (MInst.AtomicCas64 rd_lo rd_hi addr
-                        (vr_lo expected) (vr_hi expected)
-                        (vr_lo new) (vr_hi new) res))))
+        (_ Unit (emit_side_effect (dmb)))
+        (_2 Unit (emit (MInst.AtomicCas64 rd_lo rd_hi addr
+                         (vr_lo expected) (vr_hi expected)
+                         (vr_lo new) (vr_hi new) res)))
+        (_3 Unit (emit_side_effect (dmb))))
     (value_regs (writable_reg_to_reg rd_lo) (writable_reg_to_reg rd_hi))))
 
 (decl atomic_load_i64 (Reg) ValueRegs)
 (rule (atomic_load_i64 addr)
   (let ((rd_lo WritableReg (temp_writable_reg $I32))
         (rd_hi WritableReg (temp_writable_reg $I32))
-        (_ Unit (emit (MInst.AtomicLoad64 rd_lo rd_hi addr))))
+        (_ Unit (emit (MInst.AtomicLoad64 rd_lo rd_hi addr)))
+        (_2 Unit (emit_side_effect (dmb))))
     (value_regs (writable_reg_to_reg rd_lo) (writable_reg_to_reg rd_hi))))
 
 (decl atomic_store_i64 (ValueRegs Reg) InstOutput)
 (rule (atomic_store_i64 src addr)
   (let ((sl WritableReg (temp_writable_reg $I32))
         (sh WritableReg (temp_writable_reg $I32))
-        (res WritableReg (temp_writable_reg $I32)))
-    (side_effect (SideEffectNoResult.Inst
-      (MInst.AtomicStore64 addr (vr_lo src) (vr_hi src) sl sh res)))))
+        (res WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit_side_effect (dmb)))
+        (_2 Unit (emit (MInst.AtomicStore64 addr (vr_lo src) (vr_hi src) sl sh res))))
+    (side_effect (dmb))))
 
 ;;;; Floating point ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -900,21 +918,41 @@
         (_ Unit (emit (MInst.FpuCSel cond rd if_true if_false))))
     rd))
 
-;; `vminnm`/`vmaxnm` (IEEE number min/max, ignoring NaN).
-(decl fpu_minmax (bool FpuSize Reg Reg) Reg)
-(rule (fpu_minmax is_max size rn rm)
-  (let ((rd WritableReg (temp_writable_reg $F64))
-        (_ Unit (emit (MInst.FpuMinMax is_max size rd rn rm))))
-    rd))
-
-;; fmin/fmax with WebAssembly NaN propagation: use the IEEE number min/max
-;; (which handles signed zeros) when ordered, and `x+y` (a NaN) when unordered.
+;; fmin/fmax with WebAssembly NaN propagation, using only VFPv3/VFPv4
+;; instructions: the ARMv8 `vminnm`/`vmaxnm` are UNDEFINED on ARMv7 cores such
+;; as the Cortex-A7/A9/A15 and the Cortex-M4F. After a `vcmp`, the result is
+;; `x` or `y` selected by the comparison (`pick_x` is the condition selecting
+;; `x`: `mi` (x < y) for min, `gt` for max), except that equal operands (which
+;; may be `-0.0` and `+0.0`) combine their bits (`orr` for min, `and` for max,
+;; so `-0.0 < +0.0`) and unordered ones give `x+y`, a NaN. All operands are
+;; computed before the `vcmp`, so that the flags it sets are still live for
+;; the selects.
 (decl gen_fminmax (bool FpuSize Reg Reg) Reg)
 (rule (gen_fminmax is_max size x y)
-  (let ((nm Reg (fpu_minmax is_max size x y))
-        (nan Reg (fpu_rrr (FpuOp3.Vadd) size x y))
-        (_ Unit (emit_side_effect (vcmp size x y))))
-    (fpu_csel (Cond.Vs) nan nm)))
+  (let ((nan Reg (fpu_rrr (FpuOp3.Vadd) size x y))
+        (bits Reg (fpu_bits_op (fminmax_bits_op is_max) size x y))
+        (_ Unit (emit_side_effect (vcmp size x y)))
+        (picked Reg (fpu_csel (fminmax_pick_x is_max) x y))
+        (eq_picked Reg (fpu_csel (Cond.Eq) bits picked)))
+    (fpu_csel (Cond.Vs) nan eq_picked)))
+
+(decl fminmax_bits_op (bool) ALUOp)
+(rule (fminmax_bits_op false) (ALUOp.Orr))
+(rule (fminmax_bits_op true) (ALUOp.And))
+
+(decl fminmax_pick_x (bool) Cond)
+(rule (fminmax_pick_x false) (Cond.Mi))
+(rule (fminmax_pick_x true) (Cond.Gt))
+
+;; A bitwise operation on the raw bits of two floats, via the integer registers.
+(decl fpu_bits_op (ALUOp FpuSize Reg Reg) Reg)
+(rule (fpu_bits_op op (FpuSize.F32) x y)
+  (mov_to_fpu32 (alu_rrr op (mov_from_fpu32 x) (mov_from_fpu32 y))))
+(rule (fpu_bits_op op (FpuSize.F64) x y)
+  (let ((xr ValueRegs (mov_from_fpu64 x))
+        (yr ValueRegs (mov_from_fpu64 y)))
+    (mov_to_fpu64 (value_regs (alu_rrr op (vr_lo xr) (vr_lo yr))
+                              (alu_rrr op (vr_hi xr) (vr_hi yr))))))
 
 ;;;; Shifts ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

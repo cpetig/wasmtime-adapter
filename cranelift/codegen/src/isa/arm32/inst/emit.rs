@@ -1045,32 +1045,21 @@ impl MachInstEmit for Inst {
                     },
                 );
             }
-            Inst::LoadEx {
-                acquire,
-                size,
-                rt,
-                rn,
-            } => {
+            Inst::LoadEx { size, rt, rn } => {
                 let rt = machreg_to_gpr(rt.to_reg());
                 let rn = machreg_to_gpr(*rn);
                 put(
                     sink,
                     mode,
                     asm::sync::LoadEx {
-                        acquire: *acquire,
+                        acquire: false,
                         size: size.to_asm(),
                         rt,
                         rn,
                     },
                 );
             }
-            Inst::StoreEx {
-                release,
-                size,
-                rd,
-                rt,
-                rn,
-            } => {
+            Inst::StoreEx { size, rd, rt, rn } => {
                 let rd = machreg_to_gpr(rd.to_reg());
                 let rt = machreg_to_gpr(*rt);
                 let rn = machreg_to_gpr(*rn);
@@ -1078,35 +1067,9 @@ impl MachInstEmit for Inst {
                     sink,
                     mode,
                     asm::sync::StoreEx {
-                        release: *release,
+                        release: false,
                         size: size.to_asm(),
                         rd,
-                        rt,
-                        rn,
-                    },
-                );
-            }
-            Inst::LoadAcq { size, rt, rn } => {
-                let rt = machreg_to_gpr(rt.to_reg());
-                let rn = machreg_to_gpr(*rn);
-                put(
-                    sink,
-                    mode,
-                    asm::sync::Lda {
-                        size: size.to_asm(),
-                        rt,
-                        rn,
-                    },
-                );
-            }
-            Inst::StoreRel { size, rt, rn } => {
-                let rt = machreg_to_gpr(*rt);
-                let rn = machreg_to_gpr(*rn);
-                put(
-                    sink,
-                    mode,
-                    asm::sync::Stl {
-                        size: size.to_asm(),
                         rt,
                         rn,
                     },
@@ -1228,12 +1191,12 @@ impl MachInstEmit for Inst {
                 let rd_lo = machreg_to_gpr(rd_lo.to_reg());
                 debug_assert_eq!(machreg_to_gpr(rd_hi.to_reg()).0, rd_lo.0 + 1);
                 let addr = machreg_to_gpr(*addr);
-                // ldaexd rd_lo, rd_hi, [addr]; clrex
+                // ldrexd rd_lo, rd_hi, [addr]; clrex
                 put(
                     sink,
                     mode,
                     asm::sync::LoadEx {
-                        acquire: true,
+                        acquire: false,
                         size: asm::sync::Size::DWord,
                         rt: rd_lo,
                         rn: addr,
@@ -1405,24 +1368,6 @@ impl MachInstEmit for Inst {
                     d: rd,
                     m: rn,
                 });
-            }
-            Inst::FpuMinMax {
-                max,
-                size,
-                rd,
-                rn,
-                rm,
-            } => {
-                put(
-                    sink,
-                    mode,
-                    asm::vfp::VminmaxNm {
-                        max: *max,
-                        d: machreg_to_freg(rd.to_reg(), *size),
-                        n: machreg_to_freg(*rn, *size),
-                        m: machreg_to_freg(*rm, *size),
-                    },
-                );
             }
             Inst::CmpRR { op, rn, rm } => {
                 let rn = machreg_to_gpr(*rn);
@@ -2121,7 +2066,7 @@ fn emit_udivrem64(
     sink.bind_label(done, state.ctrl_plane_mut());
 }
 
-/// Emit the LDAEX/op/STLEX retry loop for an atomic read-modify-write.
+/// Emit the LDREX/op/STREX retry loop for an atomic read-modify-write.
 ///
 /// The load zero-extends a sub-word value into `rd`; the store truncates. For
 /// add/sub/and/or/xor/nand/xchg the low byte/halfword of the arithmetic is
@@ -2145,12 +2090,12 @@ fn emit_atomic_rmw(
         sink,
         mode,
         asm::sync::LoadEx {
-            acquire: true,
+            acquire: false,
             size: size.to_asm(),
             rt: rd,
             rn: addr,
         },
-    ); // ldaex{,b,h} rd, [addr]
+    ); // ldrex{,b,h} rd, [addr]
 
     // Compute the new value into tmp1.
     let alu = |sink: &mut MachBuffers<Inst>, op: ALUOp| {
@@ -2300,13 +2245,13 @@ fn emit_atomic_rmw(
         sink,
         mode,
         asm::sync::StoreEx {
-            release: true,
+            release: false,
             size: size.to_asm(),
             rd: tmp2,
             rt: tmp1,
             rn: addr,
         },
-    ); // stlex{,b,h} tmp2, tmp1, [addr]
+    ); // strex{,b,h} tmp2, tmp1, [addr]
     put(
         sink,
         mode,
@@ -2330,7 +2275,7 @@ fn emit_atomic_rmw(
     ); // bne loop
 }
 
-/// Emit the LDAEX/compare/STLEX retry loop for an atomic compare-and-swap.
+/// Emit the LDREX/compare/STREX retry loop for an atomic compare-and-swap.
 fn emit_atomic_cas(
     sink: &mut MachBuffers<Inst>,
     mode: asm::Mode,
@@ -2349,12 +2294,12 @@ fn emit_atomic_cas(
         sink,
         mode,
         asm::sync::LoadEx {
-            acquire: true,
+            acquire: false,
             size: size.to_asm(),
             rt: rd,
             rn: addr,
         },
-    ); // ldaex{,b,h} rd, [addr]
+    ); // ldrex{,b,h} rd, [addr]
     // `rd` is zero-extended; compare it against a zero-extended `expected` so
     // only the accessed byte/halfword participates.
     if size.is_subword() {
@@ -2408,13 +2353,13 @@ fn emit_atomic_cas(
         sink,
         mode,
         asm::sync::StoreEx {
-            release: true,
+            release: false,
             size: size.to_asm(),
             rd: tmp,
             rt: new,
             rn: addr,
         },
-    ); // stlex{,b,h} tmp, new, [addr]
+    ); // strex{,b,h} tmp, new, [addr]
     put(
         sink,
         mode,
@@ -2439,7 +2384,7 @@ fn emit_atomic_cas(
     sink.bind_label(done_lbl, state.ctrl_plane_mut());
 }
 
-/// Emit the LDAEXD/op/STLEXD retry loop for a 64-bit atomic read-modify-write.
+/// Emit the LDREXD/op/STREXD retry loop for a 64-bit atomic read-modify-write.
 /// The old value is loaded into (rd_lo, rd_hi) and the new value computed into
 /// (nl, nh) before the paired store-exclusive.
 fn emit_atomic_rmw64(
@@ -2456,8 +2401,8 @@ fn emit_atomic_rmw64(
     nh: Gpr,
     res: Gpr,
 ) {
-    debug_assert_eq!(rd_hi.0, rd_lo.0 + 1, "ldaexd needs a consecutive pair");
-    debug_assert_eq!(nh.0, nl.0 + 1, "stlexd needs a consecutive pair");
+    debug_assert_eq!(rd_hi.0, rd_lo.0 + 1, "ldrexd needs a consecutive pair");
+    debug_assert_eq!(nh.0, nl.0 + 1, "strexd needs a consecutive pair");
     const MOV: DpOp = DpOp::Mov;
     const MVN: DpOp = DpOp::Mvn;
     let loop_lbl = sink.get_label();
@@ -2466,12 +2411,12 @@ fn emit_atomic_rmw64(
         sink,
         mode,
         asm::sync::LoadEx {
-            acquire: true,
+            acquire: false,
             size: asm::sync::Size::DWord,
             rt: rd_lo,
             rn: addr,
         },
-    ); // ldaexd rd_lo,rd_hi,[addr]
+    ); // ldrexd rd_lo,rd_hi,[addr]
 
     // Compute the new 64-bit value into (nl, nh).
     let dp = |sink: &mut MachBuffers<Inst>, op: DpOp, s: bool, rd: Gpr, rn: Gpr, rm: Gpr| {
@@ -2566,13 +2511,13 @@ fn emit_atomic_rmw64(
         sink,
         mode,
         asm::sync::StoreEx {
-            release: true,
+            release: false,
             size: asm::sync::Size::DWord,
             rd: res,
             rt: nl,
             rn: addr,
         },
-    ); // stlexd res, nl,nh,[addr]
+    ); // strexd res, nl,nh,[addr]
     put(
         sink,
         mode,
@@ -2596,7 +2541,7 @@ fn emit_atomic_rmw64(
     ); // bne loop
 }
 
-/// Emit the LDAEXD/compare/STLEXD retry loop for a 64-bit compare-and-swap.
+/// Emit the LDREXD/compare/STREXD retry loop for a 64-bit compare-and-swap.
 fn emit_atomic_cas64(
     sink: &mut MachBuffers<Inst>,
     mode: asm::Mode,
@@ -2610,8 +2555,8 @@ fn emit_atomic_cas64(
     new_hi: Gpr,
     res: Gpr,
 ) {
-    debug_assert_eq!(rd_hi.0, rd_lo.0 + 1, "ldaexd needs a consecutive pair");
-    debug_assert_eq!(new_hi.0, new_lo.0 + 1, "stlexd needs a consecutive pair");
+    debug_assert_eq!(rd_hi.0, rd_lo.0 + 1, "ldrexd needs a consecutive pair");
+    debug_assert_eq!(new_hi.0, new_lo.0 + 1, "strexd needs a consecutive pair");
     let loop_lbl = sink.get_label();
     let done_lbl = sink.get_label();
     sink.bind_label(loop_lbl, state.ctrl_plane_mut());
@@ -2619,12 +2564,12 @@ fn emit_atomic_cas64(
         sink,
         mode,
         asm::sync::LoadEx {
-            acquire: true,
+            acquire: false,
             size: asm::sync::Size::DWord,
             rt: rd_lo,
             rn: addr,
         },
-    ); // ldaexd rd_lo,rd_hi,[addr]
+    ); // ldrexd rd_lo,rd_hi,[addr]
     // Both halves must match `expected`.
     put(
         sink,
@@ -2674,13 +2619,13 @@ fn emit_atomic_cas64(
         sink,
         mode,
         asm::sync::StoreEx {
-            release: true,
+            release: false,
             size: asm::sync::Size::DWord,
             rd: res,
             rt: new_lo,
             rn: addr,
         },
-    ); // stlexd res,new_lo,new_hi
+    ); // strexd res,new_lo,new_hi
     put(
         sink,
         mode,
@@ -2705,7 +2650,7 @@ fn emit_atomic_cas64(
     sink.bind_label(done_lbl, state.ctrl_plane_mut());
 }
 
-/// Emit the LDAEXD/STLEXD retry loop for a 64-bit atomic store. The load is
+/// Emit the LDREXD/STREXD retry loop for a 64-bit atomic store. The load is
 /// required to arm the exclusive monitor; its result is discarded.
 fn emit_atomic_store64(
     sink: &mut MachBuffers<Inst>,
@@ -2721,32 +2666,32 @@ fn emit_atomic_store64(
     debug_assert_eq!(
         scratch_hi.0,
         scratch_lo.0 + 1,
-        "ldaexd needs a consecutive pair"
+        "ldrexd needs a consecutive pair"
     );
-    debug_assert_eq!(src_hi.0, src_lo.0 + 1, "stlexd needs a consecutive pair");
+    debug_assert_eq!(src_hi.0, src_lo.0 + 1, "strexd needs a consecutive pair");
     let loop_lbl = sink.get_label();
     sink.bind_label(loop_lbl, state.ctrl_plane_mut());
     put(
         sink,
         mode,
         asm::sync::LoadEx {
-            acquire: true,
+            acquire: false,
             size: asm::sync::Size::DWord,
             rt: scratch_lo,
             rn: addr,
         },
-    ); // ldaexd scratch,[addr]
+    ); // ldrexd scratch,[addr]
     put(
         sink,
         mode,
         asm::sync::StoreEx {
-            release: true,
+            release: false,
             size: asm::sync::Size::DWord,
             rd: res,
             rt: src_lo,
             rn: addr,
         },
-    ); // stlexd res, src,[addr]
+    ); // strexd res, src,[addr]
     put(
         sink,
         mode,

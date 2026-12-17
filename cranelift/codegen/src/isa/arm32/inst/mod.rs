@@ -345,11 +345,6 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             use_if_virtual(collector, rm);
             def_if_virtual(collector, rd);
         }
-        Inst::FpuMinMax { rd, rn, rm, .. } => {
-            use_if_virtual(collector, rn);
-            use_if_virtual(collector, rm);
-            def_if_virtual(collector, rd);
-        }
         Inst::FpuCSel { rd, rn, rm, .. } => {
             use_if_virtual(collector, rn);
             use_if_virtual(collector, rm);
@@ -358,7 +353,7 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             }
         }
         Inst::LdmStm { rn, .. } => use_if_virtual(collector, rn),
-        Inst::LoadEx { rt, rn, .. } | Inst::LoadAcq { rt, rn, .. } => {
+        Inst::LoadEx { rt, rn, .. } => {
             use_if_virtual(collector, rn);
             def_if_virtual(collector, rt);
         }
@@ -366,10 +361,6 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             use_if_virtual(collector, rt);
             use_if_virtual(collector, rn);
             def_if_virtual(collector, rd);
-        }
-        Inst::StoreRel { rt, rn, .. } => {
-            use_if_virtual(collector, rt);
-            use_if_virtual(collector, rn);
         }
         Inst::Umull {
             rd_lo,
@@ -858,38 +849,16 @@ impl Inst {
                     names.join(", ")
                 )
             }
-            Inst::LoadEx {
-                acquire,
-                size,
-                rt,
-                rn,
-            } => alloc::format!(
-                "{}{} {}, [{}]",
-                if *acquire { "ldaex" } else { "ldrex" },
-                size.suffix(),
-                r(rt.to_reg()),
-                r(*rn)
-            ),
-            Inst::StoreEx {
-                release,
-                size,
-                rd,
-                rt,
-                rn,
-            } => alloc::format!(
-                "{}{} {}, {}, [{}]",
-                if *release { "stlex" } else { "strex" },
+            Inst::LoadEx { size, rt, rn } => {
+                alloc::format!("ldrex{} {}, [{}]", size.suffix(), r(rt.to_reg()), r(*rn))
+            }
+            Inst::StoreEx { size, rd, rt, rn } => alloc::format!(
+                "strex{} {}, {}, [{}]",
                 size.suffix(),
                 r(rd.to_reg()),
                 r(*rt),
                 r(*rn)
             ),
-            Inst::LoadAcq { size, rt, rn } => {
-                alloc::format!("lda{} {}, [{}]", size.suffix(), r(rt.to_reg()), r(*rn))
-            }
-            Inst::StoreRel { size, rt, rn } => {
-                alloc::format!("stl{} {}, [{}]", size.suffix(), r(*rt), r(*rn))
-            }
             Inst::Barrier { op } => op.name().to_string(),
             Inst::AtomicRmw {
                 op,
@@ -1084,20 +1053,6 @@ impl Inst {
                     r(*rn)
                 )
             }
-            Inst::FpuMinMax {
-                max,
-                size,
-                rd,
-                rn,
-                rm,
-            } => alloc::format!(
-                "{}.{} {}, {}, {}",
-                if *max { "vmaxnm" } else { "vminnm" },
-                size.suffix(),
-                r(rd.to_reg()),
-                r(*rn),
-                r(*rm)
-            ),
             Inst::CmpRR { op, rn, rm } => {
                 alloc::format!("{} {}, {}", op.name(), r(*rn), r(*rm))
             }
