@@ -206,10 +206,16 @@ pub fn infer_native_flags(isa_builder: &mut dyn Configurable) -> Result<(), &'st
     #[cfg(all(target_arch = "arm", target_os = "linux"))]
     {
         // From the Linux kernel's `arch/arm/include/uapi/asm/hwcap.h`.
+        const HWCAP_VFP: libc::c_ulong = 1 << 6;
         const HWCAP_IDIVA: libc::c_ulong = 1 << 17;
         const HWCAP_IDIVT: libc::c_ulong = 1 << 18;
 
         let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) };
+        // Every VFP implementation that Linux runs on has double-precision
+        // instructions (`has_fp64` is on by default; this is only explicit).
+        if hwcap & HWCAP_VFP != 0 {
+            isa_builder.enable("has_fp64").unwrap();
+        }
         // Hardware divide in the instruction set the code is generated for.
         let idiv = if cfg!(target_feature = "thumb-mode") {
             HWCAP_IDIVT
