@@ -38,7 +38,7 @@
 ;;       popq    %rbp
 ;;       retq
 ;;   59: movq    0x10(%rbx), %rax
-;;   5d: movq    0x140(%rax), %rax
+;;   5d: movq    0x200(%rax), %rax
 ;;   64: movq    %rbx, %rdi
 ;;   67: callq   *%rax
 ;;   69: ud2

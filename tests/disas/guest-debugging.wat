@@ -28,8 +28,8 @@
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
 ;;     sig0 = (i64 vmctx) -> i8 tail
 ;;     sig1 = (i64) preserve_all
-;;     fn0 = colocated u805306368:41 sig0
-;;     fn1 = colocated patchable u1073741824:46 sig1
+;;     fn0 = colocated u805306368:65 sig0
+;;     fn1 = colocated patchable u1073741824:70 sig1
 ;;     stack_limit = gv2, handler = fn0
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):

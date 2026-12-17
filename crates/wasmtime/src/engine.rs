@@ -661,6 +661,11 @@ information about this check\
             // arm32 features to detect
             "has_neon" => "neon",
             "has_idiv" => "idiv",
+            // Code that uses double-precision instructions needs a host with
+            // them; a module compiled with `has_fp64` disabled (for a
+            // single-precision-only FPU) runs on any host, as `false` flags
+            // aren't checked.
+            "has_fp64" => "fp64",
             // Interworking (`bx`/`blx`) lets A32 and T32 code freely call each
             // other, and Wasmtime enters all compiled code through such
             // calls, so either code mode works regardless of the host's own.

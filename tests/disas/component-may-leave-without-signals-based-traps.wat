@@ -43,7 +43,7 @@
 ;;       retq
 ;;  11e: movq    %rbx, %rsi
 ;;  121: movq    0x10(%rsi), %rax
-;;  125: movq    0x140(%rax), %rax
+;;  125: movq    0x200(%rax), %rax
 ;;  12c: movq    %rbx, %rdi
 ;;  12f: callq   *%rax
 ;;  131: ud2

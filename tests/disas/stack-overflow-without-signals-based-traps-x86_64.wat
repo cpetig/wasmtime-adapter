@@ -68,7 +68,7 @@
 ;;       popq    %rbp
 ;;       retq
 ;;   af: movq    0x10(%rbx), %rax
-;;   b3: movq    0x140(%rax), %rax
+;;   b3: movq    0x200(%rax), %rax
 ;;   ba: movq    %rbx, %rdi
 ;;   bd: callq   *%rax
 ;;   bf: ud2
@@ -101,7 +101,7 @@
 ;;       popq    %rbp
 ;;       retq
 ;;  11c: movq    0x10(%rbx), %rax
-;;  120: movq    0x140(%rax), %rax
+;;  120: movq    0x200(%rax), %rax
 ;;  127: movq    %rbx, %rdi
 ;;  12a: callq   *%rax
 ;;  12c: ud2
@@ -120,7 +120,7 @@
 ;;       movq    %r11, 0x30(%r9)
 ;;       movq    0x10(%rdi), %r12
 ;;       movq    %rdi, %r13
-;;       movq    0x148(%r12), %r11
+;;       movq    0x208(%r12), %r11
 ;;       callq   *%r11
 ;;       testb   %al, %al
 ;;       je      0x17d
@@ -129,7 +129,7 @@
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;  17d: movq    0x140(%r12), %rax
+;;  17d: movq    0x200(%r12), %rax
 ;;  185: movq    %r13, %rdi
 ;;  188: callq   *%rax
 ;;  18a: ud2
