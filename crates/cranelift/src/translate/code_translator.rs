@@ -1095,7 +1095,8 @@ pub fn translate_operator(
         }
         Operator::F32Sqrt | Operator::F64Sqrt => {
             let arg = environ.stacks.pop1();
-            environ.stacks.push1(builder.ins().sqrt(arg));
+            let result = environ.translate_sqrt(builder, arg);
+            environ.stacks.push1(result);
         }
         Operator::F32Ceil => {
             let arg = environ.stacks.pop1();
@@ -1147,11 +1148,13 @@ pub fn translate_operator(
         }
         Operator::F64ConvertI64U | Operator::F64ConvertI32U => {
             let val = environ.stacks.pop1();
-            environ.stacks.push1(builder.ins().fcvt_from_uint(F64, val));
+            let result = environ.translate_fcvt_from_int(builder, F64, false, val);
+            environ.stacks.push1(result);
         }
         Operator::F64ConvertI64S | Operator::F64ConvertI32S => {
             let val = environ.stacks.pop1();
-            environ.stacks.push1(builder.ins().fcvt_from_sint(F64, val));
+            let result = environ.translate_fcvt_from_int(builder, F64, true, val);
+            environ.stacks.push1(result);
         }
         Operator::F32ConvertI64S | Operator::F32ConvertI32S => {
             let val = environ.stacks.pop1();
@@ -1163,11 +1166,13 @@ pub fn translate_operator(
         }
         Operator::F64PromoteF32 => {
             let val = environ.stacks.pop1();
-            environ.stacks.push1(builder.ins().fpromote(F64, val));
+            let result = environ.translate_fpromote(builder, val);
+            environ.stacks.push1(result);
         }
         Operator::F32DemoteF64 => {
             let val = environ.stacks.pop1();
-            environ.stacks.push1(builder.ins().fdemote(F32, val));
+            let result = environ.translate_fdemote(builder, val);
+            environ.stacks.push1(result);
         }
         Operator::I64TruncF64S | Operator::I64TruncF32S => {
             let val = environ.stacks.pop1();
@@ -1191,27 +1196,23 @@ pub fn translate_operator(
         }
         Operator::I64TruncSatF64S | Operator::I64TruncSatF32S => {
             let val = environ.stacks.pop1();
-            environ
-                .stacks
-                .push1(builder.ins().fcvt_to_sint_sat(I64, val));
+            let result = environ.translate_fcvt_to_int_sat(builder, I64, true, val);
+            environ.stacks.push1(result);
         }
         Operator::I32TruncSatF64S | Operator::I32TruncSatF32S => {
             let val = environ.stacks.pop1();
-            environ
-                .stacks
-                .push1(builder.ins().fcvt_to_sint_sat(I32, val));
+            let result = environ.translate_fcvt_to_int_sat(builder, I32, true, val);
+            environ.stacks.push1(result);
         }
         Operator::I64TruncSatF64U | Operator::I64TruncSatF32U => {
             let val = environ.stacks.pop1();
-            environ
-                .stacks
-                .push1(builder.ins().fcvt_to_uint_sat(I64, val));
+            let result = environ.translate_fcvt_to_int_sat(builder, I64, false, val);
+            environ.stacks.push1(result);
         }
         Operator::I32TruncSatF64U | Operator::I32TruncSatF32U => {
             let val = environ.stacks.pop1();
-            environ
-                .stacks
-                .push1(builder.ins().fcvt_to_uint_sat(I32, val));
+            let result = environ.translate_fcvt_to_int_sat(builder, I32, false, val);
+            environ.stacks.push1(result);
         }
         Operator::F32ReinterpretI32 => {
             let val = environ.stacks.pop1();
@@ -1306,7 +1307,8 @@ pub fn translate_operator(
         }
         Operator::F32Add | Operator::F64Add => {
             let (arg1, arg2) = environ.stacks.pop2();
-            environ.stacks.push1(builder.ins().fadd(arg1, arg2));
+            let result = environ.translate_fadd(builder, arg1, arg2);
+            environ.stacks.push1(result);
         }
         Operator::I32Sub | Operator::I64Sub => {
             let (arg1, arg2) = environ.stacks.pop2();
@@ -1314,7 +1316,8 @@ pub fn translate_operator(
         }
         Operator::F32Sub | Operator::F64Sub => {
             let (arg1, arg2) = environ.stacks.pop2();
-            environ.stacks.push1(builder.ins().fsub(arg1, arg2));
+            let result = environ.translate_fsub(builder, arg1, arg2);
+            environ.stacks.push1(result);
         }
         Operator::I32Mul | Operator::I64Mul => {
             let (arg1, arg2) = environ.stacks.pop2();
@@ -1322,11 +1325,13 @@ pub fn translate_operator(
         }
         Operator::F32Mul | Operator::F64Mul => {
             let (arg1, arg2) = environ.stacks.pop2();
-            environ.stacks.push1(builder.ins().fmul(arg1, arg2));
+            let result = environ.translate_fmul(builder, arg1, arg2);
+            environ.stacks.push1(result);
         }
         Operator::F32Div | Operator::F64Div => {
             let (arg1, arg2) = environ.stacks.pop2();
-            environ.stacks.push1(builder.ins().fdiv(arg1, arg2));
+            let result = environ.translate_fdiv(builder, arg1, arg2);
+            environ.stacks.push1(result);
         }
         Operator::I32DivS | Operator::I64DivS => {
             let (arg1, arg2) = environ.stacks.pop2();
@@ -1350,11 +1355,13 @@ pub fn translate_operator(
         }
         Operator::F32Min | Operator::F64Min => {
             let (arg1, arg2) = environ.stacks.pop2();
-            environ.stacks.push1(builder.ins().fmin(arg1, arg2));
+            let result = environ.translate_fmin(builder, arg1, arg2);
+            environ.stacks.push1(result);
         }
         Operator::F32Max | Operator::F64Max => {
             let (arg1, arg2) = environ.stacks.pop2();
-            environ.stacks.push1(builder.ins().fmax(arg1, arg2));
+            let result = environ.translate_fmax(builder, arg1, arg2);
+            environ.stacks.push1(result);
         }
         Operator::F32Copysign | Operator::F64Copysign => {
             let (arg1, arg2) = environ.stacks.pop2();
@@ -4176,8 +4183,8 @@ fn translate_vector_icmp(
 
 fn translate_fcmp(cc: FloatCC, builder: &mut FunctionBuilder, env: &mut FuncEnvironment<'_>) {
     let (arg0, arg1) = env.stacks.pop2();
-    let val = builder.ins().fcmp(cc, arg0, arg1);
-    env.stacks.push1(builder.ins().uextend(I32, val));
+    let result = env.translate_fcmp(builder, cc, arg0, arg1);
+    env.stacks.push1(result);
 }
 
 fn translate_vector_fcmp(

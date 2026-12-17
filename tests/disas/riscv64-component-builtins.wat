@@ -18,7 +18,7 @@
 ;;     region4 = 99 ""
 ;;     region5 = 112 ""
 ;;     region6 = 12 ""
-;;     region7 = 233 ""
+;;     region7 = 188 ""
 ;;     sig0 = (i64 sext, i32 sext, i32 sext, i32 sext) -> i8 sext system_v
 ;;     sig1 = (i64 sext vmctx) system_v
 ;;
@@ -38,7 +38,7 @@
 ;;
 ;; block1 cold:
 ;;     v12 = load.i64 notrap aligned readonly can_move region6 v1+16
-;;     v13 = load.i64 notrap aligned readonly can_move region7 v12+320
+;;     v13 = load.i64 notrap aligned readonly can_move region7 v12+512
 ;;     call_indirect sig1, v13(v1)
 ;;     trap user1
 ;;
