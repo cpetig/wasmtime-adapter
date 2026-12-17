@@ -14,7 +14,6 @@ use smallvec::SmallVec;
 /// flags.
 pub struct EmitInfo {
     shared_flags: settings::Flags,
-    #[expect(dead_code, reason = "may be used once more instructions are added")]
     isa_flags: super::super::settings::Flags,
     /// The instruction set to emit: A32 or Thumb-2 (T32).
     mode: asm::Mode,
@@ -37,6 +36,13 @@ impl EmitInfo {
                 mode
             },
         }
+    }
+}
+
+impl EmitInfo {
+    /// Whether double-precision data-processing instructions may be emitted.
+    fn has_fp64(&self) -> bool {
+        self.isa_flags.has_fp64()
     }
 }
 
@@ -228,6 +234,36 @@ fn machreg_to_freg(reg: Reg, size: FpuSize) -> FReg {
     }
 }
 
+/// `vmov dd, dm` (or `vmov sd, sm`). Moving a D register is a double-precision
+/// data-processing instruction, which a single-precision-only FPU (no
+/// `has_fp64`) doesn't have: there the two S halves are moved instead.
+fn put_vfp_mov(sink: &mut MachBuffers<Inst>, mode: asm::Mode, fp64: bool, d: FReg, m: FReg) {
+    match (d, m) {
+        (FReg::D(d), FReg::D(m)) if !fp64 => {
+            for half in 0..2 {
+                put(
+                    sink,
+                    mode,
+                    asm::vfp::Vfp2 {
+                        op: asm::vfp::Vfp2Op::Vmov,
+                        d: FReg::S(SReg(2 * d.0 + half)),
+                        m: FReg::S(SReg(2 * m.0 + half)),
+                    },
+                );
+            }
+        }
+        _ => put(
+            sink,
+            mode,
+            asm::vfp::Vfp2 {
+                op: asm::vfp::Vfp2Op::Vmov,
+                d,
+                m,
+            },
+        ),
+    }
+}
+
 /// `add`/`sub sp, sp, #imm`, which may not be encodable (see
 /// `asm::dp::DpImm::can_encode`).
 fn sp_adjust(amount: i32) -> asm::dp::DpImm {
@@ -333,7 +369,7 @@ fn emit_return_call_common_sequence<T>(
     use crate::machinst::ABIMachineSpec;
     let mode = emit_info.mode;
 
-    emit_vfp_pack(sink, mode, vfp);
+    emit_vfp_pack(sink, emit_info, vfp);
 
     let setup_area_size = state.frame_layout().setup_area_size;
     let restores = Arm32MachineDeps::gen_clobber_restore(
@@ -403,35 +439,19 @@ fn emit_return_call_common_sequence<T>(
 
 /// Moves a call's float arguments from their staging registers into their
 /// AAPCS-VFP registers, in increasing order (see `VfpArgs`).
-fn emit_vfp_pack(sink: &mut MachBuffers<Inst>, mode: asm::Mode, vfp: VfpArgs) {
+fn emit_vfp_pack(sink: &mut MachBuffers<Inst>, emit_info: &EmitInfo, vfp: VfpArgs) {
     for m in vfp.moves().iter().filter(|m| !m.is_nop()) {
         let (d, m) = vfp_move_regs(m);
-        put(
-            sink,
-            mode,
-            asm::vfp::Vfp2 {
-                op: asm::vfp::Vfp2Op::Vmov,
-                d,
-                m,
-            },
-        );
+        put_vfp_mov(sink, emit_info.mode, emit_info.has_fp64(), d, m);
     }
 }
 
 /// Moves a function's incoming float arguments from their AAPCS-VFP registers
 /// into their staging registers, in decreasing order (see `VfpArgs`).
-fn emit_vfp_unpack(sink: &mut MachBuffers<Inst>, mode: asm::Mode, vfp: VfpArgs) {
+fn emit_vfp_unpack(sink: &mut MachBuffers<Inst>, emit_info: &EmitInfo, vfp: VfpArgs) {
     for m in vfp.moves().iter().rev().filter(|m| !m.is_nop()) {
         let (d, m) = vfp_move_regs(m);
-        put(
-            sink,
-            mode,
-            asm::vfp::Vfp2 {
-                op: asm::vfp::Vfp2Op::Vmov,
-                d: m,
-                m: d,
-            },
-        );
+        put_vfp_mov(sink, emit_info.mode, emit_info.has_fp64(), m, d);
     }
 }
 
@@ -1299,6 +1319,7 @@ impl MachInstEmit for Inst {
                 rn,
                 rm,
             } => {
+                debug_assert!(*size == FpuSize::F32 || emit_info.has_fp64());
                 put(
                     sink,
                     mode,
@@ -1311,15 +1332,22 @@ impl MachInstEmit for Inst {
                 );
             }
             Inst::FpuRR { op, size, rd, rm } => {
-                put(
-                    sink,
-                    mode,
-                    asm::vfp::Vfp2 {
-                        op: op.to_asm(),
-                        d: machreg_to_freg(rd.to_reg(), *size),
-                        m: machreg_to_freg(*rm, *size),
-                    },
-                );
+                let d = machreg_to_freg(rd.to_reg(), *size);
+                let m = machreg_to_freg(*rm, *size);
+                if *op == FpuOp2::Vmov {
+                    put_vfp_mov(sink, mode, emit_info.has_fp64(), d, m);
+                } else {
+                    debug_assert!(*size == FpuSize::F32 || emit_info.has_fp64());
+                    put(
+                        sink,
+                        mode,
+                        asm::vfp::Vfp2 {
+                            op: op.to_asm(),
+                            d,
+                            m,
+                        },
+                    );
+                }
             }
             Inst::FpuLoad { size, rd, mem } => {
                 let d = machreg_to_freg(rd.to_reg(), *size);
@@ -1354,12 +1382,14 @@ impl MachInstEmit for Inst {
                 put(sink, mode, asm::vfp::VmovFromD { rt, rt2, dm });
             }
             Inst::VcmpMrs { size, rn, rm } => {
+                debug_assert!(*size == FpuSize::F32 || emit_info.has_fp64());
                 let d = machreg_to_freg(*rn, *size);
                 let m = machreg_to_freg(*rm, *size);
                 put(sink, mode, asm::vfp::Vcmp { d, m });
                 put(sink, mode, asm::vfp::VmrsApsr);
             }
             Inst::VcvtFF { to_f64, rd, rm } => {
+                debug_assert!(emit_info.has_fp64());
                 if *to_f64 {
                     put(
                         sink,
@@ -1386,6 +1416,7 @@ impl MachInstEmit for Inst {
                 rd,
                 rm,
             } => {
+                debug_assert!(*size == FpuSize::F32 || emit_info.has_fp64());
                 put(
                     sink,
                     mode,
@@ -1402,6 +1433,7 @@ impl MachInstEmit for Inst {
                 rd,
                 rm,
             } => {
+                debug_assert!(*size == FpuSize::F32 || emit_info.has_fp64());
                 put(
                     sink,
                     mode,
@@ -1412,25 +1444,45 @@ impl MachInstEmit for Inst {
                     },
                 );
             }
-            Inst::FpuCSel { cond, rd, rn, rm } => {
+            Inst::FpuCSel {
+                size,
+                cond,
+                rd,
+                rn,
+                rm,
+            } => {
                 let rd = machreg_to_dreg(rd.to_reg());
                 let rn = machreg_to_dreg(*rn);
                 let rm = machreg_to_dreg(*rm);
                 // Default to `if_false`, then conditionally overwrite.
-                put(
-                    sink,
-                    mode,
-                    asm::vfp::Vfp2 {
-                        op: asm::vfp::Vfp2Op::Vmov,
-                        d: FReg::D(rd),
-                        m: FReg::D(rm),
-                    },
-                );
-                put_cond(sink, mode, cond.to_asm(), |cond| asm::vfp::VmovF64Cond {
-                    cond,
-                    d: rd,
-                    m: rn,
-                });
+                if emit_info.has_fp64() {
+                    put_vfp_mov(sink, mode, true, FReg::D(rd), FReg::D(rm));
+                    put_cond(sink, mode, cond.to_asm(), |cond| asm::vfp::VmovF64Cond {
+                        cond,
+                        d: rd,
+                        m: rn,
+                    });
+                } else {
+                    // No double-precision move: move the S halves (just the
+                    // low one for an `f32`).
+                    let halves = if *size == FpuSize::F32 { 1 } else { 2 };
+                    for half in 0..halves {
+                        put_vfp_mov(
+                            sink,
+                            mode,
+                            false,
+                            FReg::S(SReg(2 * rd.0 + half)),
+                            FReg::S(SReg(2 * rm.0 + half)),
+                        );
+                    }
+                    for half in 0..halves {
+                        put_cond(sink, mode, cond.to_asm(), |cond| asm::vfp::VmovF32Cond {
+                            cond,
+                            d: SReg(2 * rd.0 + half),
+                            m: SReg(2 * rn.0 + half),
+                        });
+                    }
+                }
             }
             Inst::CmpRR { op, rn, rm } => {
                 let rn = machreg_to_gpr(*rn);
@@ -1656,7 +1708,7 @@ impl MachInstEmit for Inst {
                 put(sink, mode, asm::dp::AddPc { rd });
             }
             Inst::Call { info, vfp } => {
-                emit_vfp_pack(sink, mode, *vfp);
+                emit_vfp_pack(sink, emit_info, *vfp);
                 let reloc = match mode.isa() {
                     asm::Isa::A32 => Reloc::Arm32Call,
                     asm::Isa::T32 => Reloc::Arm32ThumbCall,
@@ -1666,7 +1718,7 @@ impl MachInstEmit for Inst {
                 emit_call_epilogue(sink, emit_info, state, info);
             }
             Inst::CallInd { info, vfp } => {
-                emit_vfp_pack(sink, mode, *vfp);
+                emit_vfp_pack(sink, emit_info, *vfp);
                 let rm = machreg_to_gpr(info.dest);
                 put(sink, mode, asm::branch::Blx { rm });
                 emit_call_epilogue(sink, emit_info, state, info);
@@ -1883,7 +1935,7 @@ impl MachInstEmit for Inst {
                 // Move the incoming float arguments from their AAPCS-VFP
                 // registers into the staging registers the register allocator
                 // expects them in (see `VfpArgs`).
-                emit_vfp_unpack(sink, mode, state.vfp_args);
+                emit_vfp_unpack(sink, emit_info, state.vfp_args);
             }
             Inst::Rets { .. } => {
                 // Pseudo-instruction: no machine code.

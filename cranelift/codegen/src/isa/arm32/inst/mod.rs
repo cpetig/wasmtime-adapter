@@ -1110,7 +1110,9 @@ impl Inst {
                     r(*rm)
                 )
             }
-            Inst::FpuCSel { cond, rd, rn, rm } => {
+            Inst::FpuCSel {
+                cond, rd, rn, rm, ..
+            } => {
                 let rd = r(rd.to_reg());
                 alloc::format!(
                     "vmov {rd}, {}; vmov{} {rd}, {}",

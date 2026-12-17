@@ -289,31 +289,44 @@
 (rule (lower (fadd $F32 x y))
   (fpu_rrr (FpuOp3.Vadd) (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
 (rule (lower (fadd $F64 x y))
+  (if-let true (use_fp64))
   (fpu_rrr (FpuOp3.Vadd) (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
 (rule (lower (fsub $F32 x y))
   (fpu_rrr (FpuOp3.Vsub) (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
 (rule (lower (fsub $F64 x y))
+  (if-let true (use_fp64))
   (fpu_rrr (FpuOp3.Vsub) (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
 (rule (lower (fmul $F32 x y))
   (fpu_rrr (FpuOp3.Vmul) (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
 (rule (lower (fmul $F64 x y))
+  (if-let true (use_fp64))
   (fpu_rrr (FpuOp3.Vmul) (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
 (rule (lower (fdiv $F32 x y))
   (fpu_rrr (FpuOp3.Vdiv) (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
 (rule (lower (fdiv $F64 x y))
+  (if-let true (use_fp64))
   (fpu_rrr (FpuOp3.Vdiv) (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
 
 (rule (lower (fneg $F32 x))
   (fpu_rr (FpuOp2.Vneg) (FpuSize.F32) (put_in_reg x)))
 (rule (lower (fneg $F64 x))
+  (if-let true (use_fp64))
   (fpu_rr (FpuOp2.Vneg) (FpuSize.F64) (put_in_reg x)))
+(rule (lower (fneg $F64 x))
+  (if-let false (use_fp64))
+  (gen_fneg_f64 (put_in_reg x)))
 (rule (lower (fabs $F32 x))
   (fpu_rr (FpuOp2.Vabs) (FpuSize.F32) (put_in_reg x)))
 (rule (lower (fabs $F64 x))
+  (if-let true (use_fp64))
   (fpu_rr (FpuOp2.Vabs) (FpuSize.F64) (put_in_reg x)))
+(rule (lower (fabs $F64 x))
+  (if-let false (use_fp64))
+  (gen_fabs_f64 (put_in_reg x)))
 (rule (lower (sqrt $F32 x))
   (fpu_rr (FpuOp2.Vsqrt) (FpuSize.F32) (put_in_reg x)))
 (rule (lower (sqrt $F64 x))
+  (if-let true (use_fp64))
   (fpu_rr (FpuOp2.Vsqrt) (FpuSize.F64) (put_in_reg x)))
 
 ;; Priority 1 so the float result/value type wins over the integer load/store
@@ -340,6 +353,7 @@
   (let ((_ Unit (emit_side_effect (vcmp (FpuSize.F32) (put_in_reg a) (put_in_reg b)))))
     (csetv (cond_from_floatcc cc))))
 (rule (lower (fcmp _ cc a @ (value_type $F64) b))
+  (if-let true (use_fp64))
   (let ((_ Unit (emit_side_effect (vcmp (FpuSize.F64) (put_in_reg a) (put_in_reg b)))))
     (csetv (cond_from_floatcc cc))))
 
@@ -348,63 +362,80 @@
 (rule 1 (lower (fcmp _ (FloatCC.OrderedNotEqual) a @ (value_type $F32) b))
   (gen_fcmp_one (FpuSize.F32) (put_in_reg a) (put_in_reg b)))
 (rule 1 (lower (fcmp _ (FloatCC.OrderedNotEqual) a @ (value_type $F64) b))
+  (if-let true (use_fp64))
   (gen_fcmp_one (FpuSize.F64) (put_in_reg a) (put_in_reg b)))
 (rule 1 (lower (fcmp _ (FloatCC.UnorderedOrEqual) a @ (value_type $F32) b))
   (gen_fcmp_ueq (FpuSize.F32) (put_in_reg a) (put_in_reg b)))
 (rule 1 (lower (fcmp _ (FloatCC.UnorderedOrEqual) a @ (value_type $F64) b))
+  (if-let true (use_fp64))
   (gen_fcmp_ueq (FpuSize.F64) (put_in_reg a) (put_in_reg b)))
 
 ;; f32 <-> f64.
 (rule (lower (fpromote $F64 x))
+  (if-let true (use_fp64))
   (vcvt_ff true (put_in_reg x)))
 (rule (lower (fdemote $F32 x))
+  (if-let true (use_fp64))
   (vcvt_ff false (put_in_reg x)))
 
 ;; int -> float.
 (rule (lower (fcvt_from_sint $F32 x @ (value_type $I32)))
   (vcvt_from_int true (FpuSize.F32) (put_in_reg x)))
 (rule (lower (fcvt_from_sint $F64 x @ (value_type $I32)))
+  (if-let true (use_fp64))
   (vcvt_from_int true (FpuSize.F64) (put_in_reg x)))
 (rule (lower (fcvt_from_uint $F32 x @ (value_type $I32)))
   (vcvt_from_int false (FpuSize.F32) (put_in_reg x)))
 (rule (lower (fcvt_from_uint $F64 x @ (value_type $I32)))
+  (if-let true (use_fp64))
   (vcvt_from_int false (FpuSize.F64) (put_in_reg x)))
 
 ;; float -> i32 (saturating).
 (rule (lower (fcvt_to_sint_sat $I32 x @ (value_type $F32)))
   (vcvt_to_int true (FpuSize.F32) (put_in_reg x)))
 (rule (lower (fcvt_to_sint_sat $I32 x @ (value_type $F64)))
+  (if-let true (use_fp64))
   (vcvt_to_int true (FpuSize.F64) (put_in_reg x)))
 (rule (lower (fcvt_to_uint_sat $I32 x @ (value_type $F32)))
   (vcvt_to_int false (FpuSize.F32) (put_in_reg x)))
 (rule (lower (fcvt_to_uint_sat $I32 x @ (value_type $F64)))
+  (if-let true (use_fp64))
   (vcvt_to_int false (FpuSize.F64) (put_in_reg x)))
 
 ;; i64 -> float (correctly rounded; see `lower_fcvt_from_int64`).
 (rule (lower (fcvt_from_sint ty @ (ty_scalar_float _) x @ (value_type $I64)))
+  (if-let true (fcvt_from_int64_supported ty))
   (gen_fcvt_from_int64 ty true (put_in_regs x)))
 (rule (lower (fcvt_from_uint ty @ (ty_scalar_float _) x @ (value_type $I64)))
+  (if-let true (fcvt_from_int64_supported ty))
   (gen_fcvt_from_int64 ty false (put_in_regs x)))
 
 ;; float -> i32/i64, trapping on NaN and overflow.
 (rule (lower (fcvt_to_sint ty @ (ty_32_or_64 _) x @ (value_type sty)))
+  (if-let true (fcvt_to_int_supported ty sty))
   (gen_fcvt_to_int ty true false sty (put_in_reg x)))
 (rule (lower (fcvt_to_uint ty @ (ty_32_or_64 _) x @ (value_type sty)))
+  (if-let true (fcvt_to_int_supported ty sty))
   (gen_fcvt_to_int ty false false sty (put_in_reg x)))
 ;; float -> i64, saturating.
 (rule (lower (fcvt_to_sint_sat $I64 x @ (value_type sty)))
+  (if-let true (fcvt_to_int_supported $I64 sty))
   (gen_fcvt_to_int $I64 true true sty (put_in_reg x)))
 (rule (lower (fcvt_to_uint_sat $I64 x @ (value_type sty)))
+  (if-let true (fcvt_to_int_supported $I64 sty))
   (gen_fcvt_to_int $I64 false true sty (put_in_reg x)))
 
-;; fmin/fmax (WebAssembly NaN-propagating).
+;; fmin/fmax (WebAssembly NaN-propagating). The f64 forms need
+;; double-precision hardware.
 (rule (lower (fmin $F32 x y))
   (gen_fminmax false (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
 (rule (lower (fmin $F64 x y))
+  (if-let true (use_fp64))
   (gen_fminmax false (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
 (rule (lower (fmax $F32 x y))
   (gen_fminmax true (FpuSize.F32) (put_in_reg x) (put_in_reg y)))
 (rule (lower (fmax $F64 x y))
+  (if-let true (use_fp64))
   (gen_fminmax true (FpuSize.F64) (put_in_reg x) (put_in_reg y)))
 
 ;; fcopysign.
@@ -414,9 +445,12 @@
   (gen_copysign_f64 (put_in_reg x) (put_in_reg y)))
 
 ;; Float-valued select (priority 2 so it wins over the fits_in_32 rule for f32).
-(rule 2 (lower (select (ty_scalar_float _) c a b))
+(rule 2 (lower (select $F32 c a b))
   (let ((_ Unit (emit_side_effect (cmp_imm (put_in_reg c) 0))))
-    (fpu_csel (Cond.Ne) (put_in_reg a) (put_in_reg b))))
+    (fpu_csel (FpuSize.F32) (Cond.Ne) (put_in_reg a) (put_in_reg b))))
+(rule 2 (lower (select $F64 c a b))
+  (let ((_ Unit (emit_side_effect (cmp_imm (put_in_reg c) 0))))
+    (fpu_csel (FpuSize.F64) (Cond.Ne) (put_in_reg a) (put_in_reg b))))
 
 ;; Bitcasts between the integer and float register files.
 (rule (lower (bitcast $I32 _ x @ (value_type $F32)))
@@ -737,6 +771,7 @@
     (cmp_imm (gen_fcmp_one (FpuSize.F32) (put_in_reg a) (put_in_reg b)) 0)
     (cond_br (Cond.Ne) taken not_taken))))
 (rule 2 (lower_branch (brif (fcmp _ (FloatCC.OrderedNotEqual) a @ (value_type $F64) b) _ _) (two_targets taken not_taken))
+  (if-let true (use_fp64))
   (emit_side_effect (side_effect_concat
     (cmp_imm (gen_fcmp_one (FpuSize.F64) (put_in_reg a) (put_in_reg b)) 0)
     (cond_br (Cond.Ne) taken not_taken))))
@@ -745,6 +780,7 @@
     (cmp_imm (gen_fcmp_ueq (FpuSize.F32) (put_in_reg a) (put_in_reg b)) 0)
     (cond_br (Cond.Ne) taken not_taken))))
 (rule 2 (lower_branch (brif (fcmp _ (FloatCC.UnorderedOrEqual) a @ (value_type $F64) b) _ _) (two_targets taken not_taken))
+  (if-let true (use_fp64))
   (emit_side_effect (side_effect_concat
     (cmp_imm (gen_fcmp_ueq (FpuSize.F64) (put_in_reg a) (put_in_reg b)) 0)
     (cond_br (Cond.Ne) taken not_taken))))
@@ -756,6 +792,7 @@
       (vcmp (FpuSize.F32) (put_in_reg a) (put_in_reg b))
       (cond_br (cond_from_floatcc cc) taken not_taken))))
 (rule 1 (lower_branch (brif (fcmp _ cc a @ (value_type $F64) b) _ _) (two_targets taken not_taken))
+  (if-let true (use_fp64))
   (emit_side_effect
     (side_effect_concat
       (vcmp (FpuSize.F64) (put_in_reg a) (put_in_reg b))

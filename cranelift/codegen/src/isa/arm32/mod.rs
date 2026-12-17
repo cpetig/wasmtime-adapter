@@ -96,6 +96,11 @@ impl Arm32Backend {
         !matches!(self.mode, asm::Mode::A32)
     }
 
+    /// Whether double-precision data-processing instructions may be used.
+    pub(crate) fn has_fp64(&self) -> bool {
+        self.isa_flags.has_fp64()
+    }
+
     /// The instruction set this backend emits.
     pub(crate) fn mode(&self) -> asm::Mode {
         self.mode
@@ -228,6 +233,10 @@ impl TargetIsa for Arm32Backend {
 
     fn has_native_fma(&self) -> bool {
         false
+    }
+
+    fn has_native_f64(&self) -> bool {
+        self.isa_flags.has_fp64()
     }
 
     fn has_round(&self) -> bool {
