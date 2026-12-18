@@ -603,6 +603,16 @@
 (decl vec_shuffle (ValueRegs ValueRegs u128) ValueRegs)
 (extern constructor vec_shuffle vec_shuffle)
 
+(decl vec_icmp (IntCC Type ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_icmp vec_icmp)
+(decl vec_minmax (Type bool bool ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_minmax vec_minmax)
+
+(decl vec_any_true (ValueRegs) Reg)
+(extern constructor vec_any_true vec_any_true)
+(decl vec_all_true (Type ValueRegs) Reg)
+(extern constructor vec_all_true vec_all_true)
+
 (decl pure use_dsp () bool)
 (extern constructor use_dsp use_dsp)
 

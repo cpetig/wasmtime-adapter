@@ -13,7 +13,7 @@ use crate::ir::{
 };
 use crate::isa::arm32::Arm32Backend;
 use crate::isa::arm32::inst::{
-    ALUOp, AMode, BfxOp, BitOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize, LoadKind,
+    ALUOp, AMode, BfxOp, BitOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize, LoadKind, ParAluOp,
     ReturnCallInfo, SatOp, ShiftOp, StoreKind, VfpArgs,
 };
 #[expect(
@@ -93,6 +93,104 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
             mem: AMode::SPOffset { offset },
             kind: StoreKind::Byte,
         });
+    }
+
+    /// Apply `f` to each pair of corresponding 32-bit words of two vectors,
+    /// giving the words of the result.
+    fn vec_map_words(
+        &mut self,
+        a: ValueRegs,
+        b: ValueRegs,
+        mut f: impl FnMut(&mut Self, Reg, Reg) -> Reg,
+    ) -> ValueRegs {
+        let mut halves = [a.regs()[0]; 2];
+        for (h, half) in halves.iter_mut().enumerate() {
+            let (a0, a1) = self.vec_half_words(a, h as u8);
+            let (b0, b1) = self.vec_half_words(b, h as u8);
+            let lo = f(self, a0, b0);
+            let hi = f(self, a1, b1);
+            *half = self.mov_to_d(lo, hi);
+        }
+        ValueRegs::two(halves[0], halves[1])
+    }
+
+    fn mov_to_d(&mut self, lo: Reg, hi: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::MovToFpu64 {
+            rd,
+            rt_lo: lo,
+            rt_hi: hi,
+        });
+        rd.to_reg()
+    }
+
+    fn gpr_const(&mut self, ones: bool) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(if ones {
+            MInst::MvnRotImm { rd, imm: 0 }
+        } else {
+            MInst::MovRotImm { rd, imm: 0 }
+        });
+        rd.to_reg()
+    }
+
+    /// A parallel add/subtract, whose result is discarded when only the GE
+    /// flags it sets are wanted.
+    fn par_alu(&mut self, op: ParAluOp, rn: Reg, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::ParAlu { op, rd, rn, rm });
+        rd.to_reg()
+    }
+
+    /// `sel rd, rn, rm`: each byte from `rn` where its GE flag is set, else
+    /// from `rm`.
+    fn sel(&mut self, rn: Reg, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::Sel { rd, rn, rm });
+        rd.to_reg()
+    }
+
+    /// `rd = cond ? if_true : if_false` on the current NZCV flags.
+    fn csel_reg(&mut self, cond: Cond, if_true: Reg, if_false: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::CSel {
+            cond,
+            rd,
+            rn: if_true,
+            rm: if_false,
+        });
+        rd.to_reg()
+    }
+
+    fn alu_rrr_raw(&mut self, op: ALUOp, rn: Reg, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::AluRRR { op, rd, rn, rm });
+        rd.to_reg()
+    }
+
+    fn cset(&mut self, cond: Cond) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::CSet { cond, rd });
+        rd.to_reg()
+    }
+
+    fn cmp_rr(&mut self, rn: Reg, rm: Reg) {
+        self.lower_ctx.emit(MInst::CmpRR {
+            op: CmpOp::Cmp,
+            rn,
+            rm,
+        });
+    }
+
+    /// The parallel subtract whose GE flags are `a >= b` per lane.
+    fn par_sub_op(lane_bits: u32, signed: bool) -> ParAluOp {
+        match (lane_bits, signed) {
+            (8, false) => ParAluOp::Usub8,
+            (8, true) => ParAluOp::Ssub8,
+            (16, false) => ParAluOp::Usub16,
+            (16, true) => ParAluOp::Ssub16,
+            _ => unreachable!(),
+        }
     }
 
     /// Move both words of half `half` of a vector to integer registers.
@@ -1035,6 +1133,183 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             self.store_byte_sp(byte, OUT + i as i64);
         }
         ValueRegs::two(self.load_d_sp(OUT), self.load_d_sp(OUT + 8))
+    }
+
+    /// `icmp` on integer vectors: all-ones lanes where `a cc b`, else zero.
+    ///
+    /// 8/16-bit lanes: a parallel subtract sets a GE flag per byte where
+    /// `a >= b` (or `b >= a` with the operands swapped, or `0 >= a ^ b`,
+    /// i.e. equal, for (in)equality), and `sel` picks all-ones or zero
+    /// bytes by it. 32-bit lanes: `cmp` and a conditional select per word.
+    /// 64-bit lanes: the 64-bit compare per half.
+    fn vec_icmp(&mut self, cc: &IntCC, ty: Type, a: ValueRegs, b: ValueRegs) -> ValueRegs {
+        let ones = self.gpr_const(true);
+        let zero = self.gpr_const(false);
+        let cc = *cc;
+        match ty.lane_bits() {
+            64 => {
+                let mut halves = [ones; 2];
+                for (h, half) in halves.iter_mut().enumerate() {
+                    let (a0, a1) = self.vec_half_words(a, h as u8);
+                    let (b0, b1) = self.vec_half_words(b, h as u8);
+                    let cond =
+                        self.lower_icmp_i64(&cc, ValueRegs::two(a0, a1), ValueRegs::two(b0, b1));
+                    let mask = self.csel_reg(cond, ones, zero);
+                    *half = self.mov_to_d(mask, mask);
+                }
+                ValueRegs::two(halves[0], halves[1])
+            }
+            32 => self.vec_map_words(a, b, |this, x, y| {
+                this.cmp_rr(x, y);
+                let cond = this.cond_from_intcc(&cc);
+                this.csel_reg(cond, ones, zero)
+            }),
+            bits => self.vec_map_words(a, b, |this, x, y| {
+                use IntCC::*;
+                // (signed, swap operands, true when GE set)
+                let (signed, swap, when_ge) = match cc {
+                    Equal | NotEqual => {
+                        let diff = this.alu_rrr_raw(ALUOp::Eor, x, y);
+                        this.par_alu(Self::par_sub_op(bits, false), zero, diff);
+                        return if cc == Equal {
+                            this.sel(ones, zero)
+                        } else {
+                            this.sel(zero, ones)
+                        };
+                    }
+                    UnsignedGreaterThanOrEqual => (false, false, true),
+                    UnsignedLessThan => (false, false, false),
+                    UnsignedLessThanOrEqual => (false, true, true),
+                    UnsignedGreaterThan => (false, true, false),
+                    SignedGreaterThanOrEqual => (true, false, true),
+                    SignedLessThan => (true, false, false),
+                    SignedLessThanOrEqual => (true, true, true),
+                    SignedGreaterThan => (true, true, false),
+                };
+                let (l, r) = if swap { (y, x) } else { (x, y) };
+                this.par_alu(Self::par_sub_op(bits, signed), l, r);
+                if when_ge {
+                    this.sel(ones, zero)
+                } else {
+                    this.sel(zero, ones)
+                }
+            }),
+        }
+    }
+
+    /// `vany_true`: 1 if any bit of the vector is set, else 0.
+    fn vec_any_true(&mut self, v: ValueRegs) -> Reg {
+        let (a0, a1) = self.vec_half_words(v, 0);
+        let (a2, a3) = self.vec_half_words(v, 1);
+        let x = self.alu_rrr_raw(ALUOp::Orr, a0, a1);
+        let y = self.alu_rrr_raw(ALUOp::Orr, a2, a3);
+        let z = self.alu_rrr_raw(ALUOp::Orr, x, y);
+        self.lower_ctx.emit(MInst::CmpRImm {
+            op: CmpOp::Cmp,
+            rn: z,
+            imm: 0,
+        });
+        self.cset(Cond::Ne)
+    }
+
+    /// `vall_true`: 1 if every lane is non-zero, else 0. Each word becomes a
+    /// mask with all-ones lanes where the lane is non-zero (8/16-bit lanes:
+    /// adding all-ones carries, i.e. sets GE, exactly out of the non-zero
+    /// lanes; 32/64-bit lanes: a compare), the masks are and-ed, and the
+    /// result is whether that is all-ones.
+    fn vec_all_true(&mut self, ty: Type, v: ValueRegs) -> Reg {
+        let ones = self.gpr_const(true);
+        let zero = self.gpr_const(false);
+        let words = [self.vec_half_words(v, 0), self.vec_half_words(v, 1)];
+        let mut masks = alloc::vec::Vec::new();
+        for (lo, hi) in words {
+            match ty.lane_bits() {
+                64 => {
+                    let x = self.alu_rrr_raw(ALUOp::Orr, lo, hi);
+                    self.lower_ctx.emit(MInst::CmpRImm {
+                        op: CmpOp::Cmp,
+                        rn: x,
+                        imm: 0,
+                    });
+                    masks.push(self.csel_reg(Cond::Ne, ones, zero));
+                }
+                32 => {
+                    for w in [lo, hi] {
+                        self.lower_ctx.emit(MInst::CmpRImm {
+                            op: CmpOp::Cmp,
+                            rn: w,
+                            imm: 0,
+                        });
+                        masks.push(self.csel_reg(Cond::Ne, ones, zero));
+                    }
+                }
+                bits => {
+                    let op = if bits == 8 {
+                        ParAluOp::Uadd8
+                    } else {
+                        ParAluOp::Uadd16
+                    };
+                    for w in [lo, hi] {
+                        self.par_alu(op, w, ones);
+                        masks.push(self.sel(ones, zero));
+                    }
+                }
+            }
+        }
+        let mut acc = masks[0];
+        for &m in &masks[1..] {
+            acc = self.alu_rrr_raw(ALUOp::And, acc, m);
+        }
+        self.cmp_rr(acc, ones);
+        self.cset(Cond::Eq)
+    }
+
+    /// `smin`/`smax`/`umin`/`umax` on 8/16/32-bit lanes: a parallel
+    /// subtract and `sel`, or `cmp` and a conditional select per word.
+    fn vec_minmax(
+        &mut self,
+        ty: Type,
+        signed: bool,
+        max: bool,
+        a: ValueRegs,
+        b: ValueRegs,
+    ) -> ValueRegs {
+        let bits = ty.lane_bits();
+        if bits == 64 {
+            // The 64-bit compare and a conditional select of both words, per half.
+            let cc = match (signed, max) {
+                (true, true) => IntCC::SignedGreaterThan,
+                (true, false) => IntCC::SignedLessThan,
+                (false, true) => IntCC::UnsignedGreaterThan,
+                (false, false) => IntCC::UnsignedLessThan,
+            };
+            let mut halves = [a.regs()[0]; 2];
+            for (h, half) in halves.iter_mut().enumerate() {
+                let (a0, a1) = self.vec_half_words(a, h as u8);
+                let (b0, b1) = self.vec_half_words(b, h as u8);
+                let cond = self.lower_icmp_i64(&cc, ValueRegs::two(a0, a1), ValueRegs::two(b0, b1));
+                let lo = self.csel_reg(cond, a0, b0);
+                let hi = self.csel_reg(cond, a1, b1);
+                *half = self.mov_to_d(lo, hi);
+            }
+            return ValueRegs::two(halves[0], halves[1]);
+        }
+        self.vec_map_words(a, b, |this, x, y| {
+            if bits == 32 {
+                this.cmp_rr(x, y);
+                let cond = match (signed, max) {
+                    (true, true) => Cond::Gt,
+                    (true, false) => Cond::Lt,
+                    (false, true) => Cond::Hi,
+                    (false, false) => Cond::Lo,
+                };
+                this.csel_reg(cond, x, y)
+            } else {
+                // GE set where x >= y.
+                this.par_alu(Self::par_sub_op(bits, signed), x, y);
+                if max { this.sel(x, y) } else { this.sel(y, x) }
+            }
+        })
     }
 
     /// Whether the ARMv6 SIMD / DSP instructions may be used.
