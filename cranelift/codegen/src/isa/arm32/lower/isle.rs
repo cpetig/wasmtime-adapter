@@ -13,8 +13,8 @@ use crate::ir::{
 };
 use crate::isa::arm32::Arm32Backend;
 use crate::isa::arm32::inst::{
-    ALUOp, BfxOp, BitOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize, ReturnCallInfo, ShiftOp,
-    VfpArgs,
+    ALUOp, AMode, BfxOp, BitOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize, LoadKind,
+    ReturnCallInfo, SatOp, ShiftOp, StoreKind, VfpArgs,
 };
 #[expect(
     unused_imports,
@@ -50,6 +50,51 @@ where
 }
 
 impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
+    /// Reserve `size` bytes of scratch memory at `[sp, #0]`, for byte
+    /// permutations. This is the bottom of the frame, the outgoing-argument
+    /// area: below the spill slots, so the register allocator never uses it,
+    /// and only written by call sequences, which never interleave with the
+    /// instructions using the scratch memory.
+    fn reserve_scratch(&mut self, size: u32) {
+        self.lower_ctx.abi_mut().accumulate_outgoing_args_size(size);
+    }
+
+    fn store_d_sp(&mut self, d: Reg, offset: i64) {
+        self.lower_ctx.emit(MInst::FpuStore {
+            size: FpuSize::F64,
+            rt: d,
+            mem: AMode::SPOffset { offset },
+        });
+    }
+
+    fn load_d_sp(&mut self, offset: i64) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::FpuLoad {
+            size: FpuSize::F64,
+            rd,
+            mem: AMode::SPOffset { offset },
+        });
+        rd.to_reg()
+    }
+
+    fn load_byte(&mut self, mem: AMode) -> Reg {
+        let rt = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::Load {
+            rt,
+            mem,
+            kind: LoadKind::UByte,
+        });
+        rt.to_reg()
+    }
+
+    fn store_byte_sp(&mut self, rt: Reg, offset: i64) {
+        self.lower_ctx.emit(MInst::Store {
+            rt,
+            mem: AMode::SPOffset { offset },
+            kind: StoreKind::Byte,
+        });
+    }
+
     /// Move both words of half `half` of a vector to integer registers.
     fn vec_half_words(&mut self, v: ValueRegs, half: u8) -> (Reg, Reg) {
         let lo = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
@@ -873,6 +918,123 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
 
     fn u8_as_u64(&mut self, x: u8) -> u64 {
         u64::from(x)
+    }
+
+    /// `swizzle`: byte `i` of the result is byte `idx[i]` of `x`, or 0 when
+    /// `idx[i]` is 16 or more.
+    ///
+    /// `x` goes to scratch memory followed by 16 zero bytes, and each index
+    /// is clamped to 31 (`usat #5`), so that an out-of-range index reads a
+    /// zero. The indices and the result go through scratch memory too.
+    fn vec_swizzle(&mut self, x: ValueRegs, idx: ValueRegs) -> ValueRegs {
+        const TABLE: i64 = 0; // `x`, then 16 zero bytes.
+        const IDX: i64 = 32;
+        const OUT: i64 = 48;
+        self.reserve_scratch(64);
+        self.store_d_sp(x.regs()[0], TABLE);
+        self.store_d_sp(x.regs()[1], TABLE + 8);
+        self.store_d_sp(idx.regs()[0], IDX);
+        self.store_d_sp(idx.regs()[1], IDX + 8);
+        let zero = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::MovRotImm { rd: zero, imm: 0 });
+        for off in [16, 20, 24, 28] {
+            self.lower_ctx.emit(MInst::Store {
+                rt: zero.to_reg(),
+                mem: AMode::SPOffset {
+                    offset: TABLE + off,
+                },
+                kind: StoreKind::Word,
+            });
+        }
+        for i in 0..16 {
+            let index = self.load_byte(AMode::SPOffset { offset: IDX + i });
+            let clamped = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+            self.lower_ctx.emit(MInst::Sat {
+                op: SatOp::Usat,
+                rd: clamped,
+                sat_bits: 5,
+                rm: index,
+            });
+            let byte = self.load_byte(AMode::RegReg {
+                rn: crate::isa::arm32::inst::regs::stack_reg(),
+                rm: clamped.to_reg(),
+            });
+            self.store_byte_sp(byte, OUT + i);
+        }
+        ValueRegs::two(self.load_d_sp(OUT), self.load_d_sp(OUT + 8))
+    }
+
+    /// `shuffle` with a constant mask: byte `i` of the result is byte
+    /// `mask[i]` of the 32-byte concatenation of `x` and `y`.
+    ///
+    /// A result half that is a whole half of `x` or `y` is that D register,
+    /// and one made of whole 32-bit words is assembled in integer registers.
+    /// Anything else copies the bytes through scratch memory.
+    fn vec_shuffle(&mut self, x: ValueRegs, y: ValueRegs, mask: u128) -> ValueRegs {
+        let m = mask.to_le_bytes();
+        let halves = [x.regs()[0], x.regs()[1], y.regs()[0], y.regs()[1]];
+        // The source unit (of `size` bytes) that bytes `start..start + size`
+        // of the result copy as a whole, if they do.
+        let unit = |start: usize, size: usize| -> Option<usize> {
+            let first = usize::from(m[start]);
+            (first % size == 0 && (0..size).all(|k| usize::from(m[start + k]) == first + k))
+                .then_some(first / size)
+        };
+        let whole_halves = [unit(0, 8), unit(8, 8)];
+        let words: Option<[usize; 4]> = (0..4)
+            .map(|w| unit(4 * w, 4))
+            .collect::<Option<alloc::vec::Vec<_>>>()
+            .map(|v| [v[0], v[1], v[2], v[3]]);
+        if let [Some(lo), Some(hi)] = whole_halves {
+            return ValueRegs::two(halves[lo], halves[hi]);
+        }
+        if let Some(words) = words {
+            let mut source_words: [Option<(Reg, Reg)>; 4] = [None; 4];
+            let mut out = [halves[0]; 2];
+            for h in 0..2 {
+                if let Some(src) = whole_halves[h] {
+                    out[h] = halves[src];
+                    continue;
+                }
+                let mut word = |this: &mut Self, w: usize| -> Reg {
+                    let src_half = w / 2;
+                    let (lo, hi) = *source_words[src_half].get_or_insert_with(|| {
+                        let lo = this.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+                        let hi = this.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+                        this.lower_ctx.emit(MInst::MovFromFpu64 {
+                            rt_lo: lo,
+                            rt_hi: hi,
+                            rm: halves[src_half],
+                        });
+                        (lo.to_reg(), hi.to_reg())
+                    });
+                    if w % 2 == 0 { lo } else { hi }
+                };
+                let lo = word(self, words[2 * h]);
+                let hi = word(self, words[2 * h + 1]);
+                let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+                self.lower_ctx.emit(MInst::MovToFpu64 {
+                    rd,
+                    rt_lo: lo,
+                    rt_hi: hi,
+                });
+                out[h] = rd.to_reg();
+            }
+            return ValueRegs::two(out[0], out[1]);
+        }
+        const TABLE: i64 = 0; // `x`, then `y`.
+        const OUT: i64 = 32;
+        self.reserve_scratch(48);
+        for (k, &half) in halves.iter().enumerate() {
+            self.store_d_sp(half, TABLE + 8 * k as i64);
+        }
+        for i in 0..16 {
+            let byte = self.load_byte(AMode::SPOffset {
+                offset: TABLE + i64::from(m[i]),
+            });
+            self.store_byte_sp(byte, OUT + i as i64);
+        }
+        ValueRegs::two(self.load_d_sp(OUT), self.load_d_sp(OUT + 8))
     }
 
     /// Whether the ARMv6 SIMD / DSP instructions may be used.

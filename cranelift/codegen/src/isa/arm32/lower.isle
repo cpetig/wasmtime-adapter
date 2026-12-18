@@ -194,6 +194,12 @@
 (rule 5 (lower (insertlane _ x @ (value_type $F64X2) y (u8_from_uimm8 n)))
   (vec_with_half (put_in_regs x) n (put_in_reg y)))
 
+;; Byte permutations (see `vec_swizzle` and `vec_shuffle` in Rust).
+(rule 5 (lower (swizzle $I8X16 x idx))
+  (vec_swizzle (put_in_regs x) (put_in_regs idx)))
+(rule 5 (lower (shuffle $I8X16 x y (u128_from_immediate mask)))
+  (vec_shuffle (put_in_regs x) (put_in_regs y) mask))
+
 ;; `splat`: one word with the lane repeated, in both words of both halves
 ;; (both halves are the same D register).
 (rule 5 (lower (splat (ty_vec128_int ty) x @ (value_type (fits_in_32 _))))

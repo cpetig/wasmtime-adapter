@@ -598,6 +598,11 @@
 (decl pure u8_as_u64 (u8) u64)
 (extern constructor u8_as_u64 u8_as_u64)
 
+(decl vec_swizzle (ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_swizzle vec_swizzle)
+(decl vec_shuffle (ValueRegs ValueRegs u128) ValueRegs)
+(extern constructor vec_shuffle vec_shuffle)
+
 (decl pure use_dsp () bool)
 (extern constructor use_dsp use_dsp)
 
