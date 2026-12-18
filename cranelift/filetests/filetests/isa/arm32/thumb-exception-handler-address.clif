@@ -57,32 +57,32 @@ function %f0() -> i32 {
 ;   push.w {r4, r5, r6, r7, r8, sb, sl, fp, lr}
 ;   add.w fp, sp, #0x1c
 ;   vpush {d8, d9, d10, d11, d12, d13, d14, d15}
-;   sub.w sp, sp, #0xc
-; block1: ; offset 0x10
-;   movw r2, #0x33
+;   sub sp, #0xc
+; block1: ; offset 0xe
+;   movw r2, #0x29
 ;   movt r2, #0
 ;   add r2, pc
-;   str.w r2, [sp]
-; block2: ; offset 0x1e
+;   str r2, [sp]
+; block2: ; offset 0x1a
 ;   nop
 ;   ldr.w r1, [pc, #4]
-;   b.w #0x2c
+;   b.w #0x28
 ;   movs r0, r0 ; reloc_external Abs4 %g 0
 ;   movs r0, r0
 ;   blx r1
-; block3: ; offset 0x2e
-;   ldr.w r0, [sp]
-;   add.w sp, sp, #0xc
+; block3: ; offset 0x2a
+;   ldr r0, [sp]
+;   add sp, #0xc
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   pop.w {r4, r5, r6, r7, r8, sb, sl, fp, pc}
-; block4: ; offset 0x3e
-;   ldr.w r0, [sp]
-;   add.w sp, sp, #0xc
+; block4: ; offset 0x36
+;   ldr r0, [sp]
+;   add sp, #0xc
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   pop.w {r4, r5, r6, r7, r8, sb, sl, fp, pc}
-; block5: ; offset 0x4e
+; block5: ; offset 0x42
 ;   mov r0, r1
-;   add.w sp, sp, #0xc
+;   add sp, #0xc
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   pop.w {r4, r5, r6, r7, r8, sb, sl, fp, pc}
 

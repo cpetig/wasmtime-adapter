@@ -174,7 +174,7 @@ impl DpImm {
     pub fn can_encode(&self, mode: Mode) -> bool {
         match mode {
             Mode::A32 => encode_modified_imm(self.imm).is_some(),
-            Mode::T32 => encode_thumb_modified_imm(self.imm).is_some() || self.plain12().is_some(),
+            _ => encode_thumb_modified_imm(self.imm).is_some() || self.plain12().is_some(),
         }
     }
 
@@ -225,7 +225,66 @@ impl DpImm {
         }
     }
 }
-impl_encode!(DpImm, a1, t1);
+impl DpImm {
+    /// 16-bit encodings.
+    ///
+    /// The data-processing encodings that set the flags
+    /// (`adds`, `subs`, `movs`, `rsbs`) are exactly the 32-bit `s` forms,
+    /// and are also used for the forms without `s`
+    /// when `flags_dead` says nothing reads the flags afterwards.
+    /// `cmp` always sets them.
+    /// `add`/`sub` of `sp` do not touch the flags and are always allowed.
+    fn narrow(&self, flags_dead: bool) -> Option<u16> {
+        let fl = self.s || flags_dead;
+        let imm = self.imm;
+        let (rd, rn) = (self.rd, self.rn);
+        match self.op {
+            DpOp::Cmp if rn.is_low() && imm < 256 => Some((0x2800 | (rn.bits() << 8) | imm) as u16),
+            DpOp::Mov if fl && rd.is_low() && imm < 256 => {
+                Some((0x2000 | (rd.bits() << 8) | imm) as u16)
+            }
+            DpOp::Add | DpOp::Sub => {
+                let add = self.op == DpOp::Add;
+                if !self.s && imm == 0 && rd != Gpr::PC && rn != Gpr::PC {
+                    // `add rd, rn, #0` is a register move (MOV T1, no flags).
+                    return Some(
+                        (0x4600 | ((rd.bits() >> 3) << 7) | (rn.bits() << 3) | (rd.bits() & 7))
+                            as u16,
+                    );
+                }
+                if !self.s && rd == Gpr::SP && rn == Gpr::SP && imm % 4 == 0 && imm < 512 {
+                    // ADD/SUB (SP plus/minus immediate) T2.
+                    let base: u32 = if add { 0xb000 } else { 0xb080 };
+                    return Some((base | (imm / 4)) as u16);
+                }
+                if !self.s && add && rd.is_low() && rn == Gpr::SP && imm % 4 == 0 && imm < 1024 {
+                    // ADD (SP plus immediate) T1.
+                    return Some((0xa800 | (rd.bits() << 8) | (imm / 4)) as u16);
+                }
+                if !(fl && rd.is_low() && rn.is_low()) {
+                    return None;
+                }
+                if imm < 8 {
+                    // ADDS/SUBS T1: imm3.
+                    let base: u32 = if add { 0x1c00 } else { 0x1e00 };
+                    Some((base | (imm << 6) | (rn.bits() << 3) | rd.bits()) as u16)
+                } else if rd == rn && imm < 256 {
+                    // ADDS/SUBS T2: imm8.
+                    let base: u32 = if add { 0x3000 } else { 0x3800 };
+                    Some((base | (rd.bits() << 8) | imm) as u16)
+                } else {
+                    None
+                }
+            }
+            // RSBS rd, rn, #0 (negate).
+            DpOp::Rsb if fl && imm == 0 && rd.is_low() && rn.is_low() => {
+                Some((0x4240 | (rn.bits() << 3) | rd.bits()) as u16)
+            }
+            _ => None,
+        }
+    }
+}
+impl_encode!(DpImm, a1, t1, narrow narrow);
 
 /// `<op>{s} rd, rn, rm{, <shift> #imm}` -- data processing (register), encoding
 /// A1 (T32: the shifted-register encodings T1 to T3, or the 16-bit MOV
@@ -298,7 +357,98 @@ impl DpReg {
         )
     }
 }
-impl_encode!(DpReg, a1, t2);
+impl DpReg {
+    /// 16-bit encodings; see [`DpImm`]'s for when the flag-setting ones are
+    /// used.
+    /// `add rdn, rm` (T2) does not touch the flags.
+    fn narrow(&self, flags_dead: bool) -> Option<u16> {
+        let fl = self.s || flags_dead;
+        let (rd, rn, rm) = (self.rd, self.rn, self.rm);
+        let all_low = rd.is_low() && rn.is_low() && rm.is_low();
+        let low_halves =
+            |base: u32, rm: Gpr, rdn: Gpr| Some((base | (rm.bits() << 3) | rdn.bits()) as u16);
+        if self.shift != Shift::NONE {
+            if self.op == DpOp::Mov && fl && rd.is_low() && rm.is_low() {
+                // LSLS/LSRS/ASRS (immediate) T1.
+                let base: u32 = match self.shift.kind {
+                    ShiftKind::Lsl => 0x0000,
+                    ShiftKind::Lsr => 0x0800,
+                    ShiftKind::Asr => 0x1000,
+                    ShiftKind::Ror => return None,
+                };
+                let imm5 = u32::from(self.shift.amount) & 0x1f;
+                return Some((base | (imm5 << 6) | (rm.bits() << 3) | rd.bits()) as u16);
+            }
+            return None;
+        }
+        match self.op {
+            DpOp::Add if !self.s => {
+                // ADD (register) T2: `add rdn, rm`, flags untouched. `sp` and
+                // `pc` are left to the wide encoding.
+                let (dn, m) = if rd == rn {
+                    (rd, rm)
+                } else if rd == rm {
+                    (rd, rn)
+                } else {
+                    return self.narrow_add_sub(fl, all_low);
+                };
+                let ok = |r: Gpr| r != Gpr::SP && r != Gpr::PC;
+                if ok(dn) && ok(m) {
+                    Some(
+                        (0x4400 | ((dn.bits() >> 3) << 7) | (m.bits() << 3) | (dn.bits() & 7))
+                            as u16,
+                    )
+                } else {
+                    None
+                }
+            }
+            DpOp::Add | DpOp::Sub => self.narrow_add_sub(fl, all_low),
+            DpOp::And | DpOp::Eor | DpOp::Adc | DpOp::Orr if fl && all_low => {
+                let base: u32 = match self.op {
+                    DpOp::And => 0x4000,
+                    DpOp::Eor => 0x4040,
+                    DpOp::Adc => 0x4140,
+                    _ => 0x4300,
+                };
+                // Commutative: either source may be the destination.
+                if rd == rn {
+                    low_halves(base, rm, rd)
+                } else if rd == rm {
+                    low_halves(base, rn, rd)
+                } else {
+                    None
+                }
+            }
+            DpOp::Sbc | DpOp::Bic if fl && all_low && rd == rn => {
+                low_halves(if self.op == DpOp::Sbc { 0x4180 } else { 0x4380 }, rm, rd)
+            }
+            DpOp::Mvn if fl && rd.is_low() && rm.is_low() => low_halves(0x43c0, rm, rd),
+            // Compares always set the flags.
+            DpOp::Cmp | DpOp::Cmn | DpOp::Tst if rn.is_low() && rm.is_low() => {
+                let base: u32 = match self.op {
+                    DpOp::Cmp => 0x4280,
+                    DpOp::Cmn => 0x42c0,
+                    _ => 0x4200,
+                };
+                low_halves(base, rm, rn)
+            }
+            // CMP (register) T2, for when one register is high (but not pc).
+            DpOp::Cmp if rn != Gpr::PC && rm != Gpr::PC => {
+                Some((0x4500 | ((rn.bits() >> 3) << 7) | (rm.bits() << 3) | (rn.bits() & 7)) as u16)
+            }
+            _ => None,
+        }
+    }
+
+    /// `adds`/`subs` (register) T1, all registers low.
+    fn narrow_add_sub(&self, fl: bool, all_low: bool) -> Option<u16> {
+        (fl && all_low && matches!(self.op, DpOp::Add | DpOp::Sub)).then(|| {
+            let base: u32 = if self.op == DpOp::Add { 0x1800 } else { 0x1a00 };
+            (base | (self.rm.bits() << 6) | (self.rn.bits() << 3) | self.rd.bits()) as u16
+        })
+    }
+}
+impl_encode!(DpReg, a1, t2, narrow narrow);
 
 /// `<op>{s} rd, rn, rm, <shift> rs` -- data processing (register-shifted
 /// register), encoding A1; T32 has only encoding T2 of LSL/LSR/ASR/ROR
@@ -355,7 +505,25 @@ impl DpRegShiftedReg {
         )
     }
 }
-impl_encode!(DpRegShiftedReg, a1, t2);
+impl DpRegShiftedReg {
+    /// 16-bit encodings T1 of `lsls`/`lsrs`/`asrs`/`rors` (register),
+    /// which set the flags (see [`DpImm`]'s) and have `rd == rm`.
+    fn narrow(&self, flags_dead: bool) -> Option<u16> {
+        let base: u32 = match self.kind {
+            ShiftKind::Lsl => 0x4080,
+            ShiftKind::Lsr => 0x40c0,
+            ShiftKind::Asr => 0x4100,
+            ShiftKind::Ror => 0x41c0,
+        };
+        (self.op == DpOp::Mov
+            && (self.s || flags_dead)
+            && self.rd == self.rm
+            && self.rd.is_low()
+            && self.rs.is_low())
+        .then(|| (base | (self.rs.bits() << 3) | self.rd.bits()) as u16)
+    }
+}
+impl_encode!(DpRegShiftedReg, a1, t2, narrow narrow);
 
 /// `mov<cond> rd, rm` -- a conditional register move (MOV (register), encodings
 /// A1 and T1).
@@ -387,8 +555,9 @@ impl MovRegCond {
 impl_encode!(MovRegCond, a1, t1);
 
 /// `mov<cond> rd, #imm` -- a conditional immediate move (MOV (immediate),
-/// encodings A1 and T2).
-/// `imm` must be a modified immediate (A32 or Thumb, respectively).
+/// encodings A1 and T2, and the 16-bit T1 in the narrow T32 modes).
+/// `imm` must be a modified immediate in A32,
+/// and below 256 or a Thumb modified immediate in T32.
 #[derive(Clone, Copy, Debug)]
 pub struct MovImmCond {
     /// The condition under which the move happens.
@@ -406,7 +575,8 @@ impl MovImmCond {
             .unwrap_or_else(|| panic!("{:#x} is not an A32 modified immediate", self.imm));
         self.cond.a32() | 0x03a0_0000 | (self.rd.bits() << 12) | imm12
     }
-
+}
+impl MovImmCond {
     /// ARMv6T2+ / ARMv7-M encoding T2 (32-bit, modified immediate, no flags).
     /// The condition must be `Al` in T32: use an `IT` block.
     fn t2(&self) -> Thumb {
@@ -420,8 +590,17 @@ impl MovImmCond {
         }
         .t1()
     }
+
+    /// 16-bit encoding T1 of `mov rd, #imm8`:
+    /// it sets the flags *outside* an `IT` block,
+    /// so (since a conditional instruction is always in one)
+    /// it is the right encoding here and leaves them alone.
+    fn narrow(&self, _flags_dead: bool) -> Option<u16> {
+        (self.rd.is_low() && self.imm < 256)
+            .then(|| (0x2000 | (self.rd.bits() << 8) | self.imm) as u16)
+    }
 }
-impl_encode!(MovImmCond, a1, t2);
+impl_encode!(MovImmCond, a1, t2, narrow narrow);
 
 /// `nop` (NOP, encodings A1 and T2, ARMv6K and later).
 #[derive(Clone, Copy, Debug)]
