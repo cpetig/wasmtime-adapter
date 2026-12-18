@@ -120,6 +120,11 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             use_if_virtual(collector, rm);
             def_if_virtual(collector, rd);
         }
+        Inst::DspMul3 { rd, rn, rm, .. } => {
+            use_if_virtual(collector, rn);
+            use_if_virtual(collector, rm);
+            def_if_virtual(collector, rd);
+        }
         Inst::Mla { rd, rn, rm, ra } | Inst::Mls { rd, rn, rm, ra } => {
             use_if_virtual(collector, rn);
             use_if_virtual(collector, rm);
@@ -175,8 +180,15 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             collector.reg_use(rn);
             collector.reg_reuse_def(rd, 0);
         }
-        Inst::Pkh { rd, rn, rm, .. }
-        | Inst::ParAlu { rd, rn, rm, .. } => {
+        Inst::QAlu { rd, rm, rn, .. } => {
+            use_if_virtual(collector, rm);
+            use_if_virtual(collector, rn);
+            def_if_virtual(collector, rd);
+        }
+        Inst::Sel { rd, rn, rm }
+        | Inst::Pkh { rd, rn, rm, .. }
+        | Inst::ParAlu { rd, rn, rm, .. }
+        | Inst::ExtAdd { rd, rn, rm, .. } => {
             use_if_virtual(collector, rn);
             use_if_virtual(collector, rm);
             def_if_virtual(collector, rd);
@@ -815,6 +827,9 @@ impl Inst {
             } => {
                 alloc::format!("bfi {}, {}, #{}, #{}", r(rd.to_reg()), r(*rn), lsb, width)
             }
+            Inst::QAlu { op, rd, rm, rn } => {
+                alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rm), r(*rn))
+            }
             Inst::Sat {
                 op,
                 rd,
@@ -829,6 +844,15 @@ impl Inst {
             ),
             Inst::ParAlu { op, rd, rn, rm } => {
                 alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))
+            }
+            Inst::ExtAdd { op, rd, rn, rm } => {
+                alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))
+            }
+            Inst::DspMul3 { op, rd, rn, rm } => {
+                alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))
+            }
+            Inst::Sel { rd, rn, rm } => {
+                alloc::format!("sel {}, {}, {}", r(rd.to_reg()), r(*rn), r(*rm))
             }
             Inst::Pkh { op, rd, rn, rm } => {
                 alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))

@@ -1006,6 +1006,21 @@ impl MachInstEmit for Inst {
                     },
                 );
             }
+            Inst::QAlu { op, rd, rm, rn } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                let rm = machreg_to_gpr(*rm);
+                let rn = machreg_to_gpr(*rn);
+                put(
+                    sink,
+                    mode,
+                    asm::sat::Qarith {
+                        op: op.to_asm(),
+                        rd,
+                        rm,
+                        rn,
+                    },
+                );
+            }
             Inst::Sat {
                 op,
                 rd,
@@ -1040,6 +1055,43 @@ impl MachInstEmit for Inst {
                         rm,
                     },
                 );
+            }
+            Inst::ExtAdd { op, rd, rn, rm } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                let rn = machreg_to_gpr(*rn);
+                let rm = machreg_to_gpr(*rm);
+                put(
+                    sink,
+                    mode,
+                    asm::ext::ExtendAdd {
+                        op: op.to_asm(),
+                        rd,
+                        rn,
+                        rm,
+                        rotation: 0,
+                    },
+                );
+            }
+            Inst::DspMul3 { op, rd, rn, rm } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                let rn = machreg_to_gpr(*rn);
+                let rm = machreg_to_gpr(*rm);
+                put(
+                    sink,
+                    mode,
+                    asm::dsp::Dsp3 {
+                        op: op.to_asm(),
+                        rd,
+                        rn,
+                        rm,
+                    },
+                );
+            }
+            Inst::Sel { rd, rn, rm } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                let rn = machreg_to_gpr(*rn);
+                let rm = machreg_to_gpr(*rm);
+                put(sink, mode, asm::bits::Sel { rd, rn, rm });
             }
             Inst::Pkh { op, rd, rn, rm } => {
                 let rd = machreg_to_gpr(rd.to_reg());

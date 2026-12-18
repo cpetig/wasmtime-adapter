@@ -5,8 +5,8 @@ use crate::machinst::{OperandVisitor, Reg};
 use cranelift_assembler_arm32 as asm;
 
 pub use crate::isa::arm32::lower::isle::generated_code::{
-    ALUOp, AMode, AtomicSize, BarrierOp, BfxOp, BitOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize,
-    LoadKind, ParAluOp, PkhOp, SatOp, ShiftOp, StoreKind,
+    ALUOp, AMode, AtomicSize, BarrierOp, BfxOp, BitOp, CmpOp, Cond, DspMul3Op, ExtAddOp, ExtOp,
+    FpuOp2, FpuOp3, FpuSize, LoadKind, ParAluOp, PkhOp, QAluOp, SatOp, ShiftOp, StoreKind,
 };
 
 impl AtomicSize {
@@ -348,6 +348,83 @@ impl ExtOp {
             ExtOp::Uxth => asm::ext::ExtOp::Uxth,
             ExtOp::Sxtb16 => asm::ext::ExtOp::Sxtb16,
             ExtOp::Uxtb16 => asm::ext::ExtOp::Uxtb16,
+        }
+    }
+}
+
+impl QAluOp {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            QAluOp::Qadd => "qadd",
+            QAluOp::Qsub => "qsub",
+            QAluOp::Qdadd => "qdadd",
+            QAluOp::Qdsub => "qdsub",
+        }
+    }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::sat::QOp {
+        match self {
+            QAluOp::Qadd => asm::sat::QOp::Qadd,
+            QAluOp::Qsub => asm::sat::QOp::Qsub,
+            QAluOp::Qdadd => asm::sat::QOp::Qdadd,
+            QAluOp::Qdsub => asm::sat::QOp::Qdsub,
+        }
+    }
+}
+
+impl ExtAddOp {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            ExtAddOp::Sxtab => "sxtab",
+            ExtAddOp::Sxtah => "sxtah",
+            ExtAddOp::Sxtab16 => "sxtab16",
+            ExtAddOp::Uxtab => "uxtab",
+            ExtAddOp::Uxtah => "uxtah",
+            ExtAddOp::Uxtab16 => "uxtab16",
+        }
+    }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::ext::ExtAddOp {
+        match self {
+            ExtAddOp::Sxtab => asm::ext::ExtAddOp::Sxtab,
+            ExtAddOp::Sxtah => asm::ext::ExtAddOp::Sxtah,
+            ExtAddOp::Sxtab16 => asm::ext::ExtAddOp::Sxtab16,
+            ExtAddOp::Uxtab => asm::ext::ExtAddOp::Uxtab,
+            ExtAddOp::Uxtah => asm::ext::ExtAddOp::Uxtah,
+            ExtAddOp::Uxtab16 => asm::ext::ExtAddOp::Uxtab16,
+        }
+    }
+}
+
+impl DspMul3Op {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            DspMul3Op::Smulbb => "smulbb",
+            DspMul3Op::Smulbt => "smulbt",
+            DspMul3Op::Smultb => "smultb",
+            DspMul3Op::Smultt => "smultt",
+            DspMul3Op::Smulwb => "smulwb",
+            DspMul3Op::Smulwt => "smulwt",
+            DspMul3Op::Smmul => "smmul",
+            DspMul3Op::Smuad => "smuad",
+            DspMul3Op::Smusd => "smusd",
+        }
+    }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::dsp::Dsp3Op {
+        match self {
+            DspMul3Op::Smulbb => asm::dsp::Dsp3Op::Smulbb,
+            DspMul3Op::Smulbt => asm::dsp::Dsp3Op::Smulbt,
+            DspMul3Op::Smultb => asm::dsp::Dsp3Op::Smultb,
+            DspMul3Op::Smultt => asm::dsp::Dsp3Op::Smultt,
+            DspMul3Op::Smulwb => asm::dsp::Dsp3Op::Smulwb,
+            DspMul3Op::Smulwt => asm::dsp::Dsp3Op::Smulwt,
+            DspMul3Op::Smmul => asm::dsp::Dsp3Op::Smmul,
+            DspMul3Op::Smuad => asm::dsp::Dsp3Op::Smuad,
+            DspMul3Op::Smusd => asm::dsp::Dsp3Op::Smusd,
         }
     }
 }

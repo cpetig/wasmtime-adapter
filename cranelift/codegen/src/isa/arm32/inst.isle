@@ -43,6 +43,14 @@
     (Rbit)
     (Revsh)))
 
+;; A saturating add/subtract (`qadd`/`qsub`/`qdadd`/`qdsub`).
+(type QAluOp
+  (enum
+    (Qadd)
+    (Qsub)
+    (Qdadd)
+    (Qdsub)))
+
 ;; A saturate operation (`ssat`/`usat`/`ssat16`/`usat16`).
 (type SatOp
   (enum
@@ -77,6 +85,23 @@
     (Uxth)
     (Sxtb16)
     (Uxtb16)))
+
+;; A sign/zero extend-and-add operation (`sxtab`/`uxtah`/...).
+(type ExtAddOp
+  (enum
+    (Sxtab)
+    (Sxtah)
+    (Sxtab16)
+    (Uxtab)
+    (Uxtah)
+    (Uxtab16)))
+
+;; DSP multiplies with a single 32-bit result (`rd = f(rn, rm)`).
+(type DspMul3Op
+  (enum
+    (Smulbb) (Smulbt) (Smultb) (Smultt)
+    (Smulwb) (Smulwt)
+    (Smmul) (Smuad) (Smusd)))
 
 ;; A memory-barrier / exclusive-monitor-clear instruction (all use the full
 ;; system option).
@@ -263,14 +288,22 @@
     ;; register).
     (Bfi (rd WritableReg) (ri Reg) (rn Reg) (lsb u8) (width u8))
 
+    ;; A saturating add/subtract (`op rd, rm, rn`).
+    (QAlu (op QAluOp) (rd WritableReg) (rm Reg) (rn Reg))
     ;; A saturate: `ssat/usat rd, #sat_bits, rm`.
     (Sat (op SatOp) (rd WritableReg) (sat_bits u8) (rm Reg))
 
     ;; A parallel 8/16-bit add/subtract (`op rd, rn, rm`).
     (ParAlu (op ParAluOp) (rd WritableReg) (rn Reg) (rm Reg))
 
+    ;; A sign/zero extend-and-add (`op rd, rn, rm`).
+    (ExtAdd (op ExtAddOp) (rd WritableReg) (rn Reg) (rm Reg))
 
+    ;; A DSP multiply producing a single 32-bit result.
+    (DspMul3 (op DspMul3Op) (rd WritableReg) (rn Reg) (rm Reg))
 
+    ;; Byte-wise select using the GE flags (`sel rd, rn, rm`).
+    (Sel (rd WritableReg) (rn Reg) (rm Reg))
     ;; Halfword pack (`pkhbt`/`pkhtb rd, rn, rm`).
     (Pkh (op PkhOp) (rd WritableReg) (rn Reg) (rm Reg))
 
@@ -939,6 +972,73 @@
 (extern constructor vec_swizzle vec_swizzle)
 (decl vec_shuffle (ValueRegs ValueRegs u128) ValueRegs)
 (extern constructor vec_shuffle vec_shuffle)
+
+(decl vec_icmp (IntCC Type ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_icmp vec_icmp)
+(decl vec_minmax (Type bool bool ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_minmax vec_minmax)
+
+(decl vec_any_true (ValueRegs) Reg)
+(extern constructor vec_any_true vec_any_true)
+(decl vec_all_true (Type ValueRegs) Reg)
+(extern constructor vec_all_true vec_all_true)
+
+(decl vec_bnot (ValueRegs) ValueRegs)
+(extern constructor vec_bnot vec_bnot)
+(decl vec_bitselect (ValueRegs ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_bitselect vec_bitselect)
+(decl vec_high_bits (Type ValueRegs) Reg)
+(extern constructor vec_high_bits vec_high_bits)
+
+(decl vec_imul (Type ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_imul vec_imul)
+(decl vec_extmul (Type bool bool ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_extmul vec_extmul)
+(decl vec_widen (Type bool bool ValueRegs) ValueRegs)
+(extern constructor vec_widen vec_widen)
+(decl vec_widen_words (Type bool Reg Reg) ValueRegs)
+(extern constructor vec_widen_words vec_widen_words)
+(decl vec_narrow (Type bool ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_narrow vec_narrow)
+(decl vec_iadd_pairwise (Type ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_iadd_pairwise vec_iadd_pairwise)
+(decl vec_extadd_pairwise (Type bool ValueRegs) ValueRegs)
+(extern constructor vec_extadd_pairwise vec_extadd_pairwise)
+(decl vec_dot_i16x8 (ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_dot_i16x8 vec_dot_i16x8)
+(decl vec_shift_imm (ShiftOp Type ValueRegs u64) ValueRegs)
+(extern constructor vec_shift_imm vec_shift_imm)
+(decl vec_shift_reg (ShiftOp Type ValueRegs Reg) ValueRegs)
+(extern constructor vec_shift_reg vec_shift_reg)
+(decl vec_iabs (Type ValueRegs) ValueRegs)
+(extern constructor vec_iabs vec_iabs)
+(decl vec_avg_round (Type ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_avg_round vec_avg_round)
+(decl vec_popcnt_i8x16 (ValueRegs) ValueRegs)
+(extern constructor vec_popcnt_i8x16 vec_popcnt_i8x16)
+(decl vec_sqmul_round_sat (ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_sqmul_round_sat vec_sqmul_round_sat)
+
+;; An operation on the two 64-bit halves of a vector, as `(lo, hi)` pairs.
+(decl vec_i64x2_mul (ValueRegs ValueRegs) ValueRegs)
+(rule (vec_i64x2_mul x y)
+  (value_regs (mov_to_fpu64 (mul_i64 (mov_from_fpu64 (vr_lo x)) (mov_from_fpu64 (vr_lo y))))
+              (mov_to_fpu64 (mul_i64 (mov_from_fpu64 (vr_hi x)) (mov_from_fpu64 (vr_hi y))))))
+(decl vec_i64x2_shift_imm (ShiftOp ValueRegs u64) ValueRegs)
+(rule (vec_i64x2_shift_imm op x n)
+  (value_regs (mov_to_fpu64 (gen_i64_shift_imm op (mov_from_fpu64 (vr_lo x)) n))
+              (mov_to_fpu64 (gen_i64_shift_imm op (mov_from_fpu64 (vr_hi x)) n))))
+(decl vec_i64x2_iabs (ValueRegs) ValueRegs)
+(rule (vec_i64x2_iabs x)
+  (value_regs (mov_to_fpu64 (i64_abs (mov_from_fpu64 (vr_lo x))))
+              (mov_to_fpu64 (i64_abs (mov_from_fpu64 (vr_hi x))))))
+;; `(x ^ s) - s`, with `s` the sign of `x`.
+(decl i64_abs (ValueRegs) ValueRegs)
+(rule (i64_abs x)
+  (let ((s Reg (gen_shift_imm (ShiftOp.Asr) (vr_hi x) 31)))
+    (sub_i64 (value_regs (alu_rrr (ALUOp.Eor) (vr_lo x) s)
+                         (alu_rrr (ALUOp.Eor) (vr_hi x) s))
+             (value_regs s s))))
 
 ;; A 128-bit vector is two D registers (`vr_lo` holds bytes 0-7, `vr_hi`
 ;; bytes 8-15). Integer lane operations move each half to two integer
