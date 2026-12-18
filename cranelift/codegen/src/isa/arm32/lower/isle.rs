@@ -13,8 +13,8 @@ use crate::ir::{
 };
 use crate::isa::arm32::Arm32Backend;
 use crate::isa::arm32::inst::{
-    ALUOp, AMode, BfxOp, BitOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize, LoadKind,
-    ReturnCallInfo, SatOp, ShiftOp, StoreKind, VfpArgs,
+    ALUOp, AMode, BfxOp, BitOp, CmpOp, Cond, DspMul3Op, ExtAddOp, ExtOp, FpuOp2, FpuOp3, FpuSize,
+    LoadKind, ParAluOp, PkhOp, QAluOp, ReturnCallInfo, SatOp, ShiftOp, StoreKind, VfpArgs,
 };
 #[expect(
     unused_imports,
@@ -95,6 +95,115 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
         });
     }
 
+    /// Apply `f` to each pair of corresponding 32-bit words of two vectors,
+    /// giving the words of the result.
+    fn vec_map_words(
+        &mut self,
+        a: ValueRegs,
+        b: ValueRegs,
+        mut f: impl FnMut(&mut Self, Reg, Reg) -> Reg,
+    ) -> ValueRegs {
+        let mut halves = [a.regs()[0]; 2];
+        for (h, half) in halves.iter_mut().enumerate() {
+            let (a0, a1) = self.vec_half_words(a, h as u8);
+            let (b0, b1) = self.vec_half_words(b, h as u8);
+            let lo = f(self, a0, b0);
+            let hi = f(self, a1, b1);
+            *half = self.mov_to_d(lo, hi);
+        }
+        ValueRegs::two(halves[0], halves[1])
+    }
+
+    fn mov_to_d(&mut self, lo: Reg, hi: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::MovToFpu64 {
+            rd,
+            rt_lo: lo,
+            rt_hi: hi,
+        });
+        rd.to_reg()
+    }
+
+    fn gpr_const(&mut self, ones: bool) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(if ones {
+            MInst::MvnRotImm { rd, imm: 0 }
+        } else {
+            MInst::MovRotImm { rd, imm: 0 }
+        });
+        rd.to_reg()
+    }
+
+    /// A parallel add/subtract, whose result is discarded when only the GE
+    /// flags it sets are wanted.
+    fn par_alu(&mut self, op: ParAluOp, rn: Reg, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::ParAlu { op, rd, rn, rm });
+        rd.to_reg()
+    }
+
+    /// `sel rd, rn, rm`: each byte from `rn` where its GE flag is set, else
+    /// from `rm`.
+    fn sel(&mut self, rn: Reg, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::Sel { rd, rn, rm });
+        rd.to_reg()
+    }
+
+    /// `rd = cond ? if_true : if_false` on the current NZCV flags.
+    fn csel_reg(&mut self, cond: Cond, if_true: Reg, if_false: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::CSel {
+            cond,
+            rd,
+            rn: if_true,
+            rm: if_false,
+        });
+        rd.to_reg()
+    }
+
+    fn mvn(&mut self, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::MvnReg { rd, rm });
+        rd.to_reg()
+    }
+
+    /// A 32-bit constant in a register.
+    fn gen_u32(&mut self, value: u32) -> Reg {
+        <Self as generated_code::Context>::gen_constant(self, u64::from(value))
+    }
+
+    fn alu_rrr_raw(&mut self, op: ALUOp, rn: Reg, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::AluRRR { op, rd, rn, rm });
+        rd.to_reg()
+    }
+
+    fn cset(&mut self, cond: Cond) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::CSet { cond, rd });
+        rd.to_reg()
+    }
+
+    fn cmp_rr(&mut self, rn: Reg, rm: Reg) {
+        self.lower_ctx.emit(MInst::CmpRR {
+            op: CmpOp::Cmp,
+            rn,
+            rm,
+        });
+    }
+
+    /// The parallel subtract whose GE flags are `a >= b` per lane.
+    fn par_sub_op(lane_bits: u32, signed: bool) -> ParAluOp {
+        match (lane_bits, signed) {
+            (8, false) => ParAluOp::Usub8,
+            (8, true) => ParAluOp::Ssub8,
+            (16, false) => ParAluOp::Usub16,
+            (16, true) => ParAluOp::Ssub16,
+            _ => unreachable!(),
+        }
+    }
+
     /// Move both words of half `half` of a vector to integer registers.
     fn vec_half_words(&mut self, v: ValueRegs, half: u8) -> (Reg, Reg) {
         let lo = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
@@ -105,6 +214,284 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
             rm: v.regs()[usize::from(half)],
         });
         (lo.to_reg(), hi.to_reg())
+    }
+
+    /// The four 32-bit words of a vector, least significant first.
+    fn vec_words(&mut self, v: ValueRegs) -> [Reg; 4] {
+        let (w0, w1) = self.vec_half_words(v, 0);
+        let (w2, w3) = self.vec_half_words(v, 1);
+        [w0, w1, w2, w3]
+    }
+
+    /// A vector from its four 32-bit words, least significant first.
+    fn vec_from_words(&mut self, w: [Reg; 4]) -> ValueRegs {
+        let lo = self.mov_to_d(w[0], w[1]);
+        let hi = self.mov_to_d(w[2], w[3]);
+        ValueRegs::two(lo, hi)
+    }
+
+    /// Apply `f` to each word of a vector.
+    fn vec_map_words1(
+        &mut self,
+        v: ValueRegs,
+        mut f: impl FnMut(&mut Self, Reg) -> Reg,
+    ) -> ValueRegs {
+        let w = self.vec_words(v);
+        let out = w.map(|w| f(self, w));
+        self.vec_from_words(out)
+    }
+
+    fn ext_raw(&mut self, op: ExtOp, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::ExtRR { op, rd, rm });
+        rd.to_reg()
+    }
+
+    /// `op rd, rn, rm`: `rn` plus the extension of `rm`.
+    fn ext_add_raw(&mut self, op: ExtAddOp, rn: Reg, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::ExtAdd { op, rd, rn, rm });
+        rd.to_reg()
+    }
+
+    fn dsp_mul_raw(&mut self, op: DspMul3Op, rn: Reg, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::DspMul3 { op, rd, rn, rm });
+        rd.to_reg()
+    }
+
+    fn mul_raw(&mut self, rn: Reg, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::Mul { rd, rn, rm });
+        rd.to_reg()
+    }
+
+    /// `pkhbt rd, lo, hi`: the low halfword of `lo` and the high one of `hi`.
+    fn pkhbt_raw(&mut self, lo: Reg, hi: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::Pkh {
+            op: PkhOp::Pkhbt,
+            rd,
+            rn: lo,
+            rm: hi,
+        });
+        rd.to_reg()
+    }
+
+    /// `bfi`: `into` with bits `lsb .. lsb + width` replaced by the low bits
+    /// of `from`.
+    fn bfi_raw(&mut self, into: Reg, from: Reg, lsb: u8, width: u8) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::Bfi {
+            rd,
+            ri: into,
+            rn: from,
+            lsb,
+            width,
+        });
+        rd.to_reg()
+    }
+
+    /// `lo`'s low halfword and `hi`'s low halfword (as the high one).
+    fn pack_lo_halves(&mut self, lo: Reg, hi: Reg) -> Reg {
+        self.bfi_raw(lo, hi, 16, 16)
+    }
+
+    fn sat_raw(&mut self, op: SatOp, sat_bits: u8, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::Sat {
+            op,
+            rd,
+            sat_bits,
+            rm,
+        });
+        rd.to_reg()
+    }
+
+    /// `op rd, rm, rn` (`qdadd`: `sat(rm + sat(2 * rn))`).
+    fn qalu_raw(&mut self, op: QAluOp, rm: Reg, rn: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::QAlu { op, rd, rm, rn });
+        rd.to_reg()
+    }
+
+    fn shift_by_reg_raw(&mut self, op: ShiftOp, rm: Reg, rs: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::ShiftReg { op, rd, rm, rs });
+        rd.to_reg()
+    }
+
+    /// A shift by a constant amount, where 0 is no shift.
+    fn shift_imm_or_copy(&mut self, op: ShiftOp, rm: Reg, amount: u8) -> Reg {
+        if amount == 0 {
+            rm
+        } else {
+            self.shift_raw(op, rm, amount)
+        }
+    }
+
+    /// Widen the lanes of one word of `bits`-bit lanes to two words of
+    /// lanes twice as wide.
+    fn widen_word(&mut self, bits: u32, signed: bool, w: Reg) -> (Reg, Reg) {
+        match bits {
+            8 => {
+                // Even bytes, then odd bytes, as halfwords.
+                let op = if signed { ExtOp::Sxtb16 } else { ExtOp::Uxtb16 };
+                let even = self.ext_raw(op, w);
+                let r = self.shift_raw(ShiftOp::Ror, w, 8);
+                let odd = self.ext_raw(op, r);
+                let lo = self.pack_lo_halves(even, odd);
+                let e_hi = self.shift_raw(ShiftOp::Lsr, even, 16);
+                let hi = self.pkhbt_raw(e_hi, odd);
+                (lo, hi)
+            }
+            16 => {
+                if signed {
+                    (
+                        self.ext_raw(ExtOp::Sxth, w),
+                        self.shift_raw(ShiftOp::Asr, w, 16),
+                    )
+                } else {
+                    (
+                        self.ext_raw(ExtOp::Uxth, w),
+                        self.shift_raw(ShiftOp::Lsr, w, 16),
+                    )
+                }
+            }
+            32 => {
+                let hi = if signed {
+                    self.shift_raw(ShiftOp::Asr, w, 31)
+                } else {
+                    self.gpr_const(false)
+                };
+                (w, hi)
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// Words `w0`, `w1` (64 bits of `ty`'s half-width lanes), widened to
+    /// `ty`.
+    fn widen_words(&mut self, ty: Type, signed: bool, w0: Reg, w1: Reg) -> ValueRegs {
+        let bits = ty.lane_bits() / 2;
+        let (a, b) = self.widen_word(bits, signed, w0);
+        let (c, d) = self.widen_word(bits, signed, w1);
+        self.vec_from_words([a, b, c, d])
+    }
+
+    /// The low bytes of the 16-bit lanes of two words, packed into one
+    /// word, after saturating them to 8 bits if `op` (`ssat16` or `usat16`)
+    /// is given.
+    fn narrow_word_16(&mut self, op: Option<SatOp>, w0: Reg, w1: Reg, spread: Reg) -> Reg {
+        let (s0, s1) = match op {
+            Some(op) => (self.sat_raw(op, 8, w0), self.sat_raw(op, 8, w1)),
+            None => (w0, w1),
+        };
+        // Lanes at bytes 0 and 2 of each.
+        let u0 = self.ext_raw(ExtOp::Uxtb16, s0);
+        let u1 = self.ext_raw(ExtOp::Uxtb16, s1);
+        // Bytes 0, 1 of `lo` are lanes 0, 1.
+        let t = self.shift_raw(ShiftOp::Lsr, u0, 8);
+        let lo = self.alu_rrr_raw(ALUOp::Orr, u0, t);
+        // `u1 * 0x10100` (`u1 << 8 | u1 << 16`, no carries): bytes 2, 3 are
+        // lanes 2, 3.
+        let hi = self.mul_raw(u1, spread);
+        self.pkhbt_raw(lo, hi)
+    }
+
+    /// Per word, the masks and bias of a shift of `bits`-bit lanes by `n`:
+    /// the bits of each lane that stay, and for `sshr` the sign bit of a
+    /// lane shifted by `n`. `n` is either constant or in a register, already
+    /// reduced modulo `bits`.
+    fn lane_shift_consts(&mut self, op: ShiftOp, bits: u32, n: Result<u8, Reg>) -> (Reg, Reg) {
+        let lane: u32 = (1 << bits) - 1;
+        let rep: u32 = if bits == 8 { 0x0101_0101 } else { 0x0001_0001 };
+        let sign = 1u32 << (bits - 1);
+        match n {
+            Ok(n) => {
+                let keep = match op {
+                    ShiftOp::Lsl => (lane << n) & lane,
+                    _ => lane >> n,
+                };
+                let keep = self.gen_u32(keep * rep);
+                let bias = self.gen_u32((sign >> n) * rep);
+                (keep, bias)
+            }
+            Err(n) => {
+                let rep = self.gen_u32(rep);
+                let lane_r = self.gen_u32(lane);
+                let keep = match op {
+                    ShiftOp::Lsl => {
+                        let k = self.shift_by_reg_raw(ShiftOp::Lsl, lane_r, n);
+                        let ext = if bits == 8 { ExtOp::Uxtb } else { ExtOp::Uxth };
+                        self.ext_raw(ext, k)
+                    }
+                    _ => self.shift_by_reg_raw(ShiftOp::Lsr, lane_r, n),
+                };
+                let keep = self.mul_raw(keep, rep);
+                let bias = if op == ShiftOp::Asr {
+                    let s = self.gen_u32(sign);
+                    let b = self.shift_by_reg_raw(ShiftOp::Lsr, s, n);
+                    self.mul_raw(b, rep)
+                } else {
+                    keep
+                };
+                (keep, bias)
+            }
+        }
+    }
+
+    /// A shift of each word, by a constant or a register amount.
+    fn word_shift(&mut self, op: ShiftOp, w: Reg, n: Result<u8, Reg>) -> Reg {
+        match n {
+            Ok(n) => self.shift_imm_or_copy(op, w, n),
+            Err(n) => self.shift_by_reg_raw(op, w, n),
+        }
+    }
+
+    /// `ishl`/`ushr`/`sshr` of 8/16/32-bit lanes by `n` (reduced modulo the
+    /// lane width). 8/16-bit lanes: the shift of the whole word, with the
+    /// bits that crossed into a neighbouring lane masked off; `sshr` shifts
+    /// `x ^ sign` logically and subtracts `sign >> n` per lane, which
+    /// extends the sign.
+    fn vec_shift_lanes(
+        &mut self,
+        op: ShiftOp,
+        ty: Type,
+        x: ValueRegs,
+        n: Result<u8, Reg>,
+    ) -> ValueRegs {
+        let bits = ty.lane_bits();
+        if n == Ok(0) {
+            return x;
+        }
+        if bits == 32 {
+            return self.vec_map_words1(x, |this, w| this.word_shift(op, w, n));
+        }
+        let (keep, bias) = self.lane_shift_consts(op, bits, n);
+        let signs = if op == ShiftOp::Asr {
+            let rep: u32 = if bits == 8 { 0x8080_8080 } else { 0x8000_8000 };
+            Some(self.gen_u32(rep))
+        } else {
+            None
+        };
+        let sub = if bits == 8 {
+            ParAluOp::Usub8
+        } else {
+            ParAluOp::Usub16
+        };
+        self.vec_map_words1(x, |this, w| match signs {
+            None => {
+                let s = this.word_shift(op, w, n);
+                this.alu_rrr_raw(ALUOp::And, s, keep)
+            }
+            Some(signs) => {
+                let f = this.alu_rrr_raw(ALUOp::Eor, w, signs);
+                let s = this.word_shift(ShiftOp::Lsr, f, n);
+                let s = this.alu_rrr_raw(ALUOp::And, s, keep);
+                this.par_alu(sub, s, bias)
+            }
+        })
     }
 
     fn new(lower_ctx: &'a mut Lower<'b, MInst>, backend: &'a Arm32Backend) -> Self {
@@ -1035,6 +1422,532 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             self.store_byte_sp(byte, OUT + i as i64);
         }
         ValueRegs::two(self.load_d_sp(OUT), self.load_d_sp(OUT + 8))
+    }
+
+    /// `icmp` on integer vectors: all-ones lanes where `a cc b`, else zero.
+    ///
+    /// 8/16-bit lanes: a parallel subtract sets a GE flag per byte where
+    /// `a >= b` (or `b >= a` with the operands swapped, or `0 >= a ^ b`,
+    /// i.e. equal, for (in)equality), and `sel` picks all-ones or zero
+    /// bytes by it. 32-bit lanes: `cmp` and a conditional select per word.
+    /// 64-bit lanes: the 64-bit compare per half.
+    fn vec_icmp(&mut self, cc: &IntCC, ty: Type, a: ValueRegs, b: ValueRegs) -> ValueRegs {
+        let ones = self.gpr_const(true);
+        let zero = self.gpr_const(false);
+        let cc = *cc;
+        match ty.lane_bits() {
+            64 => {
+                let mut halves = [ones; 2];
+                for (h, half) in halves.iter_mut().enumerate() {
+                    let (a0, a1) = self.vec_half_words(a, h as u8);
+                    let (b0, b1) = self.vec_half_words(b, h as u8);
+                    let cond =
+                        self.lower_icmp_i64(&cc, ValueRegs::two(a0, a1), ValueRegs::two(b0, b1));
+                    let mask = self.csel_reg(cond, ones, zero);
+                    *half = self.mov_to_d(mask, mask);
+                }
+                ValueRegs::two(halves[0], halves[1])
+            }
+            32 => self.vec_map_words(a, b, |this, x, y| {
+                this.cmp_rr(x, y);
+                let cond = this.cond_from_intcc(&cc);
+                this.csel_reg(cond, ones, zero)
+            }),
+            bits => self.vec_map_words(a, b, |this, x, y| {
+                use IntCC::*;
+                // (signed, swap operands, true when GE set)
+                let (signed, swap, when_ge) = match cc {
+                    Equal | NotEqual => {
+                        let diff = this.alu_rrr_raw(ALUOp::Eor, x, y);
+                        this.par_alu(Self::par_sub_op(bits, false), zero, diff);
+                        return if cc == Equal {
+                            this.sel(ones, zero)
+                        } else {
+                            this.sel(zero, ones)
+                        };
+                    }
+                    UnsignedGreaterThanOrEqual => (false, false, true),
+                    UnsignedLessThan => (false, false, false),
+                    UnsignedLessThanOrEqual => (false, true, true),
+                    UnsignedGreaterThan => (false, true, false),
+                    SignedGreaterThanOrEqual => (true, false, true),
+                    SignedLessThan => (true, false, false),
+                    SignedLessThanOrEqual => (true, true, true),
+                    SignedGreaterThan => (true, true, false),
+                };
+                let (l, r) = if swap { (y, x) } else { (x, y) };
+                this.par_alu(Self::par_sub_op(bits, signed), l, r);
+                if when_ge {
+                    this.sel(ones, zero)
+                } else {
+                    this.sel(zero, ones)
+                }
+            }),
+        }
+    }
+
+    /// `bnot`: `mvn` of each word.
+    fn vec_bnot(&mut self, v: ValueRegs) -> ValueRegs {
+        let mut halves = [v.regs()[0]; 2];
+        for (h, half) in halves.iter_mut().enumerate() {
+            let (lo, hi) = self.vec_half_words(v, h as u8);
+            let lo = self.mvn(lo);
+            let hi = self.mvn(hi);
+            *half = self.mov_to_d(lo, hi);
+        }
+        ValueRegs::two(halves[0], halves[1])
+    }
+
+    /// `bitselect`: bits of `x` where `c` is set, else of `y`, as
+    /// `y ^ ((x ^ y) & c)` per word.
+    fn vec_bitselect(&mut self, c: ValueRegs, x: ValueRegs, y: ValueRegs) -> ValueRegs {
+        let mut halves = [c.regs()[0]; 2];
+        for (h, half) in halves.iter_mut().enumerate() {
+            let cw = self.vec_half_words(c, h as u8);
+            let xw = self.vec_half_words(x, h as u8);
+            let yw = self.vec_half_words(y, h as u8);
+            let word = |this: &mut Self, c: Reg, x: Reg, y: Reg| {
+                let d = this.alu_rrr_raw(ALUOp::Eor, x, y);
+                let d = this.alu_rrr_raw(ALUOp::And, d, c);
+                this.alu_rrr_raw(ALUOp::Eor, y, d)
+            };
+            let lo = word(self, cw.0, xw.0, yw.0);
+            let hi = word(self, cw.1, xw.1, yw.1);
+            *half = self.mov_to_d(lo, hi);
+        }
+        ValueRegs::two(halves[0], halves[1])
+    }
+
+    /// `vhigh_bits` (Wasm's `bitmask`): bit `i` of the result is the top bit
+    /// of lane `i`. Per word, the lanes' top bits are masked and gathered
+    /// into the top of the word by one multiply (for bytes, by `0x00204081`:
+    /// bit 7 to 28, 15 to 29, 23 to 30, 31 stays; the other partial
+    /// products land at distinct lower bits or overflow, so no carry reaches
+    /// the top), then shifted down and inserted with `bfi`.
+    fn vec_high_bits(&mut self, ty: Type, v: ValueRegs) -> Reg {
+        let bits = ty.lane_bits();
+        let lanes_per_word = (32 / bits.min(32)) as u8;
+        let words = [self.vec_half_words(v, 0), self.vec_half_words(v, 1)];
+        let words = [words[0].0, words[0].1, words[1].0, words[1].1];
+        let gather = match bits {
+            8 => Some((0x8080_8080u32, 0x0020_4081u32)),
+            16 => Some((0x8000_8000, 0x0000_8001)),
+            _ => None,
+        };
+        let consts = gather.map(|(mask, magic)| (self.gen_u32(mask), self.gen_u32(magic)));
+        let mut acc: Option<Reg> = None;
+        let mut pos = 0u8;
+        let word_indices: &[usize] = if bits == 64 { &[1, 3] } else { &[0, 1, 2, 3] };
+        for &w in word_indices {
+            let word = words[w];
+            let chunk = match consts {
+                Some((mask, magic)) => {
+                    let t = self.alu_rrr_raw(ALUOp::And, word, mask);
+                    let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+                    self.lower_ctx.emit(MInst::Mul {
+                        rd,
+                        rn: t,
+                        rm: magic,
+                    });
+                    self.shift_raw(ShiftOp::Lsr, rd.to_reg(), 32 - lanes_per_word)
+                }
+                None => self.shift_raw(ShiftOp::Lsr, word, 31),
+            };
+            let n = if bits == 64 { 1 } else { lanes_per_word };
+            acc = Some(match acc {
+                None => chunk,
+                Some(acc) => {
+                    let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+                    self.lower_ctx.emit(MInst::Bfi {
+                        rd,
+                        ri: acc,
+                        rn: chunk,
+                        lsb: pos,
+                        width: n,
+                    });
+                    rd.to_reg()
+                }
+            });
+            pos += n;
+        }
+        acc.unwrap()
+    }
+
+    /// `vany_true`: 1 if any bit of the vector is set, else 0.
+    fn vec_any_true(&mut self, v: ValueRegs) -> Reg {
+        let (a0, a1) = self.vec_half_words(v, 0);
+        let (a2, a3) = self.vec_half_words(v, 1);
+        let x = self.alu_rrr_raw(ALUOp::Orr, a0, a1);
+        let y = self.alu_rrr_raw(ALUOp::Orr, a2, a3);
+        let z = self.alu_rrr_raw(ALUOp::Orr, x, y);
+        self.lower_ctx.emit(MInst::CmpRImm {
+            op: CmpOp::Cmp,
+            rn: z,
+            imm: 0,
+        });
+        self.cset(Cond::Ne)
+    }
+
+    /// `vall_true`: 1 if every lane is non-zero, else 0. Each word becomes a
+    /// mask with all-ones lanes where the lane is non-zero (8/16-bit lanes:
+    /// adding all-ones carries, i.e. sets GE, exactly out of the non-zero
+    /// lanes; 32/64-bit lanes: a compare), the masks are and-ed, and the
+    /// result is whether that is all-ones.
+    fn vec_all_true(&mut self, ty: Type, v: ValueRegs) -> Reg {
+        let ones = self.gpr_const(true);
+        let zero = self.gpr_const(false);
+        let words = [self.vec_half_words(v, 0), self.vec_half_words(v, 1)];
+        let mut masks = alloc::vec::Vec::new();
+        for (lo, hi) in words {
+            match ty.lane_bits() {
+                64 => {
+                    let x = self.alu_rrr_raw(ALUOp::Orr, lo, hi);
+                    self.lower_ctx.emit(MInst::CmpRImm {
+                        op: CmpOp::Cmp,
+                        rn: x,
+                        imm: 0,
+                    });
+                    masks.push(self.csel_reg(Cond::Ne, ones, zero));
+                }
+                32 => {
+                    for w in [lo, hi] {
+                        self.lower_ctx.emit(MInst::CmpRImm {
+                            op: CmpOp::Cmp,
+                            rn: w,
+                            imm: 0,
+                        });
+                        masks.push(self.csel_reg(Cond::Ne, ones, zero));
+                    }
+                }
+                bits => {
+                    let op = if bits == 8 {
+                        ParAluOp::Uadd8
+                    } else {
+                        ParAluOp::Uadd16
+                    };
+                    for w in [lo, hi] {
+                        self.par_alu(op, w, ones);
+                        masks.push(self.sel(ones, zero));
+                    }
+                }
+            }
+        }
+        let mut acc = masks[0];
+        for &m in &masks[1..] {
+            acc = self.alu_rrr_raw(ALUOp::And, acc, m);
+        }
+        self.cmp_rr(acc, ones);
+        self.cset(Cond::Eq)
+    }
+
+    /// `smin`/`smax`/`umin`/`umax` on 8/16/32-bit lanes: a parallel
+    /// subtract and `sel`, or `cmp` and a conditional select per word.
+    fn vec_minmax(
+        &mut self,
+        ty: Type,
+        signed: bool,
+        max: bool,
+        a: ValueRegs,
+        b: ValueRegs,
+    ) -> ValueRegs {
+        let bits = ty.lane_bits();
+        if bits == 64 {
+            // The 64-bit compare and a conditional select of both words, per half.
+            let cc = match (signed, max) {
+                (true, true) => IntCC::SignedGreaterThan,
+                (true, false) => IntCC::SignedLessThan,
+                (false, true) => IntCC::UnsignedGreaterThan,
+                (false, false) => IntCC::UnsignedLessThan,
+            };
+            let mut halves = [a.regs()[0]; 2];
+            for (h, half) in halves.iter_mut().enumerate() {
+                let (a0, a1) = self.vec_half_words(a, h as u8);
+                let (b0, b1) = self.vec_half_words(b, h as u8);
+                let cond = self.lower_icmp_i64(&cc, ValueRegs::two(a0, a1), ValueRegs::two(b0, b1));
+                let lo = self.csel_reg(cond, a0, b0);
+                let hi = self.csel_reg(cond, a1, b1);
+                *half = self.mov_to_d(lo, hi);
+            }
+            return ValueRegs::two(halves[0], halves[1]);
+        }
+        self.vec_map_words(a, b, |this, x, y| {
+            if bits == 32 {
+                this.cmp_rr(x, y);
+                let cond = match (signed, max) {
+                    (true, true) => Cond::Gt,
+                    (true, false) => Cond::Lt,
+                    (false, true) => Cond::Hi,
+                    (false, false) => Cond::Lo,
+                };
+                this.csel_reg(cond, x, y)
+            } else {
+                // GE set where x >= y.
+                this.par_alu(Self::par_sub_op(bits, signed), x, y);
+                if max { this.sel(x, y) } else { this.sel(y, x) }
+            }
+        })
+    }
+
+    /// `imul` of 16-bit lanes (per word: `mul` gives the low lane, `smultt`
+    /// the high one) or of 32-bit lanes.
+    fn vec_imul(&mut self, ty: Type, a: ValueRegs, b: ValueRegs) -> ValueRegs {
+        let bits = ty.lane_bits();
+        self.vec_map_words(a, b, |this, x, y| {
+            let lo = this.mul_raw(x, y);
+            if bits == 32 {
+                return lo;
+            }
+            let hi = this.dsp_mul_raw(DspMul3Op::Smultt, x, y);
+            this.pack_lo_halves(lo, hi)
+        })
+    }
+
+    /// `imul` of the sign-extended low or high halves of two vectors of
+    /// 16-bit lanes (`smulbb`/`smultt` per lane), or of 32-bit lanes (`smull`
+    /// or `umull` per lane).
+    fn vec_extmul(
+        &mut self,
+        ty: Type,
+        signed: bool,
+        high: bool,
+        a: ValueRegs,
+        b: ValueRegs,
+    ) -> ValueRegs {
+        let (a0, a1) = self.vec_half_words(a, u8::from(high));
+        let (b0, b1) = self.vec_half_words(b, u8::from(high));
+        if ty.lane_bits() == 32 {
+            let w = [
+                self.dsp_mul_raw(DspMul3Op::Smulbb, a0, b0),
+                self.dsp_mul_raw(DspMul3Op::Smultt, a0, b0),
+                self.dsp_mul_raw(DspMul3Op::Smulbb, a1, b1),
+                self.dsp_mul_raw(DspMul3Op::Smultt, a1, b1),
+            ];
+            return self.vec_from_words(w);
+        }
+        let mut halves = [a0; 2];
+        for (half, (x, y)) in halves.iter_mut().zip([(a0, b0), (a1, b1)]) {
+            let lo = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+            let hi = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+            self.lower_ctx.emit(if signed {
+                MInst::Smull {
+                    rd_lo: lo,
+                    rd_hi: hi,
+                    rn: x,
+                    rm: y,
+                }
+            } else {
+                MInst::Umull {
+                    rd_lo: lo,
+                    rd_hi: hi,
+                    rn: x,
+                    rm: y,
+                }
+            });
+            *half = self.mov_to_d(lo.to_reg(), hi.to_reg());
+        }
+        ValueRegs::two(halves[0], halves[1])
+    }
+
+    /// `swiden_low`/`uwiden_low`/`_high` to `ty`.
+    fn vec_widen(&mut self, ty: Type, signed: bool, high: bool, x: ValueRegs) -> ValueRegs {
+        let (w0, w1) = self.vec_half_words(x, u8::from(high));
+        self.widen_words(ty, signed, w0, w1)
+    }
+
+    /// Two words (64 bits of `ty`'s half-width lanes, as an extending load
+    /// gives them), widened to `ty`.
+    fn vec_widen_words(&mut self, ty: Type, signed: bool, w0: Reg, w1: Reg) -> ValueRegs {
+        self.widen_words(ty, signed, w0, w1)
+    }
+
+    /// `snarrow`/`unarrow` of two vectors of 16/32-bit lanes: saturate each
+    /// lane (`ssat`/`usat`, which take a signed input as both narrows do)
+    /// and pack, `a` into the low half.
+    fn vec_narrow(&mut self, ty: Type, signed: bool, a: ValueRegs, b: ValueRegs) -> ValueRegs {
+        let aw = self.vec_words(a);
+        let bw = self.vec_words(b);
+        let pairs = [
+            (aw[0], aw[1]),
+            (aw[2], aw[3]),
+            (bw[0], bw[1]),
+            (bw[2], bw[3]),
+        ];
+        let mut out = [aw[0]; 4];
+        if ty.lane_bits() == 16 {
+            let op = if signed { SatOp::Ssat } else { SatOp::Usat };
+            for (o, (x, y)) in out.iter_mut().zip(pairs) {
+                let x = self.sat_raw(op, 16, x);
+                let y = self.sat_raw(op, 16, y);
+                *o = self.pack_lo_halves(x, y);
+            }
+        } else {
+            let op = if signed { SatOp::Ssat16 } else { SatOp::Usat16 };
+            let spread = self.gen_u32(0x0001_0100);
+            for (o, (x, y)) in out.iter_mut().zip(pairs) {
+                *o = self.narrow_word_16(Some(op), x, y, spread);
+            }
+        }
+        self.vec_from_words(out)
+    }
+
+    /// `iadd_pairwise` of 8-bit lanes, of 16-bit lanes (per word, `smuad` by
+    /// `0x00010001` adds its two lanes) or of 32-bit lanes.
+    fn vec_iadd_pairwise(&mut self, ty: Type, a: ValueRegs, b: ValueRegs) -> ValueRegs {
+        let aw = self.vec_words(a);
+        let bw = self.vec_words(b);
+        let pairs = [
+            (aw[0], aw[1]),
+            (aw[2], aw[3]),
+            (bw[0], bw[1]),
+            (bw[2], bw[3]),
+        ];
+        if ty.lane_bits() == 8 {
+            // Per word, the sums of byte pairs as halfwords (`uxtab16` adds
+            // the odd bytes to the even ones), then their low bytes packed.
+            let spread = self.gen_u32(0x0001_0100);
+            let mut out = [aw[0]; 4];
+            for (o, (x, y)) in out.iter_mut().zip(pairs) {
+                let [x, y] = [x, y].map(|w| {
+                    let even = self.ext_raw(ExtOp::Uxtb16, w);
+                    let odd = self.shift_raw(ShiftOp::Ror, w, 8);
+                    self.ext_add_raw(ExtAddOp::Uxtab16, even, odd)
+                });
+                *o = self.narrow_word_16(None, x, y, spread);
+            }
+            return self.vec_from_words(out);
+        }
+        let ones = if ty.lane_bits() == 16 {
+            Some(self.gen_u32(0x0001_0001))
+        } else {
+            None
+        };
+        let mut out = [aw[0]; 4];
+        for (o, (x, y)) in out.iter_mut().zip(pairs) {
+            *o = match ones {
+                Some(ones) => {
+                    let x = self.dsp_mul_raw(DspMul3Op::Smuad, x, ones);
+                    let y = self.dsp_mul_raw(DspMul3Op::Smuad, y, ones);
+                    self.pack_lo_halves(x, y)
+                }
+                None => self.alu_rrr_raw(ALUOp::Add, x, y),
+            };
+        }
+        self.vec_from_words(out)
+    }
+
+    /// `iadd_pairwise` of the widened halves of one vector (Wasm's
+    /// `extadd_pairwise`) to `ty`: per word, `sxtab16`/`uxtab16` adds the
+    /// odd bytes to the even ones; `smuad` by `0x00010001` or `uxtah` the
+    /// two halfwords.
+    fn vec_extadd_pairwise(&mut self, ty: Type, signed: bool, x: ValueRegs) -> ValueRegs {
+        if ty.lane_bits() == 16 {
+            let (ext, add) = if signed {
+                (ExtOp::Sxtb16, ExtAddOp::Sxtab16)
+            } else {
+                (ExtOp::Uxtb16, ExtAddOp::Uxtab16)
+            };
+            self.vec_map_words1(x, |this, w| {
+                let even = this.ext_raw(ext, w);
+                let odd = this.shift_raw(ShiftOp::Ror, w, 8);
+                this.ext_add_raw(add, even, odd)
+            })
+        } else if signed {
+            let ones = self.gen_u32(0x0001_0001);
+            self.vec_map_words1(x, |this, w| this.dsp_mul_raw(DspMul3Op::Smuad, w, ones))
+        } else {
+            self.vec_map_words1(x, |this, w| {
+                let hi = this.shift_raw(ShiftOp::Lsr, w, 16);
+                this.ext_add_raw(ExtAddOp::Uxtah, hi, w)
+            })
+        }
+    }
+
+    /// Wasm's `i32x4.dot_i16x8_s`: `smuad` per word.
+    fn vec_dot_i16x8(&mut self, a: ValueRegs, b: ValueRegs) -> ValueRegs {
+        self.vec_map_words(a, b, |this, x, y| this.dsp_mul_raw(DspMul3Op::Smuad, x, y))
+    }
+
+    /// A shift of 8/16/32-bit lanes by a constant.
+    fn vec_shift_imm(&mut self, op: &ShiftOp, ty: Type, x: ValueRegs, n: u64) -> ValueRegs {
+        let n = (n % u64::from(ty.lane_bits())) as u8;
+        self.vec_shift_lanes(*op, ty, x, Ok(n))
+    }
+
+    /// A shift of 8/16/32-bit lanes by a register amount.
+    fn vec_shift_reg(&mut self, op: &ShiftOp, ty: Type, x: ValueRegs, n: Reg) -> ValueRegs {
+        let mask = ty.lane_bits() - 1;
+        let n = self.alu_imm_raw(ALUOp::And, n, mask);
+        self.vec_shift_lanes(*op, ty, x, Err(n))
+    }
+
+    /// `iabs` of 8/16-bit lanes (the larger, signed, of `x` and `-x`, by a
+    /// parallel subtract and `sel`; `-MIN` is `MIN`, as wanted) or of 32-bit
+    /// lanes (`(x ^ s) - s` with `s` the sign).
+    fn vec_iabs(&mut self, ty: Type, x: ValueRegs) -> ValueRegs {
+        let bits = ty.lane_bits();
+        let zero = self.gpr_const(false);
+        self.vec_map_words1(x, |this, w| {
+            if bits == 32 {
+                let s = this.shift_raw(ShiftOp::Asr, w, 31);
+                let f = this.alu_rrr_raw(ALUOp::Eor, w, s);
+                return this.alu_rrr_raw(ALUOp::Sub, f, s);
+            }
+            let op = Self::par_sub_op(bits, true);
+            let neg = this.par_alu(op, zero, w);
+            this.par_alu(op, w, neg);
+            this.sel(w, neg)
+        })
+    }
+
+    /// `avg_round` of 8/16-bit lanes: `(a + b + 1) >> 1` is
+    /// `~((~a + ~b) >> 1)`, a halving add of the complements.
+    fn vec_avg_round(&mut self, ty: Type, a: ValueRegs, b: ValueRegs) -> ValueRegs {
+        let op = if ty.lane_bits() == 8 {
+            ParAluOp::Uhadd8
+        } else {
+            ParAluOp::Uhadd16
+        };
+        self.vec_map_words(a, b, |this, x, y| {
+            let x = this.mvn(x);
+            let y = this.mvn(y);
+            let h = this.par_alu(op, x, y);
+            this.mvn(h)
+        })
+    }
+
+    /// `sqmul_round_sat` of 16-bit lanes: `(a * b + 0x4000) >> 15`,
+    /// saturated, is the high halfword of `qdadd(0x8000, a * b)`
+    /// (`sat(0x8000 + sat(2 * a * b))`), per lane.
+    fn vec_sqmul_round_sat(&mut self, a: ValueRegs, b: ValueRegs) -> ValueRegs {
+        let round = self.gen_u32(0x8000);
+        self.vec_map_words(a, b, |this, x, y| {
+            let p0 = this.dsp_mul_raw(DspMul3Op::Smulbb, x, y);
+            let p1 = this.dsp_mul_raw(DspMul3Op::Smultt, x, y);
+            let t0 = this.qalu_raw(QAluOp::Qdadd, round, p0);
+            let t1 = this.qalu_raw(QAluOp::Qdadd, round, p1);
+            let lo = this.shift_raw(ShiftOp::Lsr, t0, 16);
+            this.pkhbt_raw(lo, t1)
+        })
+    }
+
+    /// `popcnt` of 8-bit lanes, per word by the usual bit-parallel sums
+    /// (of bit pairs, then nibbles, then bytes; no sum crosses a byte).
+    fn vec_popcnt_i8x16(&mut self, x: ValueRegs) -> ValueRegs {
+        let m1 = self.gen_u32(0x5555_5555);
+        let m2 = self.gen_u32(0x3333_3333);
+        let m4 = self.gen_u32(0x0f0f_0f0f);
+        self.vec_map_words1(x, |this, w| {
+            let t = this.shift_raw(ShiftOp::Lsr, w, 1);
+            let t = this.alu_rrr_raw(ALUOp::And, t, m1);
+            let w = this.alu_rrr_raw(ALUOp::Sub, w, t);
+            let t = this.shift_raw(ShiftOp::Lsr, w, 2);
+            let t = this.alu_rrr_raw(ALUOp::And, t, m2);
+            let w = this.alu_rrr_raw(ALUOp::And, w, m2);
+            let w = this.alu_rrr_raw(ALUOp::Add, w, t);
+            let t = this.shift_raw(ShiftOp::Lsr, w, 4);
+            let w = this.alu_rrr_raw(ALUOp::Add, w, t);
+            this.alu_rrr_raw(ALUOp::And, w, m4)
+        })
     }
 
     /// Whether the ARMv6 SIMD / DSP instructions may be used.

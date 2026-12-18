@@ -17,6 +17,9 @@ target pulley64be
 set opt_level=speed
 set enable_multi_ret_implicit_sret=false
 target x86_64
+target armv7 has_idiv
+target armv7 thumb_mode has_idiv
+target armv7 thumb_mode has_idiv has_fp64=false
 
 function %band_i8x16(i8x16, i8x16) -> i8x16 {
 block0(v0:i8x16, v1:i8x16):

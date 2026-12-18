@@ -12,6 +12,9 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+target armv7 has_idiv
+target armv7 thumb_mode has_idiv
+target armv7 thumb_mode has_idiv has_fp64=false
 
 
 function %iadd_swidenlow_i32x4(i32x4, i32x4) -> i64x2 {
