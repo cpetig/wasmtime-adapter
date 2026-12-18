@@ -162,6 +162,17 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
         rd.to_reg()
     }
 
+    fn mvn(&mut self, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::MvnReg { rd, rm });
+        rd.to_reg()
+    }
+
+    /// A 32-bit constant in a register.
+    fn gen_u32(&mut self, value: u32) -> Reg {
+        <Self as generated_code::Context>::gen_constant(self, u64::from(value))
+    }
+
     fn alu_rrr_raw(&mut self, op: ALUOp, rn: Reg, rm: Reg) -> Reg {
         let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
         self.lower_ctx.emit(MInst::AluRRR { op, rd, rn, rm });
@@ -1195,6 +1206,93 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
                 }
             }),
         }
+    }
+
+    /// `bnot`: `mvn` of each word.
+    fn vec_bnot(&mut self, v: ValueRegs) -> ValueRegs {
+        let mut halves = [v.regs()[0]; 2];
+        for (h, half) in halves.iter_mut().enumerate() {
+            let (lo, hi) = self.vec_half_words(v, h as u8);
+            let lo = self.mvn(lo);
+            let hi = self.mvn(hi);
+            *half = self.mov_to_d(lo, hi);
+        }
+        ValueRegs::two(halves[0], halves[1])
+    }
+
+    /// `bitselect`: bits of `x` where `c` is set, else of `y`, as
+    /// `y ^ ((x ^ y) & c)` per word.
+    fn vec_bitselect(&mut self, c: ValueRegs, x: ValueRegs, y: ValueRegs) -> ValueRegs {
+        let mut halves = [c.regs()[0]; 2];
+        for (h, half) in halves.iter_mut().enumerate() {
+            let cw = self.vec_half_words(c, h as u8);
+            let xw = self.vec_half_words(x, h as u8);
+            let yw = self.vec_half_words(y, h as u8);
+            let word = |this: &mut Self, c: Reg, x: Reg, y: Reg| {
+                let d = this.alu_rrr_raw(ALUOp::Eor, x, y);
+                let d = this.alu_rrr_raw(ALUOp::And, d, c);
+                this.alu_rrr_raw(ALUOp::Eor, y, d)
+            };
+            let lo = word(self, cw.0, xw.0, yw.0);
+            let hi = word(self, cw.1, xw.1, yw.1);
+            *half = self.mov_to_d(lo, hi);
+        }
+        ValueRegs::two(halves[0], halves[1])
+    }
+
+    /// `vhigh_bits` (Wasm's `bitmask`): bit `i` of the result is the top bit
+    /// of lane `i`. Per word, the lanes' top bits are masked and gathered
+    /// into the top of the word by one multiply (for bytes, by `0x00204081`:
+    /// bit 7 to 28, 15 to 29, 23 to 30, 31 stays; the other partial
+    /// products land at distinct lower bits or overflow, so no carry reaches
+    /// the top), then shifted down and inserted with `bfi`.
+    fn vec_high_bits(&mut self, ty: Type, v: ValueRegs) -> Reg {
+        let bits = ty.lane_bits();
+        let lanes_per_word = (32 / bits.min(32)) as u8;
+        let words = [self.vec_half_words(v, 0), self.vec_half_words(v, 1)];
+        let words = [words[0].0, words[0].1, words[1].0, words[1].1];
+        let gather = match bits {
+            8 => Some((0x8080_8080u32, 0x0020_4081u32)),
+            16 => Some((0x8000_8000, 0x0000_8001)),
+            _ => None,
+        };
+        let consts = gather.map(|(mask, magic)| (self.gen_u32(mask), self.gen_u32(magic)));
+        let mut acc: Option<Reg> = None;
+        let mut pos = 0u8;
+        let word_indices: &[usize] = if bits == 64 { &[1, 3] } else { &[0, 1, 2, 3] };
+        for &w in word_indices {
+            let word = words[w];
+            let chunk = match consts {
+                Some((mask, magic)) => {
+                    let t = self.alu_rrr_raw(ALUOp::And, word, mask);
+                    let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+                    self.lower_ctx.emit(MInst::Mul {
+                        rd,
+                        rn: t,
+                        rm: magic,
+                    });
+                    self.shift_raw(ShiftOp::Lsr, rd.to_reg(), 32 - lanes_per_word)
+                }
+                None => self.shift_raw(ShiftOp::Lsr, word, 31),
+            };
+            let n = if bits == 64 { 1 } else { lanes_per_word };
+            acc = Some(match acc {
+                None => chunk,
+                Some(acc) => {
+                    let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+                    self.lower_ctx.emit(MInst::Bfi {
+                        rd,
+                        ri: acc,
+                        rn: chunk,
+                        lsb: pos,
+                        width: n,
+                    });
+                    rd.to_reg()
+                }
+            });
+            pos += n;
+        }
+        acc.unwrap()
     }
 
     /// `vany_true`: 1 if any bit of the vector is set, else 0.

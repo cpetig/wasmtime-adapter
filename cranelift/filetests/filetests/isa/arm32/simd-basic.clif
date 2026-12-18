@@ -1389,3 +1389,243 @@ block0(v0: i8x16):
 ;   moveq r0, #1
 ;   pop {r4, r5, r8, sl, fp, pc}
 
+
+function %bnot(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = bnot v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   vmov r3, r1, d0
+;   mvn r0, r3
+;   mvn r1, r1
+;   vmov d0, r0, r1
+;   vmov r0, r1, d1
+;   mvn r0, r0
+;   mvn r1, r1
+;   vmov d1, r0, r1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov r3, r1, d0
+;   mvn r0, r3
+;   mvn r1, r1
+;   vmov d0, r0, r1
+;   vmov r0, r1, d1
+;   mvn r0, r0
+;   mvn r1, r1
+;   vmov d1, r0, r1
+;   bx lr
+
+function %band_not(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = bnot v1
+    v3 = band v0, v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   vmov r1, r0, d0
+;   vmov r3, r2, d2
+;   bic r1, r1, r3
+;   bic r0, r0, r2
+;   vmov d0, r1, r0
+;   vmov r1, r0, d1
+;   vmov r3, r2, d3
+;   bic r1, r1, r3
+;   bic r0, r0, r2
+;   vmov d1, r1, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov r1, r0, d0
+;   vmov r3, r2, d2
+;   bic r1, r1, r3
+;   bic r0, r0, r2
+;   vmov d0, r1, r0
+;   vmov r1, r0, d1
+;   vmov r3, r2, d3
+;   bic r1, r1, r3
+;   bic r0, r0, r2
+;   vmov d1, r1, r0
+;   bx lr
+
+function %bitselect(i8x16, i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16, v2: i8x16):
+    v3 = bitselect v0, v1, v2
+    return v3
+}
+
+; VCode:
+;   push {r4, r5, r10, fp, lr}
+;   add fp, sp, #12
+;   sub sp, sp, #4
+; block0:
+;   vmov r3, r0, d0
+;   vmov r10, r2, d2
+;   vmov r4, r1, d4
+;   eor r5, r10, r4
+;   and r3, r5, r3
+;   eor r3, r4, r3
+;   eor r2, r2, r1
+;   and r0, r2, r0
+;   eor r0, r1, r0
+;   vmov d0, r3, r0
+;   vmov r3, r0, d1
+;   vmov r5, r2, d3
+;   vmov r4, r1, d5
+;   eor r5, r5, r4
+;   and r3, r5, r3
+;   eor r3, r4, r3
+;   eor r2, r2, r1
+;   and r0, r2, r0
+;   eor r0, r1, r0
+;   vmov d1, r3, r0
+;   add sp, sp, #4
+;   pop {r4, r5, r10, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, sl, fp, lr}
+;   add fp, sp, #0xc
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   vmov r3, r0, d0
+;   vmov sl, r2, d2
+;   vmov r4, r1, d4
+;   eor r5, sl, r4
+;   and r3, r5, r3
+;   eor r3, r4, r3
+;   eor r2, r2, r1
+;   and r0, r2, r0
+;   eor r0, r1, r0
+;   vmov d0, r3, r0
+;   vmov r3, r0, d1
+;   vmov r5, r2, d3
+;   vmov r4, r1, d5
+;   eor r5, r5, r4
+;   and r3, r5, r3
+;   eor r3, r4, r3
+;   eor r2, r2, r1
+;   and r0, r2, r0
+;   eor r0, r1, r0
+;   vmov d1, r3, r0
+;   add sp, sp, #4
+;   pop {r4, r5, sl, fp, pc}
+
+function %select(i32, i8x16, i8x16) -> i8x16 {
+block0(v0: i32, v1: i8x16, v2: i8x16):
+    v3 = select v0, v1, v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   vmov.f64 d4, d1
+;   vmov.f64 d1, d0
+;   cmp r0, #0
+;   vmov d0, d2; vmovne d0, d1
+;   vmov.f64 d2, d4
+;   vmov d1, d3; vmovne d1, d2
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f64 d4, d1
+;   vmov.f64 d1, d0
+;   cmp r0, #0
+;   vmov.f64 d0, d2
+;   vmovne.f64 d0, d1
+;   vmov.f64 d2, d4
+;   vmov.f64 d1, d3
+;   vmovne.f64 d1, d2
+;   bx lr
+
+function %vhigh_bits_i8x16(i8x16) -> i32 {
+block0(v0: i8x16):
+    v1 = vhigh_bits.i32 v0
+    return v1
+}
+
+; VCode:
+;   push {r4, r6, fp, lr}
+;   add fp, sp, #8
+; block0:
+;   vmov r0, r4, d0
+;   vmov r6, r1, d1
+;   movw r3, #32896; movt r3, #32896
+;   movw r2, #16513; movt r2, #32
+;   and r0, r0, r3
+;   mul r0, r0, r2
+;   lsr r0, r0, #28
+;   and r4, r4, r3
+;   mul r4, r4, r2
+;   lsr r4, r4, #28
+;   bfi r0, r4, #4, #4
+;   and r4, r6, r3
+;   mul r4, r4, r2
+;   lsr r4, r4, #28
+;   bfi r0, r4, #8, #4
+;   and r1, r1, r3
+;   mul r1, r1, r2
+;   lsr r1, r1, #28
+;   bfi r0, r1, #12, #4
+;   pop {r4, r6, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r6, fp, lr}
+;   add fp, sp, #8
+; block1: ; offset 0x8
+;   vmov r0, r4, d0
+;   vmov r6, r1, d1
+;   movw r3, #0x8080
+;   movt r3, #0x8080
+;   movw r2, #0x4081
+;   movt r2, #0x20
+;   and r0, r0, r3
+;   mul r0, r0, r2
+;   lsr r0, r0, #0x1c
+;   and r4, r4, r3
+;   mul r4, r4, r2
+;   lsr r4, r4, #0x1c
+;   bfi r0, r4, #4, #4
+;   and r4, r6, r3
+;   mul r4, r4, r2
+;   lsr r4, r4, #0x1c
+;   bfi r0, r4, #8, #4
+;   and r1, r1, r3
+;   mul r1, r1, r2
+;   lsr r1, r1, #0x1c
+;   bfi r0, r1, #0xc, #4
+;   pop {r4, r6, fp, pc}
+
+function %vhigh_bits_i64x2(i64x2) -> i32 {
+block0(v0: i64x2):
+    v1 = vhigh_bits.i32 v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   vmov r3, r0, d0
+;   vmov r2, r1, d1
+;   lsr r0, r0, #31
+;   lsr r1, r1, #31
+;   bfi r0, r1, #1, #1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov r3, r0, d0
+;   vmov r2, r1, d1
+;   lsr r0, r0, #0x1f
+;   lsr r1, r1, #0x1f
+;   bfi r0, r1, #1, #1
+;   bx lr
+

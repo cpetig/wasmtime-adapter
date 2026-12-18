@@ -250,6 +250,34 @@
   (if-let true (use_dsp))
   (vec_all_true ty (put_in_regs x)))
 
+;; Bitwise operations, word by word.
+(rule 7 (lower (band (ty_vec128 _) x y))
+  (vec_alu_op (ALUOp.And) (put_in_regs x) (put_in_regs y)))
+(rule 7 (lower (bor (ty_vec128 _) x y))
+  (vec_alu_op (ALUOp.Orr) (put_in_regs x) (put_in_regs y)))
+(rule 7 (lower (bxor (ty_vec128 _) x y))
+  (vec_alu_op (ALUOp.Eor) (put_in_regs x) (put_in_regs y)))
+(rule 8 (lower (band (ty_vec128 _) x (bnot _ y)))
+  (vec_alu_op (ALUOp.Bic) (put_in_regs x) (put_in_regs y)))
+(rule 9 (lower (band (ty_vec128 _) (bnot _ y) x))
+  (vec_alu_op (ALUOp.Bic) (put_in_regs x) (put_in_regs y)))
+(rule 7 (lower (bnot (ty_vec128 _) x))
+  (vec_bnot (put_in_regs x)))
+(rule 7 (lower (bitselect (ty_vec128 _) c x y))
+  (vec_bitselect (put_in_regs c) (put_in_regs x) (put_in_regs y)))
+
+;; `select` of whole vectors: a conditional move of each D half.
+(rule 7 (lower (select (ty_vec128 _) c a b))
+  (let ((av ValueRegs (put_in_regs a))
+        (bv ValueRegs (put_in_regs b))
+        (cond Cond (is_nonzero_cmp c)))
+    (value_regs (fpu_csel (FpuSize.F64) cond (vr_lo av) (vr_lo bv))
+                (fpu_csel (FpuSize.F64) cond (vr_hi av) (vr_hi bv)))))
+
+;; `vhigh_bits` (Wasm `bitmask`), see `vec_high_bits` in Rust.
+(rule 7 (lower (vhigh_bits (fits_in_32 _) x @ (value_type (ty_vec128 ty))))
+  (vec_high_bits ty (put_in_regs x)))
+
 ;; Negation: `0 - x`.
 (rule 7 (lower (ineg $I8X16 x))
   (if-let true (use_dsp))

@@ -613,6 +613,13 @@
 (decl vec_all_true (Type ValueRegs) Reg)
 (extern constructor vec_all_true vec_all_true)
 
+(decl vec_bnot (ValueRegs) ValueRegs)
+(extern constructor vec_bnot vec_bnot)
+(decl vec_bitselect (ValueRegs ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_bitselect vec_bitselect)
+(decl vec_high_bits (Type ValueRegs) Reg)
+(extern constructor vec_high_bits vec_high_bits)
+
 (decl pure use_dsp () bool)
 (extern constructor use_dsp use_dsp)
 
