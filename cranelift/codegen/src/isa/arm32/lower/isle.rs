@@ -772,6 +772,11 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         rd.to_reg()
     }
 
+    /// Whether code is emitted as Thumb-2.
+    fn is_thumb(&mut self) -> bool {
+        self.backend.is_thumb()
+    }
+
     /// Whether double-precision data-processing instructions may be used.
     fn use_fp64(&mut self) -> bool {
         self.backend.has_fp64()

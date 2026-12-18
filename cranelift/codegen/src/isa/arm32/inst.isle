@@ -806,6 +806,9 @@
 ;; `has_fp64` setting). Without them, `f64` values are still held in D
 ;; registers but only loaded, stored, moved, selected, bit-cast, negated, made
 ;; absolute and copysigned; every other `f64` operation fails to lower.
+(decl pure is_thumb () bool)
+(extern constructor is_thumb is_thumb)
+
 (decl pure use_fp64 () bool)
 (extern constructor use_fp64 use_fp64)
 

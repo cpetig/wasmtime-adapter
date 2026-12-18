@@ -236,9 +236,21 @@
 ;; `lr` may already be clobbered by a call, so the return address is loaded
 ;; from the frame record `push {fp, lr}` created (which
 ;; `preserve_frame_pointers` guarantees).
+;;
+;; In Thumb mode the saved `lr` has the interworking bit 0 set. The result is
+;; the code address of the return point instead (bit 0 clear), which is what
+;; exception tables, trap tables and the unwinder (see
+;; `get_next_older_pc_from_fp`) use for PCs.
 (rule (lower (get_return_address _))
   (if-let _ (preserve_frame_pointers))
+  (if-let false (is_thumb))
   (arm_load (AMode.RegOffset (fp_reg) 4) (LoadKind.Word)))
+(rule 1 (lower (get_return_address _))
+  (if-let _ (preserve_frame_pointers))
+  (if-let true (is_thumb))
+  (alu_rr_imm (ALUOp.Bic)
+              (arm_load (AMode.RegOffset (fp_reg) 4) (LoadKind.Word))
+              1))
 
 ;;;; Fences ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

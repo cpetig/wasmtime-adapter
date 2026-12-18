@@ -91,6 +91,12 @@ impl Arm32Backend {
     }
 
     /// Whether double-precision data-processing instructions may be used.
+    /// Whether code is emitted as Thumb-2 (code addresses then carry the
+    /// interworking bit 0 when used as branch targets).
+    pub(crate) fn is_thumb(&self) -> bool {
+        !matches!(self.mode, asm::Mode::A32)
+    }
+
     pub(crate) fn has_fp64(&self) -> bool {
         self.isa_flags.has_fp64()
     }
