@@ -9,6 +9,9 @@ set enable_multi_ret_implicit_sret
 target riscv64 has_v
 target pulley32
 target pulley64
+target armv7 has_idiv
+target armv7 thumb_mode has_idiv
+target armv7 thumb_mode has_idiv has_fp64=false
 
 function %extmul_low_s_splat_rhs(i32x4, i32) -> i64x2 {
 block0(v0: i32x4, v1: i32):
