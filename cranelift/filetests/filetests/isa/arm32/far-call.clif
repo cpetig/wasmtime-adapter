@@ -16,8 +16,7 @@ block0(v0: i32):
 ; block0:
 ;   load_ext_name r3, TestCase(%g) + 0
 ;   blx r3
-;   pop {fp, lr}
-;   bx lr
+;   pop {fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -28,8 +27,7 @@ block0(v0: i32):
 ;   b #0x14
 ;   andeq r0, r0, r0 ; reloc_external Abs4 %g 0
 ;   blx r3
-;   pop {fp, lr}
-;   bx lr
+;   pop {fp, pc}
 
 ;; Address of a function symbol.
 function %func_addr() -> i32 {

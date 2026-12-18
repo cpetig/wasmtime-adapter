@@ -70,7 +70,9 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
         | Inst::Jump { .. }
         | Inst::CondBr { .. }
         | Inst::Push { .. }
-        | Inst::Pop { .. } => {}
+        | Inst::Pop { .. }
+        | Inst::FpuPush { .. }
+        | Inst::FpuPop { .. } => {}
 
         Inst::BrTable { index, tmp, .. } => {
             use_if_virtual(collector, index);
@@ -139,6 +141,7 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             use_if_virtual(collector, rm);
             def_if_virtual(collector, rd);
         }
+        Inst::CSet { rd, .. } => def_if_virtual(collector, rd),
         Inst::CSel { rd, rn, rm, .. } => {
             use_if_virtual(collector, rn);
             use_if_virtual(collector, rm);
@@ -748,6 +751,10 @@ impl Inst {
             Inst::ExtRR { op, rd, rm } => {
                 alloc::format!("{} {}, {}", op.name(), r(rd.to_reg()), r(*rm))
             }
+            Inst::CSet { cond, rd } => {
+                let rd = r(rd.to_reg());
+                alloc::format!("mov {rd}, #0; mov{} {rd}, #1", cond.name())
+            }
             Inst::CSel { cond, rd, rn, rm } => {
                 let rd = r(rd.to_reg());
                 alloc::format!("mov {rd}, {}; mov{} {rd}, {}", r(*rm), cond.name(), r(*rn))
@@ -1082,6 +1089,12 @@ impl Inst {
             }
             Inst::Push { reg_list } => alloc::format!("push {}", reglist(*reg_list)),
             Inst::Pop { reg_list } => alloc::format!("pop {}", reglist(*reg_list)),
+            Inst::FpuPush { first, count } => {
+                alloc::format!("vpush {{d{first}-d{}}}", first + count - 1)
+            }
+            Inst::FpuPop { first, count } => {
+                alloc::format!("vpop {{d{first}-d{}}}", first + count - 1)
+            }
             Inst::Call { info, vfp } => alloc::format!(
                 "{}bl {}{}",
                 pretty_print_vfp_pack(*vfp),
@@ -1121,7 +1134,7 @@ impl Inst {
                 s
             }
             Inst::StackLimitJump { limit, handler } => {
-                alloc::format!("cmp sp, {} ; bhs 1f ; b {:?} ; 1:", r(*limit), handler)
+                alloc::format!("cmp sp, {} ; blo {:?}", r(*limit), handler)
             }
             Inst::LabelAddress { dst, label } => {
                 alloc::format!("label_address {}, {}", r(dst.to_reg()), label.to_string())

@@ -8,39 +8,33 @@ block0(v0: i32, v1: i32):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
 ; block0:
 ;   mov r7, r0
 ;   dmb sy
 ;   atomic_rmw.Add r0, [r7], r1
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
-; block1: ; offset 0x10
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
 ;   mov r7, r0
 ;   dmb sy
 ;   ldrex r0, [r7]
 ;   add r3, r0, r1
 ;   strex r2, r3, [r7]
 ;   cmp r2, #0
-;   bne #0x18
+;   bne #0x14
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 
 function %rmw_umax(i32, i32) -> i32 {
 block0(v0: i32, v1: i32):
@@ -49,27 +43,23 @@ block0(v0: i32, v1: i32):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
 ; block0:
 ;   mov r7, r0
 ;   dmb sy
 ;   atomic_rmw.Umax r0, [r7], r1
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
-; block1: ; offset 0x10
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
 ;   mov r7, r0
 ;   dmb sy
 ;   ldrex r0, [r7]
@@ -78,12 +68,10 @@ block0(v0: i32, v1: i32):
 ;   movhi r3, r0
 ;   strex r2, r3, [r7]
 ;   cmp r2, #0
-;   bne #0x18
+;   bne #0x14
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 
 function %cas(i32, i32, i32) -> i32 {
 block0(v0: i32, v1: i32, v2: i32):
@@ -92,40 +80,34 @@ block0(v0: i32, v1: i32, v2: i32):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
 ; block0:
 ;   mov r7, r0
 ;   dmb sy
 ;   atomic_cas r0, [r7], r1, r2
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
-; block1: ; offset 0x10
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
 ;   mov r7, r0
 ;   dmb sy
 ;   ldrex r0, [r7]
 ;   cmp r0, r1
-;   bne #0x30
+;   bne #0x2c
 ;   strex r3, r2, [r7]
 ;   cmp r3, #0
-;   bne #0x18
+;   bne #0x14
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 
 function %aload(i32) -> i32 {
 block0(v0: i32):
@@ -173,39 +155,33 @@ block0(v0: i32, v1: i8):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
 ; block0:
 ;   mov r7, r0
 ;   dmb sy
 ;   atomic_rmw.Addb r0, [r7], r1
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
-; block1: ; offset 0x10
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
 ;   mov r7, r0
 ;   dmb sy
 ;   ldrexb r0, [r7]
 ;   add r3, r0, r1
 ;   strexb r2, r3, [r7]
 ;   cmp r2, #0
-;   bne #0x18
+;   bne #0x14
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 
 ;; Sub-word signed min: both inputs are sign-extended before the compare.
 function %rmw_smax_i8(i32, i8) -> i8 {
@@ -215,27 +191,23 @@ block0(v0: i32, v1: i8):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
 ; block0:
 ;   mov r7, r0
 ;   dmb sy
 ;   atomic_rmw.Smaxb r0, [r7], r1
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
-; block1: ; offset 0x10
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
 ;   mov r7, r0
 ;   dmb sy
 ;   ldrexb r0, [r7]
@@ -246,12 +218,10 @@ block0(v0: i32, v1: i8):
 ;   movgt r3, r0
 ;   strexb r2, r3, [r7]
 ;   cmp r2, #0
-;   bne #0x18
+;   bne #0x14
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 
 ;; Sub-word unsigned min: both inputs are zero-extended before the compare.
 function %rmw_umin_i16(i32, i16) -> i16 {
@@ -261,27 +231,23 @@ block0(v0: i32, v1: i16):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
 ; block0:
 ;   mov r7, r0
 ;   dmb sy
 ;   atomic_rmw.Uminh r0, [r7], r1
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
-; block1: ; offset 0x10
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
 ;   mov r7, r0
 ;   dmb sy
 ;   ldrexh r0, [r7]
@@ -292,12 +258,10 @@ block0(v0: i32, v1: i16):
 ;   movlo r3, r0
 ;   strexh r2, r3, [r7]
 ;   cmp r2, #0
-;   bne #0x18
+;   bne #0x14
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 
 ;; Sub-word compare-and-swap: `expected` is zero-extended for the compare.
 function %cas_i16(i32, i16, i16) -> i16 {
@@ -307,41 +271,35 @@ block0(v0: i32, v1: i16, v2: i16):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
 ; block0:
 ;   mov r7, r0
 ;   dmb sy
 ;   atomic_cash r0, [r7], r1, r2
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r7, [sp, #4]
-; block1: ; offset 0x10
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
 ;   mov r7, r0
 ;   dmb sy
 ;   ldrexh r0, [r7]
 ;   uxth r3, r1
 ;   cmp r0, r3
-;   bne #0x34
+;   bne #0x30
 ;   strexh r3, r2, [r7]
 ;   cmp r3, #0
-;   bne #0x18
+;   bne #0x14
 ;   dmb sy
-;   ldr r7, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
 
 function %aload_i8(i32) -> i8 {
 block0(v0: i32):
@@ -391,13 +349,8 @@ block0(v0: i32, v1: i64):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #16
-;   str r4, [sp, #12]
-;   str r5, [sp, #8]
-;   str r6, [sp, #4]
-;   str r7, [sp, #0]
+;   push {r4, r5, r6, r7, fp, lr}
+;   add fp, sp, #16
 ; block0:
 ;   dmb sy
 ;   mov r4, r0
@@ -405,24 +358,13 @@ block0(v0: i32, v1: i64):
 ;   mov r6, r3
 ;   atomic_rmw.Add.i64 r0, r1, [r4], r5, r6
 ;   dmb sy
-;   ldr r4, [sp, #12]
-;   ldr r5, [sp, #8]
-;   ldr r6, [sp, #4]
-;   ldr r7, [sp, #0]
-;   add sp, sp, #16
-;   pop {fp, lr}
-;   bx lr
+;   pop {r4, r5, r6, r7, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #0x10
-;   str r4, [sp, #0xc]
-;   str r5, [sp, #8]
-;   str r6, [sp, #4]
-;   str r7, [sp]
-; block1: ; offset 0x1c
+;   push {r4, r5, r6, r7, fp, lr}
+;   add fp, sp, #0x10
+; block1: ; offset 0x8
 ;   dmb sy
 ;   mov r4, r0
 ;   mov r5, r2
@@ -432,15 +374,9 @@ block0(v0: i32, v1: i64):
 ;   adc r3, r1, r6
 ;   strexd r7, r2, r3, [r4]
 ;   cmp r7, #0
-;   bne #0x2c
+;   bne #0x18
 ;   dmb sy
-;   ldr r4, [sp, #0xc]
-;   ldr r5, [sp, #8]
-;   ldr r6, [sp, #4]
-;   ldr r7, [sp]
-;   add sp, sp, #0x10
-;   pop {fp, lr}
-;   bx lr
+;   pop {r4, r5, r6, r7, fp, pc}
 
 ;; 64-bit signed max: a subs/sbcs compare then a conditional select of both
 ;; halves.
@@ -451,13 +387,8 @@ block0(v0: i32, v1: i64):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #16
-;   str r4, [sp, #12]
-;   str r5, [sp, #8]
-;   str r6, [sp, #4]
-;   str r7, [sp, #0]
+;   push {r4, r5, r6, r7, fp, lr}
+;   add fp, sp, #16
 ; block0:
 ;   dmb sy
 ;   mov r4, r0
@@ -465,24 +396,13 @@ block0(v0: i32, v1: i64):
 ;   mov r6, r3
 ;   atomic_rmw.Smax.i64 r0, r1, [r4], r5, r6
 ;   dmb sy
-;   ldr r4, [sp, #12]
-;   ldr r5, [sp, #8]
-;   ldr r6, [sp, #4]
-;   ldr r7, [sp, #0]
-;   add sp, sp, #16
-;   pop {fp, lr}
-;   bx lr
+;   pop {r4, r5, r6, r7, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #0x10
-;   str r4, [sp, #0xc]
-;   str r5, [sp, #8]
-;   str r6, [sp, #4]
-;   str r7, [sp]
-; block1: ; offset 0x1c
+;   push {r4, r5, r6, r7, fp, lr}
+;   add fp, sp, #0x10
+; block1: ; offset 0x8
 ;   dmb sy
 ;   mov r4, r0
 ;   mov r5, r2
@@ -496,15 +416,9 @@ block0(v0: i32, v1: i64):
 ;   movge r3, r1
 ;   strexd r7, r2, r3, [r4]
 ;   cmp r7, #0
-;   bne #0x2c
+;   bne #0x18
 ;   dmb sy
-;   ldr r4, [sp, #0xc]
-;   ldr r5, [sp, #8]
-;   ldr r6, [sp, #4]
-;   ldr r7, [sp]
-;   add sp, sp, #0x10
-;   pop {fp, lr}
-;   bx lr
+;   pop {r4, r5, r6, r7, fp, pc}
 
 function %cas_i64(i32, i64, i64) -> i64 {
 block0(v0: i32, v1: i64, v2: i64):
@@ -513,13 +427,8 @@ block0(v0: i32, v1: i64, v2: i64):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #16
-;   str r4, [sp, #12]
-;   str r5, [sp, #8]
-;   str r6, [sp, #4]
-;   str r7, [sp, #0]
+;   push {r4, r5, r6, r7, fp, lr}
+;   add fp, sp, #16
 ; block0:
 ;   mov r5, r2
 ;   mov r6, r3
@@ -529,24 +438,13 @@ block0(v0: i32, v1: i64, v2: i64):
 ;   mov r4, r0
 ;   atomic_cas.i64 r0, r1, [r4], r5, r6, r2, r3
 ;   dmb sy
-;   ldr r4, [sp, #12]
-;   ldr r5, [sp, #8]
-;   ldr r6, [sp, #4]
-;   ldr r7, [sp, #0]
-;   add sp, sp, #16
-;   pop {fp, lr}
-;   bx lr
+;   pop {r4, r5, r6, r7, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #0x10
-;   str r4, [sp, #0xc]
-;   str r5, [sp, #8]
-;   str r6, [sp, #4]
-;   str r7, [sp]
-; block1: ; offset 0x1c
+;   push {r4, r5, r6, r7, fp, lr}
+;   add fp, sp, #0x10
+; block1: ; offset 0x8
 ;   mov r5, r2
 ;   mov r6, r3
 ;   ldr r2, [sp, #0x18]
@@ -555,20 +453,14 @@ block0(v0: i32, v1: i64, v2: i64):
 ;   mov r4, r0
 ;   ldrexd r0, r1, [r4]
 ;   cmp r0, r5
-;   bne #0x54
+;   bne #0x40
 ;   cmp r1, r6
-;   bne #0x54
+;   bne #0x40
 ;   strexd r7, r2, r3, [r4]
 ;   cmp r7, #0
-;   bne #0x34
+;   bne #0x20
 ;   dmb sy
-;   ldr r4, [sp, #0xc]
-;   ldr r5, [sp, #8]
-;   ldr r6, [sp, #4]
-;   ldr r7, [sp]
-;   add sp, sp, #0x10
-;   pop {fp, lr}
-;   bx lr
+;   pop {r4, r5, r6, r7, fp, pc}
 
 function %aload_i64(i32) -> i64 {
 block0(v0: i32):
@@ -577,34 +469,28 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r4, [sp, #4]
+;   push {r4, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
 ; block0:
 ;   mov r4, r0
 ;   atomic_load.i64 r0, r1, [r4]
 ;   dmb sy
-;   ldr r4, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r4, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r4, [sp, #4]
-; block1: ; offset 0x10
+;   push {r4, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
 ;   mov r4, r0
 ;   ldrexd r0, r1, [r4]
 ;   clrex
 ;   dmb sy
-;   ldr r4, [sp, #4]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   add sp, sp, #4
+;   pop {r4, fp, pc}
 
 function %astore_i64(i32, i64) {
 block0(v0: i32, v1: i64):
@@ -613,40 +499,26 @@ block0(v0: i32, v1: i64):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r4, [sp, #4]
-;   str r7, [sp, #0]
+;   push {r4, r7, fp, lr}
+;   add fp, sp, #8
 ; block0:
 ;   dmb sy
 ;   mov r4, r0
 ;   atomic_store.i64 r2, r3, [r4]
 ;   dmb sy
-;   ldr r4, [sp, #4]
-;   ldr r7, [sp, #0]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   pop {r4, r7, fp, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push {fp, lr}
-;   mov fp, sp
-;   sub sp, sp, #8
-;   str r4, [sp, #4]
-;   str r7, [sp]
-; block1: ; offset 0x14
+;   push {r4, r7, fp, lr}
+;   add fp, sp, #8
+; block1: ; offset 0x8
 ;   dmb sy
 ;   mov r4, r0
 ;   ldrexd r0, r1, [r4]
 ;   strexd r7, r2, r3, [r4]
 ;   cmp r7, #0
-;   bne #0x1c
+;   bne #0x10
 ;   dmb sy
-;   ldr r4, [sp, #4]
-;   ldr r7, [sp]
-;   add sp, sp, #8
-;   pop {fp, lr}
-;   bx lr
+;   pop {r4, r7, fp, pc}
 

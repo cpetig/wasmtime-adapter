@@ -285,6 +285,10 @@
     ;; A conditional select, emitted as `mov rd, rm; mov<cond> rd, rn`.
     (CSel (cond Cond) (rd WritableReg) (rn Reg) (rm Reg))
 
+    ;; Materialize a boolean from the flags: `rd = cond ? 1 : 0`, emitted as
+    ;; `mov rd, #0; mov<cond> rd, #1`.
+    (CSet (cond Cond) (rd WritableReg))
+
     ;; Bitfield clear: `bfc rd, #lsb, #width`.
     (Bfc (rd WritableReg) (lsb u8) (width u8))
     ;; Bitfield insert: `bfi rd, rn, #lsb, #width`.
@@ -416,6 +420,9 @@
     (Push (reg_list u32))
     ;; `pop {reglist}` (LDMIA sp!).
     (Pop (reg_list u32))
+    ;; `vpush {d<first>-d<first+count-1>}` and the matching `vpop`.
+    (FpuPush (first u8) (count u8))
+    (FpuPop (first u8) (count u8))
 
     ;; Adjust the stack pointer by a signed constant (add/sub sp).
     (AdjustSp (amount i32))
@@ -432,7 +439,7 @@
     (ReturnCallInd (info BoxReturnCallIndInfo) (vfp VfpArgs))
 
     ;; The stack-limit check of a function that tail-calls a handler on
-    ;; overflow: `cmp sp, limit; bhs 1f; b handler; 1:`.
+    ;; overflow: `cmp sp, limit; blo handler` (in Thumb `it lo; b.w handler`).
     (StackLimitJump (limit Reg) (handler BoxExternalName))
 
     ;; Compute the address of a label (an exception handler) into `dst`, as a
@@ -1370,4 +1377,7 @@
 ;; Materialize a boolean 0/1 from the current flags and a condition
 ;; (`mov rd, #0; mov<cond> rd, #1`).
 (decl csetv (Cond) Reg)
-(rule (csetv cond) (csel cond (gen_constant 1) (gen_constant 0)))
+(rule (csetv cond)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.CSet cond rd))))
+    rd))

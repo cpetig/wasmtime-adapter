@@ -14,9 +14,7 @@ block0(v0: i8, v1: i8):
 ;   sxtb r3, r0
 ;   sxtb r0, r1
 ;   cmp r3, r0
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2; movlt r0, r1
+;   mov r0, #0; movlt r0, #1
 ;   bx lr
 ;
 ; Disassembled:
@@ -24,10 +22,8 @@ block0(v0: i8, v1: i8):
 ;   sxtb r3, r0
 ;   sxtb r0, r1
 ;   cmp r3, r0
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2
-;   movlt r0, r1
+;   mov r0, #0
+;   movlt r0, #1
 ;   bx lr
 
 function %icmp_ult_i16(i16, i16) -> i8 {
@@ -41,9 +37,7 @@ block0(v0: i16, v1: i16):
 ;   uxth r3, r0
 ;   uxth r0, r1
 ;   cmp r3, r0
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2; movlo r0, r1
+;   mov r0, #0; movlo r0, #1
 ;   bx lr
 ;
 ; Disassembled:
@@ -51,10 +45,8 @@ block0(v0: i16, v1: i16):
 ;   uxth r3, r0
 ;   uxth r0, r1
 ;   cmp r3, r0
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2
-;   movlo r0, r1
+;   mov r0, #0
+;   movlo r0, #1
 ;   bx lr
 
 function %icmp_eq_i32(i32, i32) -> i8 {
@@ -66,17 +58,13 @@ block0(v0: i32, v1: i32):
 ; VCode:
 ; block0:
 ;   cmp r0, r1
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2; moveq r0, r1
+;   mov r0, #0; moveq r0, #1
 ;   bx lr
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   cmp r0, r1
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2
-;   moveq r0, r1
+;   mov r0, #0
+;   moveq r0, #1
 ;   bx lr
 

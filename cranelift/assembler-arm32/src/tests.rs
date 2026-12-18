@@ -106,6 +106,7 @@ encodable!(
     DpReg,
     DpRegShiftedReg,
     MovRegCond,
+    MovImmCond,
     Nop,
     AddPc,
     Udf,
@@ -156,6 +157,8 @@ encodable!(
     Vfp2,
     Vldr,
     Vstr,
+    Vpush,
+    Vpop,
     VmovToS,
     VmovFromS,
     VmovToD,
@@ -391,6 +394,22 @@ fn data_processing() {
             rm: r(2),
         },
         "movlt r1, r2",
+    );
+    check(
+        MovImmCond {
+            cond: Cond::Lt,
+            rd: r(1),
+            imm: 1,
+        },
+        "movlt r1, #1",
+    );
+    check(
+        MovImmCond {
+            cond: Cond::Al,
+            rd: r(1),
+            imm: 0,
+        },
+        "mov r1, #0",
     );
     check(Nop, "nop");
     check(Udf { imm16: 0 }, "udf #0");
@@ -1084,6 +1103,27 @@ fn vfp() {
         "vstr d5, [r1]",
     );
     check(
+        Vpush {
+            first: DReg(8),
+            count: 8,
+        },
+        "vpush {d8, d9, d10, d11, d12, d13, d14, d15}",
+    );
+    check(
+        Vpop {
+            first: DReg(8),
+            count: 1,
+        },
+        "vpop {d8}",
+    );
+    check(
+        Vpush {
+            first: DReg(0),
+            count: 16,
+        },
+        "vpush {d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15}",
+    );
+    check(
         VmovToS {
             sn: SReg(3),
             rt: r(2),
@@ -1441,6 +1481,13 @@ fn t32_data_processing() {
         },
         "mov r4, ip",
     );
+    let movi = |rd, imm| MovImmCond {
+        cond: Cond::Al,
+        rd: r(rd),
+        imm,
+    };
+    ct(movi(1, 1), "mov.w r1, #1");
+    ct(movi(9, 0xff), "mov.w sb, #0xff");
 }
 
 #[test]
@@ -2529,6 +2576,20 @@ fn t32_vfp() {
             offset: -1020,
         },
         "vstr d15, [ip, #-0x3fc]",
+    );
+    ct(
+        Vpush {
+            first: DReg(12),
+            count: 4,
+        },
+        "vpush {d12, d13, d14, d15}",
+    );
+    ct(
+        Vpop {
+            first: DReg(8),
+            count: 2,
+        },
+        "vpop {d8, d9}",
     );
     ct(
         VmovToS {

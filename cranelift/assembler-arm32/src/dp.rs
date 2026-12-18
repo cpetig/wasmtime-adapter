@@ -350,6 +350,42 @@ impl MovRegCond {
 }
 impl_encode!(MovRegCond, a1, t1);
 
+/// `mov<cond> rd, #imm` -- a conditional immediate move (MOV (immediate), A1).
+/// `imm` must be a modified immediate (A32 or Thumb, respectively).
+#[derive(Clone, Copy, Debug)]
+pub struct MovImmCond {
+    /// The condition under which the move happens.
+    pub cond: crate::Cond,
+    /// The destination register.
+    pub rd: Gpr,
+    /// The constant.
+    pub imm: u32,
+}
+
+impl MovImmCond {
+    /// ARM ARM encoding A1.
+    fn a1(&self) -> u32 {
+        let imm12 = encode_modified_imm(self.imm)
+            .unwrap_or_else(|| panic!("{:#x} is not an A32 modified immediate", self.imm));
+        self.cond.a32() | 0x03a0_0000 | (self.rd.bits() << 12) | imm12
+    }
+
+    /// ARMv6T2+ / ARMv7-M encoding T2 (32-bit, modified immediate, no flags).
+    /// The condition must be `Al` in T32: use an `IT` block.
+    fn t2(&self) -> Thumb {
+        t32_uncond(self.cond, "MovImmCond");
+        DpImm {
+            op: DpOp::Mov,
+            s: false,
+            rd: self.rd,
+            rn: Gpr(0),
+            imm: self.imm,
+        }
+        .t1()
+    }
+}
+impl_encode!(MovImmCond, a1, t2);
+
 /// `nop` (NOP, ARM ARM encoding A1, ARMv6K and later).
 #[derive(Clone, Copy, Debug)]
 pub struct Nop;

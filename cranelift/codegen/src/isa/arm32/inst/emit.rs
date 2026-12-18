@@ -358,9 +358,9 @@ fn emit_return_call_common_sequence<T>(
             );
             target = Some(ADDR_SCRATCH);
         }
-        // `pop {fp, lr}`
+        // `pop {callee-saved registers pushed with fp, fp, lr}`
         Inst::Pop {
-            reg_list: (1 << 11) | (1 << 14),
+            reg_list: crate::isa::arm32::abi::frame_record_pop_list(state.frame_layout()),
         }
         .emit(sink, emit_info, state);
     }
@@ -779,6 +779,23 @@ impl MachInstEmit for Inst {
                         rm,
                     },
                 );
+            }
+            Inst::CSet { cond, rd } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                let mov = |cond, imm| asm::dp::MovImmCond { cond, rd, imm };
+                match mode {
+                    asm::Mode::A32 => {
+                        put(sink, mode, mov(asm::Cond::Al, 0));
+                        put(sink, mode, mov(cond.to_asm(), 1));
+                    }
+                    asm::Mode::T32 => {
+                        // `ite`: the first move under `cond`, the second
+                        // under its inverse.
+                        put(sink, mode, asm::branch::It::ite(cond.to_asm()));
+                        put(sink, mode, mov(asm::Cond::Al, 1));
+                        put(sink, mode, mov(asm::Cond::Al, 0));
+                    }
+                }
             }
             Inst::CSel { cond, rd, rn, rm } => {
                 let rd = machreg_to_gpr(rd.to_reg());
@@ -1502,6 +1519,22 @@ impl MachInstEmit for Inst {
                     reg_list: (*reg_list) as u16,
                 },
             ),
+            Inst::FpuPush { first, count } => put(
+                sink,
+                mode,
+                asm::vfp::Vpush {
+                    first: DReg(*first),
+                    count: *count,
+                },
+            ),
+            Inst::FpuPop { first, count } => put(
+                sink,
+                mode,
+                asm::vfp::Vpop {
+                    first: DReg(*first),
+                    count: *count,
+                },
+            ),
 
             Inst::ReturnCall { info, vfp } => {
                 emit_return_call_common_sequence(sink, emit_info, state, info, *vfp, None);
@@ -1528,7 +1561,12 @@ impl MachInstEmit for Inst {
                 sink.add_call_site();
             }
             Inst::StackLimitJump { limit, handler } => {
-                // cmp sp, limit ; bhs 1f ; b handler ; 1:
+                // cmp sp, limit ; blo handler (A32), or `it lo ; b.w handler`
+                // in Thumb, where the conditional branch to the handler's
+                // relocation is a wide `b` in an IT block: it reaches as far as
+                // an unconditional branch (`b<cond>.w` could not be relocated
+                // that far), and costs a no-op instead of a taken branch when
+                // the stack is fine.
                 put(
                     sink,
                     mode,
@@ -1541,24 +1579,23 @@ impl MachInstEmit for Inst {
                         shift: asm::dp::Shift::NONE,
                     },
                 );
-                let ok = sink.get_label();
-                let cur = sink.cur_offset();
-                sink.use_label_at_offset(cur, ok, cond_branch_use(mode));
-                put(
-                    sink,
-                    mode,
-                    asm::branch::BCond {
-                        cond: Cond::Hs.to_asm(),
-                        offset: 0,
-                    },
-                );
+                put_it(sink, mode, Cond::Lo.to_asm());
                 let reloc = match mode {
                     asm::Mode::A32 => Reloc::Arm32Call,
                     asm::Mode::T32 => Reloc::Arm32ThumbCall,
                 };
                 sink.add_reloc(reloc, &**handler, 0);
-                put(sink, mode, asm::branch::B { offset: 0 });
-                sink.bind_label(ok, state.ctrl_plane_mut());
+                match mode {
+                    asm::Mode::A32 => put(
+                        sink,
+                        mode,
+                        asm::branch::BCond {
+                            cond: Cond::Lo.to_asm(),
+                            offset: 0,
+                        },
+                    ),
+                    asm::Mode::T32 => put(sink, mode, asm::branch::B { offset: 0 }),
+                }
             }
             Inst::LabelAddress { dst, label } => {
                 let rd = machreg_to_gpr(dst.to_reg());

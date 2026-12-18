@@ -52,11 +52,9 @@ block0(v0: f64, v1: f64):
 ; VCode:
 ; block0:
 ;   vcmp.f64 d0, d1; vmrs
-;   mov r1, #1
-;   mov r2, #0
-;   mov r0, r2; movmi r0, r1
-;   vcvt.s32.f64 d0, d0
-;   vmov r1, d0
+;   mov r0, #0; movmi r0, #1
+;   vcvt.s32.f64 d7, d0
+;   vmov r1, d7
 ;   uxtb r0, r0
 ;   add r0, r1, r0
 ;   bx lr
@@ -65,13 +63,11 @@ block0(v0: f64, v1: f64):
 ; block0: ; offset 0x0
 ;   vcmp.f64 d0, d1
 ;   vmrs apsr_nzcv, fpscr
-;   mov.w r1, #1
-;   mov.w r2, #0
-;   mov r0, r2
-;   it mi
-;   movmi r0, r1
-;   vcvt.s32.f64 s0, d0
-;   vmov r1, s0
+;   ite mi
+;   movmi.w r0, #1
+;   movpl.w r0, #0
+;   vcvt.s32.f64 s14, d0
+;   vmov r1, s14
 ;   uxtb.w r0, r0
 ;   add.w r0, r1, r0
 ;   bx lr
