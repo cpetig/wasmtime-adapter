@@ -5,6 +5,9 @@ target aarch64 has_dotprod
 target x86_64 has_sse3 has_ssse3 has_sse41
 target x86_64 has_sse3 has_ssse3 has_sse41 has_avx has_avx_vnni_int8
 target s390x
+target armv7 has_idiv
+target armv7 thumb_mode has_idiv
+target armv7 thumb_mode has_idiv has_fp64=false
 
 ;; Tests the deterministic lowering of the wasm relaxed-simd instruction
 ;; `i32x4.relaxed_dot_i8x16_i7x16_add_s`
