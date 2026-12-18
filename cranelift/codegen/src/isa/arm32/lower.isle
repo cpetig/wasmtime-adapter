@@ -147,6 +147,29 @@
 (rule (lower (isub (fits_in_32 _) x y))
   (sub_reg (put_in_reg x) (put_in_reg y)))
 
+;;;; `uadd_overflow` / `uadd_overflow_trap` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; `adds` (and `adcs` for the high half of an i64) leaves the unsigned
+;; overflow in the carry flag.
+(decl uadd_with_carry (Type Value Value) ValueRegs)
+(rule (uadd_with_carry $I32 x y)
+  (value_reg (alu_rrr_flags (ALUOp.Add) (put_in_reg x) (put_in_reg y))))
+(rule (uadd_with_carry $I64 x y)
+  (let ((a ValueRegs (put_in_regs x))
+        (b ValueRegs (put_in_regs y))
+        (lo Reg (alu_rrr_flags (ALUOp.Add) (vr_lo a) (vr_lo b)))
+        (hi Reg (alu_rrr_flags (ALUOp.Adc) (vr_hi a) (vr_hi b))))
+    (value_regs lo hi)))
+
+(rule (lower (uadd_overflow (ty_32_or_64 ty) x y))
+  (let ((sum ValueRegs (uadd_with_carry ty x y)))
+    (output_pair sum (value_reg (csetv (Cond.Hs))))))
+
+(rule (lower (uadd_overflow_trap (ty_32_or_64 ty) x y code))
+  (let ((sum ValueRegs (uadd_with_carry ty x y))
+        (_ Unit (emit_side_effect (trap_if (Cond.Hs) code))))
+    (output sum)))
+
 ;; Negation is a reverse-subtract from zero.
 (rule (lower (ineg (fits_in_32 _) x))
   (rsb_imm (put_in_reg x) 0))

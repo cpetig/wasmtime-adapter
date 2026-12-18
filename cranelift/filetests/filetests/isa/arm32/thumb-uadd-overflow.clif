@@ -1,0 +1,105 @@
+test compile precise-output
+set enable_multi_ret_implicit_sret
+target armv7 thumb_mode
+
+function %uaddof_i32(i32, i32) -> i32, i8 {
+block0(v0: i32, v1: i32):
+    v2, v3 = uadd_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   adds r0, r0, r1
+;   mov r1, #0; movhs r1, #1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   adds r0, r0, r1
+;   ite hs
+;   movhs r1, #1
+;   movlo r1, #0
+;   bx lr
+
+function %uaddof_i64(i64, i64) -> i64, i8 {
+block0(v0: i64, v1: i64):
+    v2, v3 = uadd_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+;   push {r9, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   mov r9, r0
+;   ldr r0, [incoming_arg, #8]
+;   ldr r1, [incoming_arg, #4]
+;   adds r0, r2, r0
+;   adcs r1, r3, r1
+;   mov r2, #0; movhs r2, #1
+;   mov r3, r9
+;   str r2, [r3, #0]
+;   add sp, sp, #4
+;   pop {r9, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {sb, fp, lr}
+;   add.w fp, sp, #4
+;   sub sp, #4
+; block1: ; offset 0xa
+;   mov sb, r0
+;   ldr r0, [sp, #0x10]
+;   ldr r1, [sp, #0x14]
+;   adds r0, r2, r0
+;   adcs r1, r3
+;   ite hs
+;   movhs r2, #1
+;   movlo r2, #0
+;   mov r3, sb
+;   str r2, [r3]
+;   add sp, #4
+;   pop.w {sb, fp, pc}
+
+function %uadd_trap_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = uadd_overflow_trap v0, v1, user1
+    return v2
+}
+
+; VCode:
+; block0:
+;   adds r0, r0, r1
+;   blo 1f ; udf ; 1: ; user1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   adds r0, r0, r1
+;   blo.w #8
+;   udf #0 ; trap: user1
+;   bx lr
+
+function %uadd_trap_i64(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = uadd_overflow_trap v0, v1, user1
+    return v2
+}
+
+; VCode:
+; block0:
+;   adds r0, r0, r2
+;   adcs r1, r1, r3
+;   blo 1f ; udf ; 1: ; user1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   adds r0, r0, r2
+;   adcs r1, r3
+;   blo.w #0xa
+;   udf #0 ; trap: user1
+;   bx lr
+
