@@ -39,6 +39,10 @@ pub struct Arm32Backend {
     /// Whether the hardware integer divide is available: the `has_idiv`
     /// setting, or implied by an M-profile / ARMv8 triple.
     has_idiv: bool,
+    /// Whether the ARMv6 SIMD / DSP instructions (`uadd8`, `sel`, `smuad`,
+    /// ...) are available: everywhere except plain ARMv7-M / ARMv8-M
+    /// Baseline (Cortex-M3/M23).
+    has_dsp: bool,
 }
 
 impl Arm32Backend {
@@ -72,6 +76,15 @@ impl Arm32Backend {
                         | ArmArchitecture::Thumbv8mMain
                 )
             );
+        let has_dsp = !matches!(
+            triple.architecture,
+            Architecture::Arm(
+                ArmArchitecture::Armv7m
+                    | ArmArchitecture::Thumbv7m
+                    | ArmArchitecture::Armv8mBase
+                    | ArmArchitecture::Thumbv8mBase
+            )
+        );
         Arm32Backend {
             triple,
             flags,
@@ -82,12 +95,17 @@ impl Arm32Backend {
                 asm::Mode::A32
             },
             has_idiv,
+            has_dsp,
         }
     }
 
     /// Whether the hardware `sdiv`/`udiv` instructions may be used.
     pub(crate) fn has_idiv(&self) -> bool {
         self.has_idiv
+    }
+
+    pub(crate) fn has_dsp(&self) -> bool {
+        self.has_dsp
     }
 
     /// Whether double-precision data-processing instructions may be used.

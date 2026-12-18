@@ -581,6 +581,15 @@
 ;;;; Divides ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; True when the hardware integer-divide instructions are available.
+(decl pure use_dsp () bool)
+(extern constructor use_dsp use_dsp)
+
+(decl pure u128_word (u128 u8) u64)
+(extern constructor u128_word u128_word)
+
+(decl pure offset32_plus (Offset32 i32) i32)
+(extern constructor offset32_plus offset32_plus)
+
 (decl pure use_idiv () bool)
 (extern constructor use_idiv use_idiv)
 
@@ -945,6 +954,71 @@
   (let ((rd WritableReg (temp_writable_reg $F64))
         (_ Unit (emit (MInst.MovToFpu64 rd (vr_lo regs) (vr_hi regs)))))
     rd))
+
+;;;; 128-bit vectors ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A 128-bit vector is two D registers (`vr_lo` holds bytes 0-7, `vr_hi`
+;; bytes 8-15). Integer lane operations move each half to two integer
+;; registers and use the ARMv6 SIMD instructions on the 32-bit words.
+
+;; `op rd, rn, rm` for a parallel add/subtract.
+(decl par_alu (ParAluOp Reg Reg) Reg)
+(rule (par_alu op rn rm)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.ParAlu op rd rn rm))))
+    rd))
+
+;; A parallel operation on the two words of one D-register half.
+(decl d_par_op (ParAluOp Reg Reg) Reg)
+(rule (d_par_op op a b)
+  (let ((aw ValueRegs (mov_from_fpu64 a))
+        (bw ValueRegs (mov_from_fpu64 b)))
+    (mov_to_fpu64 (value_regs (par_alu op (vr_lo aw) (vr_lo bw))
+                              (par_alu op (vr_hi aw) (vr_hi bw))))))
+
+;; A parallel operation on all four words of two vectors.
+(decl vec_par_op (ParAluOp ValueRegs ValueRegs) ValueRegs)
+(rule (vec_par_op op x y)
+  (value_regs (d_par_op op (vr_lo x) (vr_lo y))
+              (d_par_op op (vr_hi x) (vr_hi y))))
+
+;; Addressing mode for byte `delta` of an access.
+(decl amode_plus (Value Offset32 i32) AMode)
+(rule (amode_plus base offset delta)
+  (AMode.RegOffset base (offset32_plus offset delta)))
+
+;; Vector loads and stores go through four word accesses: `vldr` (like
+;; `vld1`, which the M profile lacks) faults on unaligned addresses, which
+;; Wasm allows.
+(decl vec_load (Value Offset32) ValueRegs)
+(rule (vec_load addr offset)
+  (let ((w0 Reg (arm_load (amode_plus addr offset 0) (LoadKind.Word)))
+        (w1 Reg (arm_load (amode_plus addr offset 4) (LoadKind.Word)))
+        (w2 Reg (arm_load (amode_plus addr offset 8) (LoadKind.Word)))
+        (w3 Reg (arm_load (amode_plus addr offset 12) (LoadKind.Word))))
+    (value_regs (mov_to_fpu64 (value_regs w0 w1))
+                (mov_to_fpu64 (value_regs w2 w3)))))
+
+(decl vec_store (ValueRegs Value Offset32) InstOutput)
+(rule (vec_store v addr offset)
+  (let ((lo ValueRegs (mov_from_fpu64 (vr_lo v)))
+        (hi ValueRegs (mov_from_fpu64 (vr_hi v)))
+        (_0 InstOutput (arm_store (vr_lo lo) (amode_plus addr offset 0) (StoreKind.Word)))
+        (_1 InstOutput (arm_store (vr_hi lo) (amode_plus addr offset 4) (StoreKind.Word)))
+        (_2 InstOutput (arm_store (vr_lo hi) (amode_plus addr offset 8) (StoreKind.Word))))
+    (arm_store (vr_hi hi) (amode_plus addr offset 12) (StoreKind.Word))))
+
+;; A 128-bit constant. Equal words share one register.
+(decl vec_const (u128) ValueRegs)
+(rule 1 (vec_const 0)
+  (let ((z Reg (gen_constant 0))
+        (d Reg (mov_to_fpu64 (value_regs z z))))
+    (value_regs d (mov_to_fpu64 (value_regs z z)))))
+(rule (vec_const n)
+  (value_regs (mov_to_fpu64 (value_regs (gen_constant (u128_word n 0))
+                                        (gen_constant (u128_word n 1))))
+              (mov_to_fpu64 (value_regs (gen_constant (u128_word n 2))
+                                        (gen_constant (u128_word n 3))))))
 
 ;; Conditional float select: `if_true` when `cond` holds, else `if_false`.
 (decl fpu_csel (FpuSize Cond Reg Reg) Reg)

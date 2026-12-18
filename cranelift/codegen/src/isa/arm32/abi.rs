@@ -86,7 +86,7 @@ impl ABIMachineSpec for Arm32MachineDeps {
             // even-numbered register (an r0:r1 / r2:r3 pair). If the aligned
             // pair would not fully fit, it goes entirely on the (8-aligned)
             // stack, so bump `next_x_reg` past the argument registers.
-            if rcs.len() == 2 {
+            if rcs == [RegClass::Int, RegClass::Int] {
                 next_x_reg = align_to(u32::from(next_x_reg), 2) as u8;
                 if next_x_reg + 1 > x_end {
                     next_x_reg = x_end + 1;

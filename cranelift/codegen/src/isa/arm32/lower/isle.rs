@@ -794,6 +794,20 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         self.backend.has_fp64() || dst == F32
     }
 
+    /// Whether the ARMv6 SIMD / DSP instructions may be used.
+    fn use_dsp(&mut self) -> bool {
+        self.backend.has_dsp()
+    }
+
+    /// Bits `32*index .. 32*index+31` of a 128-bit constant.
+    fn u128_word(&mut self, val: u128, index: u8) -> u64 {
+        u64::from((val >> (32 * u32::from(index))) as u32)
+    }
+
+    fn offset32_plus(&mut self, offset: Offset32, add: i32) -> i32 {
+        i32::from(offset) + add
+    }
+
     /// Whether the hardware integer-divide instructions may be used.
     fn use_idiv(&mut self) -> bool {
         self.backend.has_idiv()

@@ -643,8 +643,15 @@ impl MachInst for Inst {
             // Floats live in VFP registers (an f32 in the low half of a D reg).
             F32 => Ok((&[RegClass::Float], &[F32])),
             F64 => Ok((&[RegClass::Float], &[F64])),
+            // 128-bit vectors are held in two D registers (low and high 64
+            // bits), each an independent register like the halves of an
+            // `i64`, so no aligned Q-register pair is needed. Operations on
+            // them move each half to a pair of integer registers.
+            ty if ty.is_vector() && ty.bits() == 128 => {
+                Ok((&[RegClass::Float, RegClass::Float], &[F64, F64]))
+            }
             _ => Err(CodegenError::Unsupported(alloc::format!(
-                "Unsupported type on arm32 (only i8/i16/i32/i64/f32/f64 are implemented so far): {ty}"
+                "Unsupported type on arm32 (only i8/i16/i32/i64/f32/f64 and 128-bit vectors are implemented so far): {ty}"
             ))),
         }
     }
