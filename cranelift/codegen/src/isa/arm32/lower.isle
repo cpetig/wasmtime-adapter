@@ -153,6 +153,110 @@
 (rule (lower (isub (fits_in_32 _) x y))
   (sub_reg (put_in_reg x) (put_in_reg y)))
 
+;;;; 128-bit vectors ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (lower (vconst (ty_vec128 _) (u128_from_constant n)))
+  (vec_const n))
+
+;; Reinterpreting one vector type as another (as Wasm's untyped `v128` needs
+;; all the time) moves nothing. Lanes are little-endian in both halves.
+(rule 5 (lower (bitcast (ty_vec128 _) _ x @ (value_type (ty_vec128 _))))
+  (put_in_regs x))
+
+;; Lane access. Lane `n` is in half `n * bits / 64`, word `n * bits / 32`.
+(rule 5 (lower (extractlane _ x @ (value_type $I8X16) (u8_from_uimm8 n)))
+  (vec_lane_narrow (put_in_regs x) n 8))
+(rule 5 (lower (extractlane _ x @ (value_type $I16X8) (u8_from_uimm8 n)))
+  (vec_lane_narrow (put_in_regs x) n 16))
+(rule 5 (lower (extractlane _ x @ (value_type $I32X4) (u8_from_uimm8 n)))
+  (vec_word (put_in_regs x) n))
+(rule 5 (lower (extractlane _ x @ (value_type $F32X4) (u8_from_uimm8 n)))
+  (mov_to_fpu32 (vec_word (put_in_regs x) n)))
+(rule 5 (lower (extractlane _ x @ (value_type $I64X2) (u8_from_uimm8 n)))
+  (mov_from_fpu64 (vec_half (put_in_regs x) n)))
+(rule 5 (lower (extractlane _ x @ (value_type $F64X2) (u8_from_uimm8 n)))
+  (vec_half (put_in_regs x) n))
+
+;; Wasm's `extract_lane_s`/`_u` extend the narrow lane: one `sbfx`/`ubfx`.
+(rule 6 (lower (uextend $I32 (extractlane _ x @ (value_type $I8X16) (u8_from_uimm8 n))))
+  (vec_lane_ext (BfxOp.Ubfx) (put_in_regs x) n 8))
+(rule 6 (lower (sextend $I32 (extractlane _ x @ (value_type $I8X16) (u8_from_uimm8 n))))
+  (vec_lane_ext (BfxOp.Sbfx) (put_in_regs x) n 8))
+(rule 6 (lower (uextend $I32 (extractlane _ x @ (value_type $I16X8) (u8_from_uimm8 n))))
+  (vec_lane_ext (BfxOp.Ubfx) (put_in_regs x) n 16))
+(rule 6 (lower (sextend $I32 (extractlane _ x @ (value_type $I16X8) (u8_from_uimm8 n))))
+  (vec_lane_ext (BfxOp.Sbfx) (put_in_regs x) n 16))
+
+(rule 5 (lower (insertlane _ x @ (value_type $I8X16) y (u8_from_uimm8 n)))
+  (vec_insert_lane (put_in_regs x) n 8 (put_in_reg y)))
+(rule 5 (lower (insertlane _ x @ (value_type $I16X8) y (u8_from_uimm8 n)))
+  (vec_insert_lane (put_in_regs x) n 16 (put_in_reg y)))
+(rule 5 (lower (insertlane _ x @ (value_type $I32X4) y (u8_from_uimm8 n)))
+  (vec_insert_lane (put_in_regs x) n 32 (put_in_reg y)))
+(rule 5 (lower (insertlane _ x @ (value_type $F32X4) y (u8_from_uimm8 n)))
+  (vec_insert_lane (put_in_regs x) n 32 (mov_from_fpu32 (put_in_reg y))))
+(rule 5 (lower (insertlane _ x @ (value_type $I64X2) y (u8_from_uimm8 n)))
+  (vec_with_half (put_in_regs x) n (mov_to_fpu64 (put_in_regs y))))
+(rule 5 (lower (insertlane _ x @ (value_type $F64X2) y (u8_from_uimm8 n)))
+  (vec_with_half (put_in_regs x) n (put_in_reg y)))
+
+;; Byte permutations (see `vec_swizzle` and `vec_shuffle` in Rust).
+(rule 5 (lower (swizzle $I8X16 x idx))
+  (vec_swizzle (put_in_regs x) (put_in_regs idx)))
+(rule 5 (lower (shuffle $I8X16 x y (u128_from_immediate mask)))
+  (vec_shuffle (put_in_regs x) (put_in_regs y) mask))
+
+;; `splat`: one word with the lane repeated, in both words of both halves
+;; (both halves are the same D register).
+(rule 5 (lower (splat (ty_vec128_int ty) x @ (value_type (fits_in_32 _))))
+  (let ((w Reg (splat_word ty (put_in_reg x))))
+    (vec_both_halves (mov_to_fpu64 (value_regs w w)))))
+(rule 7 (lower (splat $F32X4 x))
+  (let ((w Reg (mov_from_fpu32 (put_in_reg x))))
+    (vec_both_halves (mov_to_fpu64 (value_regs w w)))))
+(rule 6 (lower (splat $I64X2 x))
+  (vec_both_halves (mov_to_fpu64 (put_in_regs x))))
+(rule 7 (lower (splat $F64X2 x))
+  (vec_both_halves (put_in_reg x)))
+
+;; `scalar_to_vector`: lane 0 is `x`, all other lanes zero.
+(rule 5 (lower (scalar_to_vector $I8X16 x))
+  (scalar_to_vector_word (ext_rr (ExtOp.Uxtb) (put_in_reg x))))
+(rule 5 (lower (scalar_to_vector $I16X8 x))
+  (scalar_to_vector_word (ext_rr (ExtOp.Uxth) (put_in_reg x))))
+(rule 5 (lower (scalar_to_vector $I32X4 x))
+  (scalar_to_vector_word (put_in_reg x)))
+(rule 5 (lower (scalar_to_vector $F32X4 x))
+  (scalar_to_vector_word (mov_from_fpu32 (put_in_reg x))))
+(rule 5 (lower (scalar_to_vector $I64X2 x))
+  (let ((z Reg (gen_constant 0)))
+    (value_regs (mov_to_fpu64 (put_in_regs x)) (mov_to_fpu64 (value_regs z z)))))
+(rule 5 (lower (scalar_to_vector $F64X2 x))
+  (let ((z Reg (gen_constant 0)))
+    (value_regs (put_in_reg x) (mov_to_fpu64 (value_regs z z)))))
+
+(rule 5 (lower (iadd $I32X4 x y))
+  (vec_alu_op (ALUOp.Add) (put_in_regs x) (put_in_regs y)))
+(rule 5 (lower (isub $I32X4 x y))
+  (vec_alu_op (ALUOp.Sub) (put_in_regs x) (put_in_regs y)))
+(rule 5 (lower (iadd $I64X2 x y))
+  (vec_add_i64x2 (put_in_regs x) (put_in_regs y)))
+(rule 5 (lower (isub $I64X2 x y))
+  (vec_sub_i64x2 (put_in_regs x) (put_in_regs y)))
+
+(rule 5 (lower (iadd $I8X16 x y))
+  (if-let true (use_dsp))
+  (vec_par_op (ParAluOp.Uadd8) (put_in_regs x) (put_in_regs y)))
+(rule 5 (lower (isub $I8X16 x y))
+  (if-let true (use_dsp))
+  (vec_par_op (ParAluOp.Usub8) (put_in_regs x) (put_in_regs y)))
+(rule 5 (lower (iadd $I16X8 x y))
+  (if-let true (use_dsp))
+  (vec_par_op (ParAluOp.Uadd16) (put_in_regs x) (put_in_regs y)))
+(rule 5 (lower (isub $I16X8 x y))
+  (if-let true (use_dsp))
+  (vec_par_op (ParAluOp.Usub16) (put_in_regs x) (put_in_regs y)))
+
 ;;;; `uadd_overflow` / `uadd_overflow_trap` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; `adds` (and `adcs` for the high half of an i64) leaves the unsigned
@@ -349,6 +453,10 @@
 ;; unaligned addresses, so go through the integer registers.
 (rule 1 (lower (load $F32 flags addr offset))
   (mov_to_fpu32 (arm_load (amode addr offset) (LoadKind.Word))))
+(rule 2 (lower (load (ty_vec128 _) flags addr offset))
+  (vec_load addr offset))
+(rule 2 (lower (store flags val @ (value_type (ty_vec128 _)) addr offset))
+  (vec_store (put_in_regs val) addr offset))
 (rule 1 (lower (load $F64 flags addr offset))
   (mov_to_fpu64 (value_regs (arm_load (amode addr offset) (LoadKind.Word))
                             (arm_load (amode_hi addr offset) (LoadKind.Word)))))

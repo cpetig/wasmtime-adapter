@@ -39,6 +39,10 @@ pub struct Arm32Backend {
     /// Whether the hardware integer divide is available: the `has_idiv`
     /// setting, or implied by an M-profile / ARMv8 triple.
     has_idiv: bool,
+    /// Whether the ARMv6 SIMD / DSP instructions (`uadd8`, `sel`, `smuad`,
+    /// ...) are available: everywhere except plain ARMv7-M / ARMv8-M
+    /// Baseline (Cortex-M3/M23).
+    has_dsp: bool,
 }
 
 impl Arm32Backend {
@@ -72,6 +76,15 @@ impl Arm32Backend {
                         | ArmArchitecture::Thumbv8mMain
                 )
             );
+        let has_dsp = !matches!(
+            triple.architecture,
+            Architecture::Arm(
+                ArmArchitecture::Armv7m
+                    | ArmArchitecture::Thumbv7m
+                    | ArmArchitecture::Armv8mBase
+                    | ArmArchitecture::Thumbv8mBase
+            )
+        );
         Arm32Backend {
             triple,
             flags,
@@ -82,6 +95,7 @@ impl Arm32Backend {
                 asm::Mode::A32
             },
             has_idiv,
+            has_dsp,
         }
     }
 
@@ -104,6 +118,11 @@ impl Arm32Backend {
                     | ArmArchitecture::Thumbv8mMain
             )
         )
+    }
+
+    /// Whether the ARMv6 SIMD (DSP) instructions may be used.
+    pub(crate) fn has_dsp(&self) -> bool {
+        self.has_dsp
     }
 
     /// Whether code is emitted as Thumb-2 (code addresses then carry the
@@ -259,6 +278,12 @@ impl TargetIsa for Arm32Backend {
         false
     }
 
+    fn supports_vector_load_store(&self, ty: Type) -> bool {
+        // Loads and stores work on all cores, but frontends take them as a sign
+        // that the arithmetic does too.
+        self.has_dsp && ty.is_vector() && ty.bits() <= 128
+    }
+
     fn has_blendv_lowering(&self, _: Type) -> bool {
         false
     }
@@ -317,7 +342,7 @@ fn isa_constructor(
 mod test {
     use super::*;
     use crate::cursor::{Cursor, FuncCursor};
-    use crate::ir::types::I32;
+    use crate::ir::types::{I8X16, I32};
     use crate::ir::{AbiParam, ArgumentPurpose, InstBuilder, Signature, UserFuncName};
     use crate::isa::CallConv;
     use alloc::string::ToString;
@@ -347,5 +372,21 @@ mod test {
         let code = ctx.compile(&*isa, &mut Default::default()).unwrap();
         let vcode = code.vcode.as_ref().unwrap().to_string();
         assert!(vcode.contains("dummy_use"), "{vcode}");
+    }
+
+    /// Vectors need the DSP instructions, which the Cortex-M3 lacks.
+    #[test]
+    fn vector_support() {
+        for (triple, expected) in [
+            ("armv7", true),
+            ("thumbv7em", true),
+            ("thumbv7m", false),
+            ("thumbv8m.base", false),
+        ] {
+            let isa = isa_builder(Triple::from_str(triple).unwrap())
+                .finish(Flags::new(shared_settings::builder()))
+                .unwrap();
+            assert_eq!(isa.supports_vector_load_store(I8X16), expected, "{triple}");
+        }
     }
 }

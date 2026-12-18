@@ -6,7 +6,7 @@ use cranelift_assembler_arm32 as asm;
 
 pub use crate::isa::arm32::lower::isle::generated_code::{
     ALUOp, AMode, AtomicSize, BarrierOp, BfxOp, BitOp, CmpOp, Cond, ExtOp, FpuOp2, FpuOp3, FpuSize,
-    LoadKind, ShiftOp, StoreKind,
+    LoadKind, ParAluOp, PkhOp, SatOp, ShiftOp, StoreKind,
 };
 
 impl AtomicSize {
@@ -200,6 +200,129 @@ impl BitOp {
             BitOp::Rev16 => asm::bits::BitOp::Rev16,
             BitOp::Rbit => asm::bits::BitOp::Rbit,
             BitOp::Revsh => asm::bits::BitOp::Revsh,
+        }
+    }
+}
+
+impl SatOp {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            SatOp::Ssat => "ssat",
+            SatOp::Usat => "usat",
+            SatOp::Ssat16 => "ssat16",
+            SatOp::Usat16 => "usat16",
+        }
+    }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::sat::SatOp {
+        match self {
+            SatOp::Ssat => asm::sat::SatOp::Ssat,
+            SatOp::Usat => asm::sat::SatOp::Usat,
+            SatOp::Ssat16 => asm::sat::SatOp::Ssat16,
+            SatOp::Usat16 => asm::sat::SatOp::Usat16,
+        }
+    }
+}
+
+impl PkhOp {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            PkhOp::Pkhbt => "pkhbt",
+            PkhOp::Pkhtb => "pkhtb",
+        }
+    }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::bits::PkhOp {
+        match self {
+            PkhOp::Pkhbt => asm::bits::PkhOp::Pkhbt,
+            PkhOp::Pkhtb => asm::bits::PkhOp::Pkhtb,
+        }
+    }
+}
+
+impl ParAluOp {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            ParAluOp::Sadd8 => "sadd8",
+            ParAluOp::Sadd16 => "sadd16",
+            ParAluOp::Ssub8 => "ssub8",
+            ParAluOp::Ssub16 => "ssub16",
+            ParAluOp::Sasx => "sasx",
+            ParAluOp::Ssax => "ssax",
+            ParAluOp::Qadd8 => "qadd8",
+            ParAluOp::Qadd16 => "qadd16",
+            ParAluOp::Qsub8 => "qsub8",
+            ParAluOp::Qsub16 => "qsub16",
+            ParAluOp::Qasx => "qasx",
+            ParAluOp::Qsax => "qsax",
+            ParAluOp::Shadd8 => "shadd8",
+            ParAluOp::Shadd16 => "shadd16",
+            ParAluOp::Shsub8 => "shsub8",
+            ParAluOp::Shsub16 => "shsub16",
+            ParAluOp::Shasx => "shasx",
+            ParAluOp::Shsax => "shsax",
+            ParAluOp::Uadd8 => "uadd8",
+            ParAluOp::Uadd16 => "uadd16",
+            ParAluOp::Usub8 => "usub8",
+            ParAluOp::Usub16 => "usub16",
+            ParAluOp::Uasx => "uasx",
+            ParAluOp::Usax => "usax",
+            ParAluOp::Uqadd8 => "uqadd8",
+            ParAluOp::Uqadd16 => "uqadd16",
+            ParAluOp::Uqsub8 => "uqsub8",
+            ParAluOp::Uqsub16 => "uqsub16",
+            ParAluOp::Uqasx => "uqasx",
+            ParAluOp::Uqsax => "uqsax",
+            ParAluOp::Uhadd8 => "uhadd8",
+            ParAluOp::Uhadd16 => "uhadd16",
+            ParAluOp::Uhsub8 => "uhsub8",
+            ParAluOp::Uhsub16 => "uhsub16",
+            ParAluOp::Uhasx => "uhasx",
+            ParAluOp::Uhsax => "uhsax",
+        }
+    }
+
+    /// The equivalent operand type of the `cranelift-assembler-arm32` crate.
+    pub(crate) fn to_asm(self) -> asm::parallel::ParOp {
+        match self {
+            ParAluOp::Sadd16 => asm::parallel::ParOp::Sadd16,
+            ParAluOp::Sasx => asm::parallel::ParOp::Sasx,
+            ParAluOp::Ssax => asm::parallel::ParOp::Ssax,
+            ParAluOp::Ssub16 => asm::parallel::ParOp::Ssub16,
+            ParAluOp::Sadd8 => asm::parallel::ParOp::Sadd8,
+            ParAluOp::Ssub8 => asm::parallel::ParOp::Ssub8,
+            ParAluOp::Qadd16 => asm::parallel::ParOp::Qadd16,
+            ParAluOp::Qasx => asm::parallel::ParOp::Qasx,
+            ParAluOp::Qsax => asm::parallel::ParOp::Qsax,
+            ParAluOp::Qsub16 => asm::parallel::ParOp::Qsub16,
+            ParAluOp::Qadd8 => asm::parallel::ParOp::Qadd8,
+            ParAluOp::Qsub8 => asm::parallel::ParOp::Qsub8,
+            ParAluOp::Shadd16 => asm::parallel::ParOp::Shadd16,
+            ParAluOp::Shasx => asm::parallel::ParOp::Shasx,
+            ParAluOp::Shsax => asm::parallel::ParOp::Shsax,
+            ParAluOp::Shsub16 => asm::parallel::ParOp::Shsub16,
+            ParAluOp::Shadd8 => asm::parallel::ParOp::Shadd8,
+            ParAluOp::Shsub8 => asm::parallel::ParOp::Shsub8,
+            ParAluOp::Uadd16 => asm::parallel::ParOp::Uadd16,
+            ParAluOp::Uasx => asm::parallel::ParOp::Uasx,
+            ParAluOp::Usax => asm::parallel::ParOp::Usax,
+            ParAluOp::Usub16 => asm::parallel::ParOp::Usub16,
+            ParAluOp::Uadd8 => asm::parallel::ParOp::Uadd8,
+            ParAluOp::Usub8 => asm::parallel::ParOp::Usub8,
+            ParAluOp::Uqadd16 => asm::parallel::ParOp::Uqadd16,
+            ParAluOp::Uqasx => asm::parallel::ParOp::Uqasx,
+            ParAluOp::Uqsax => asm::parallel::ParOp::Uqsax,
+            ParAluOp::Uqsub16 => asm::parallel::ParOp::Uqsub16,
+            ParAluOp::Uqadd8 => asm::parallel::ParOp::Uqadd8,
+            ParAluOp::Uqsub8 => asm::parallel::ParOp::Uqsub8,
+            ParAluOp::Uhadd16 => asm::parallel::ParOp::Uhadd16,
+            ParAluOp::Uhasx => asm::parallel::ParOp::Uhasx,
+            ParAluOp::Uhsax => asm::parallel::ParOp::Uhsax,
+            ParAluOp::Uhsub16 => asm::parallel::ParOp::Uhsub16,
+            ParAluOp::Uhadd8 => asm::parallel::ParOp::Uhadd8,
+            ParAluOp::Uhsub8 => asm::parallel::ParOp::Uhsub8,
         }
     }
 }
@@ -527,6 +650,11 @@ impl VfpArgs {
                     alloc.alloc(false);
                 }
                 crate::ir::types::F64 => {
+                    alloc.alloc(true);
+                }
+                // A vector's two halves (see `Arm32MachineDeps::compute_arg_locs`).
+                ty if ty.is_vector() && ty.bits() == 128 => {
+                    alloc.alloc(true);
                     alloc.alloc(true);
                 }
                 _ => {}

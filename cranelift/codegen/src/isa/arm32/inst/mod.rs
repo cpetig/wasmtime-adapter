@@ -164,6 +164,23 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
                 collector.reg_early_def(rd);
             }
         }
+        Inst::Sat { rd, rm, .. } => {
+            use_if_virtual(collector, rm);
+            def_if_virtual(collector, rd);
+        }
+        Inst::Bfi { rd, ri, rn, .. } => {
+            // `bfi` keeps the bits of `rd` outside the field, so `rd` is
+            // tied to the input `ri`.
+            collector.reg_use(ri);
+            collector.reg_use(rn);
+            collector.reg_reuse_def(rd, 0);
+        }
+        Inst::Pkh { rd, rn, rm, .. }
+        | Inst::ParAlu { rd, rn, rm, .. } => {
+            use_if_virtual(collector, rn);
+            use_if_virtual(collector, rm);
+            def_if_virtual(collector, rd);
+        }
         Inst::Udf { .. } | Inst::TrapIf { .. } | Inst::Barrier { .. } => {}
 
         Inst::UDivRem64 {
@@ -614,8 +631,15 @@ impl MachInst for Inst {
             // Floats live in VFP registers (an f32 in the low half of a D reg).
             F32 => Ok((&[RegClass::Float], &[F32])),
             F64 => Ok((&[RegClass::Float], &[F64])),
+            // 128-bit vectors are held in two D registers (low and high 64
+            // bits), each an independent register like the halves of an
+            // `i64`, so no aligned Q-register pair is needed. Operations on
+            // them move each half to a pair of integer registers.
+            ty if ty.is_vector() && ty.bits() == 128 => {
+                Ok((&[RegClass::Float, RegClass::Float], &[F64, F64]))
+            }
             _ => Err(CodegenError::Unsupported(alloc::format!(
-                "Unsupported type on arm32 (only i8/i16/i32/i64/f32/f64 are implemented so far): {ty}"
+                "Unsupported type on arm32 (only i8/i16/i32/i64/f32/f64 and 128-bit vectors are implemented so far): {ty}"
             ))),
         }
     }
@@ -781,6 +805,33 @@ impl Inst {
             Inst::CSel { cond, rd, rn, rm } => {
                 let rd = r(rd.to_reg());
                 alloc::format!("mov {rd}, {}; mov{} {rd}, {}", r(*rm), cond.name(), r(*rn))
+            }
+            Inst::Bfi {
+                rd,
+                ri: _,
+                rn,
+                lsb,
+                width,
+            } => {
+                alloc::format!("bfi {}, {}, #{}, #{}", r(rd.to_reg()), r(*rn), lsb, width)
+            }
+            Inst::Sat {
+                op,
+                rd,
+                sat_bits,
+                rm,
+            } => alloc::format!(
+                "{} {}, #{}, {}",
+                op.name(),
+                r(rd.to_reg()),
+                sat_bits,
+                r(*rm)
+            ),
+            Inst::ParAlu { op, rd, rn, rm } => {
+                alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))
+            }
+            Inst::Pkh { op, rd, rn, rm } => {
+                alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))
             }
             Inst::Udf { code } => alloc::format!("udf ; {code}"),
             Inst::TrapIf { cond, code } => {
