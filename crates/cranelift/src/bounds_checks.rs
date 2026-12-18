@@ -139,10 +139,10 @@ pub fn bounds_check_and_compute_addr(
             let index_and_object_size = builder.ins().uadd_overflow_trap(index, object_size, trap);
             let backwards_offset = builder.ins().isub(object_size, offset);
             let backwards_offset = cast_index_to_pointer_ty(
+                env,
+                builder,
                 backwards_offset,
                 ir::types::I32,
-                env.pointer_type(),
-                &mut builder.cursor(),
                 trap,
             );
 
@@ -176,6 +176,11 @@ fn bounds_check_field_access(
     let spectre_mitigations_enabled =
         env.heap_access_spectre_mitigation() && clif_memory_traps_enabled;
 
+    let offset_and_size = offset_plus_size(offset, access_size);
+    let statically_in_bounds = statically_in_bounds(&builder.func, heap, index, offset_and_size);
+
+    let index = cast_index_to_pointer_ty(env, builder, index, heap.index_type(), trap);
+
     let host_page_size_log2 = env.target_config().page_size_align_log2;
     let memory_tunables = heap.memory_tunables(env.tunables());
     let can_use_virtual_memory = heap
@@ -188,17 +193,6 @@ fn bounds_check_field_access(
         && clif_memory_traps_enabled;
     let memory_guard_size = memory_tunables.guard_size();
     let memory_reservation = memory_tunables.reservation();
-
-    let offset_and_size = offset_plus_size(offset, access_size);
-    let statically_in_bounds = statically_in_bounds(&builder.func, heap, index, offset_and_size);
-
-    let index = cast_index_to_pointer_ty(
-        index,
-        heap.index_type(),
-        env.pointer_type(),
-        &mut builder.cursor(),
-        trap,
-    );
 
     let oob_behavior = if spectre_mitigations_enabled {
         OobBehavior::ConditionallyLoadFromZero {
@@ -523,12 +517,13 @@ fn get_dynamic_heap_bound(
 }
 
 fn cast_index_to_pointer_ty(
+    env: &mut FuncEnvironment<'_>,
+    builder: &mut FunctionBuilder,
     index: ir::Value,
     index_ty: ir::Type,
-    pointer_ty: ir::Type,
-    pos: &mut FuncCursor,
     trap: ir::TrapCode,
 ) -> ir::Value {
+    let pointer_ty = env.pointer_type();
     if index_ty == pointer_ty {
         return index;
     }
@@ -547,15 +542,18 @@ fn cast_index_to_pointer_ty(
     if index_ty.bits() > pointer_ty.bits() {
         assert_eq!(index_ty, ir::types::I64);
         assert_eq!(pointer_ty, ir::types::I32);
-        let low_bits = pos.ins().ireduce(pointer_ty, index);
-        let c32 = pos.ins().iconst(pointer_ty, 32);
-        let high_bits = pos.ins().ushr(index, c32);
-        let high_bits = pos.ins().ireduce(pointer_ty, high_bits);
-        pos.ins().trapnz(high_bits, trap);
+        let low_bits = builder.ins().ireduce(pointer_ty, index);
+        let c32 = builder.ins().iconst(pointer_ty, 32);
+        let high_bits = builder.ins().ushr(index, c32);
+        let high_bits = builder.ins().ireduce(pointer_ty, high_bits);
+        // Through `env` so that this becomes a call to the trap builtin when
+        // CLIF instructions may not trap natively (no signals-based traps).
+        env.trapnz(builder, high_bits, trap);
         return low_bits;
     }
 
     // Convert `index` to `addr_ty`.
+    let mut pos = builder.cursor();
     let extended_index = pos.ins().uextend(pointer_ty, index);
 
     // Add debug value-label alias so that debuginfo can name the extended
