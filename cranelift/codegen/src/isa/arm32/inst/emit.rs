@@ -985,6 +985,78 @@ impl MachInstEmit for Inst {
                     rm: rn,
                 });
             }
+            Inst::Bfi {
+                rd,
+                ri,
+                rn,
+                lsb,
+                width,
+            } => {
+                debug_assert_eq!(rd.to_reg(), *ri);
+                let rd = machreg_to_gpr(rd.to_reg());
+                let rn = machreg_to_gpr(*rn);
+                put(
+                    sink,
+                    mode,
+                    asm::bits::Bfi {
+                        rd,
+                        rn,
+                        lsb: *lsb,
+                        width: *width,
+                    },
+                );
+            }
+            Inst::Sat {
+                op,
+                rd,
+                sat_bits,
+                rm,
+            } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                let rm = machreg_to_gpr(*rm);
+                put(
+                    sink,
+                    mode,
+                    asm::sat::Sat {
+                        op: op.to_asm(),
+                        rd,
+                        sat_bits: *sat_bits,
+                        rm,
+                        shift: asm::dp::Shift::NONE,
+                    },
+                );
+            }
+            Inst::ParAlu { op, rd, rn, rm } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                let rn = machreg_to_gpr(*rn);
+                let rm = machreg_to_gpr(*rm);
+                put(
+                    sink,
+                    mode,
+                    asm::parallel::ParallelAddSub {
+                        op: op.to_asm(),
+                        rd,
+                        rn,
+                        rm,
+                    },
+                );
+            }
+            Inst::Pkh { op, rd, rn, rm } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                let rn = machreg_to_gpr(*rn);
+                let rm = machreg_to_gpr(*rm);
+                put(
+                    sink,
+                    mode,
+                    asm::bits::Pkh {
+                        op: op.to_asm(),
+                        rd,
+                        rn,
+                        rm,
+                        shift: 0,
+                    },
+                );
+            }
             Inst::Udf { code } => {
                 sink.add_trap(*code);
                 put(sink, mode, asm::dp::Udf { imm16: 0 });

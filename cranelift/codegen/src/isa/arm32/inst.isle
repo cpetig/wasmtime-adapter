@@ -43,6 +43,31 @@
     (Rbit)
     (Revsh)))
 
+;; A saturate operation (`ssat`/`usat`/`ssat16`/`usat16`).
+(type SatOp
+  (enum
+    (Ssat)
+    (Usat)
+    (Ssat16)
+    (Usat16)))
+
+;; A halfword-pack operation (`pkhbt`/`pkhtb`).
+(type PkhOp
+  (enum
+    (Pkhbt)
+    (Pkhtb)))
+
+;; A parallel (SIMD-in-GPR) 8/16-bit add/subtract operation. Names follow the
+;; ARM mnemonics: prefix S/Q/SH/U/UQ/UH, op ADD8/ADD16/SUB8/SUB16/ASX/SAX.
+(type ParAluOp
+  (enum
+    (Sadd8) (Sadd16) (Ssub8) (Ssub16) (Sasx) (Ssax)
+    (Qadd8) (Qadd16) (Qsub8) (Qsub16) (Qasx) (Qsax)
+    (Shadd8) (Shadd16) (Shsub8) (Shsub16) (Shasx) (Shsax)
+    (Uadd8) (Uadd16) (Usub8) (Usub16) (Uasx) (Usax)
+    (Uqadd8) (Uqadd16) (Uqsub8) (Uqsub16) (Uqasx) (Uqsax)
+    (Uhadd8) (Uhadd16) (Uhsub8) (Uhsub16) (Uhasx) (Uhsax)))
+
 ;; A sign/zero extension operation.
 (type ExtOp
   (enum
@@ -233,11 +258,21 @@
     ;; mov rd, #0` (T32: neither move touches the flags).
     (CSet (cond Cond) (rd WritableReg))
 
+    ;; Bitfield insert: `bfi rd, rn, #lsb, #width`.
+    ;; `rd` starts as `ri` (it is modified in place, so they get the same
+    ;; register).
+    (Bfi (rd WritableReg) (ri Reg) (rn Reg) (lsb u8) (width u8))
+
+    ;; A saturate: `ssat/usat rd, #sat_bits, rm`.
+    (Sat (op SatOp) (rd WritableReg) (sat_bits u8) (rm Reg))
+
+    ;; A parallel 8/16-bit add/subtract (`op rd, rn, rm`).
+    (ParAlu (op ParAluOp) (rd WritableReg) (rn Reg) (rm Reg))
 
 
 
-
-
+    ;; Halfword pack (`pkhbt`/`pkhtb rd, rn, rm`).
+    (Pkh (op PkhOp) (rd WritableReg) (rn Reg) (rm Reg))
 
     ;; A permanently-undefined instruction used to encode a trap.
     (Udf (code TrapCode))
@@ -871,6 +906,162 @@
         (_ Unit (emit (MInst.MovToFpu64 rd (vr_lo regs) (vr_hi regs)))))
     rd))
 
+;;;; 128-bit vectors ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; True when the ARMv6 SIMD (DSP) instructions are available.
+(decl pure use_dsp () bool)
+(extern constructor use_dsp use_dsp)
+
+;; The given 32-bit word (0-3) of a 128-bit constant.
+(decl pure u128_word (u128 u8) u64)
+(extern constructor u128_word u128_word)
+
+;; A memory offset plus a constant (to address the words of a vector).
+(decl pure offset32_plus (Offset32 i32) i32)
+(extern constructor offset32_plus offset32_plus)
+
+(decl vec_half (ValueRegs u8) Reg)
+(extern constructor vec_half vec_half)
+(decl vec_with_half (ValueRegs u8 Reg) ValueRegs)
+(extern constructor vec_with_half vec_with_half)
+(decl vec_word (ValueRegs u8) Reg)
+(extern constructor vec_word vec_word)
+(decl vec_insert_bits (ValueRegs u8 Reg u8 u8) ValueRegs)
+(extern constructor vec_insert_bits vec_insert_bits)
+(decl pure lane_word (u8 u8) u8)
+(extern constructor lane_word lane_word)
+(decl pure lane_lsb (u8 u8) u8)
+(extern constructor lane_lsb lane_lsb)
+(decl pure u8_as_u64 (u8) u64)
+(extern constructor u8_as_u64 u8_as_u64)
+
+(decl vec_swizzle (ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_swizzle vec_swizzle)
+(decl vec_shuffle (ValueRegs ValueRegs u128) ValueRegs)
+(extern constructor vec_shuffle vec_shuffle)
+
+;; A 128-bit vector is two D registers (`vr_lo` holds bytes 0-7, `vr_hi`
+;; bytes 8-15). Integer lane operations move each half to two integer
+;; registers and use the ARMv6 SIMD instructions on the 32-bit words.
+
+;; `op rd, rn, rm` for a parallel add/subtract.
+(decl par_alu (ParAluOp Reg Reg) Reg)
+(rule (par_alu op rn rm)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.ParAlu op rd rn rm))))
+    rd))
+
+;; A parallel operation on the two words of one D-register half.
+(decl d_par_op (ParAluOp Reg Reg) Reg)
+(rule (d_par_op op a b)
+  (let ((aw ValueRegs (mov_from_fpu64 a))
+        (bw ValueRegs (mov_from_fpu64 b)))
+    (mov_to_fpu64 (value_regs (par_alu op (vr_lo aw) (vr_lo bw))
+                              (par_alu op (vr_hi aw) (vr_hi bw))))))
+
+;; A parallel operation on all four words of two vectors.
+(decl vec_par_op (ParAluOp ValueRegs ValueRegs) ValueRegs)
+(rule (vec_par_op op x y)
+  (value_regs (d_par_op op (vr_lo x) (vr_lo y))
+              (d_par_op op (vr_hi x) (vr_hi y))))
+
+;; Lane `n` of a vector with 8- or 16-bit lanes (`bits`), in the low bits of
+;; an integer register (the upper bits are left over from other lanes).
+(decl vec_lane_narrow (ValueRegs u8 u8) Reg)
+(rule (vec_lane_narrow v n bits)
+  (gen_shift_imm (ShiftOp.Lsr) (vec_word v (lane_word n bits))
+                 (u8_as_u64 (lane_lsb n bits))))
+
+;; Lane `n` of a vector with 8- or 16-bit lanes, zero- or sign-extended.
+(decl vec_lane_ext (BfxOp ValueRegs u8 u8) Reg)
+(rule (vec_lane_ext op v n bits)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Bfx op rd (vec_word v (lane_word n bits))
+                                 (lane_lsb n bits) bits))))
+    rd))
+
+;; The vector `v` with lane `n` (of `bits` bits, an integer lane) replaced by
+;; the low bits of `x`.
+(decl vec_insert_lane (ValueRegs u8 u8 Reg) ValueRegs)
+(rule (vec_insert_lane v n bits x)
+  (vec_insert_bits v (lane_word n bits) x (lane_lsb n bits) bits))
+
+;; A 32-bit word with the low 8 / 16 bits of `x` in every byte / halfword.
+(decl splat_word (Type Reg) Reg)
+(rule (splat_word $I32X4 x) x)
+(rule (splat_word $I16X8 x) (replicate_narrow $I16 x))
+(rule (splat_word $I8X16 x) (replicate_narrow $I8 x))
+
+;; A vector with the D register `d` in both halves.
+(decl vec_both_halves (Reg) ValueRegs)
+(rule (vec_both_halves d) (value_regs d d))
+
+;; A vector with word 0 `w` and the other words zero.
+(decl scalar_to_vector_word (Reg) ValueRegs)
+(rule (scalar_to_vector_word w)
+  (let ((z Reg (gen_constant 0)))
+    (value_regs (mov_to_fpu64 (value_regs w z)) (mov_to_fpu64 (value_regs z z)))))
+
+;; A 32-bit ALU operation on each of the four words of two vectors.
+(decl vec_alu_op (ALUOp ValueRegs ValueRegs) ValueRegs)
+(rule (vec_alu_op op x y)
+  (value_regs (d_alu_op op (vr_lo x) (vr_lo y))
+              (d_alu_op op (vr_hi x) (vr_hi y))))
+(decl d_alu_op (ALUOp Reg Reg) Reg)
+(rule (d_alu_op op a b)
+  (let ((aw ValueRegs (mov_from_fpu64 a))
+        (bw ValueRegs (mov_from_fpu64 b)))
+    (mov_to_fpu64 (value_regs (alu_rrr op (vr_lo aw) (vr_lo bw))
+                              (alu_rrr op (vr_hi aw) (vr_hi bw))))))
+
+;; i64x2 add/sub: the 64-bit pair operation on each half.
+(decl vec_add_i64x2 (ValueRegs ValueRegs) ValueRegs)
+(rule (vec_add_i64x2 x y)
+  (value_regs (mov_to_fpu64 (add_i64 (mov_from_fpu64 (vr_lo x)) (mov_from_fpu64 (vr_lo y))))
+              (mov_to_fpu64 (add_i64 (mov_from_fpu64 (vr_hi x)) (mov_from_fpu64 (vr_hi y))))))
+(decl vec_sub_i64x2 (ValueRegs ValueRegs) ValueRegs)
+(rule (vec_sub_i64x2 x y)
+  (value_regs (mov_to_fpu64 (sub_i64 (mov_from_fpu64 (vr_lo x)) (mov_from_fpu64 (vr_lo y))))
+              (mov_to_fpu64 (sub_i64 (mov_from_fpu64 (vr_hi x)) (mov_from_fpu64 (vr_hi y))))))
+
+;; Addressing mode for byte `delta` of an access.
+(decl amode_plus (Value Offset32 i32) AMode)
+(rule (amode_plus base offset delta)
+  (AMode.RegOffset base (offset32_plus offset delta)))
+
+;; Vector loads and stores go through four word accesses: `vldr` (like
+;; `vld1`, which the M profile lacks) faults on unaligned addresses, which
+;; Wasm allows.
+(decl vec_load (Value Offset32) ValueRegs)
+(rule (vec_load addr offset)
+  (let ((w0 Reg (arm_load (amode_plus addr offset 0) (LoadKind.Word)))
+        (w1 Reg (arm_load (amode_plus addr offset 4) (LoadKind.Word)))
+        (w2 Reg (arm_load (amode_plus addr offset 8) (LoadKind.Word)))
+        (w3 Reg (arm_load (amode_plus addr offset 12) (LoadKind.Word))))
+    (value_regs (mov_to_fpu64 (value_regs w0 w1))
+                (mov_to_fpu64 (value_regs w2 w3)))))
+
+(decl vec_store (ValueRegs Value Offset32) InstOutput)
+(rule (vec_store v addr offset)
+  (let ((lo ValueRegs (mov_from_fpu64 (vr_lo v)))
+        (hi ValueRegs (mov_from_fpu64 (vr_hi v)))
+        (_0 InstOutput (arm_store (vr_lo lo) (amode_plus addr offset 0) (StoreKind.Word)))
+        (_1 InstOutput (arm_store (vr_hi lo) (amode_plus addr offset 4) (StoreKind.Word)))
+        (_2 InstOutput (arm_store (vr_lo hi) (amode_plus addr offset 8) (StoreKind.Word))))
+    (arm_store (vr_hi hi) (amode_plus addr offset 12) (StoreKind.Word))))
+
+;; A 128-bit constant. Equal words share one register.
+(decl vec_const (u128) ValueRegs)
+(rule 1 (vec_const 0)
+  (let ((z Reg (gen_constant 0))
+        (d Reg (mov_to_fpu64 (value_regs z z))))
+    (value_regs d (mov_to_fpu64 (value_regs z z)))))
+(rule (vec_const n)
+  (value_regs (mov_to_fpu64 (value_regs (gen_constant (u128_word n 0))
+                                        (gen_constant (u128_word n 1))))
+              (mov_to_fpu64 (value_regs (gen_constant (u128_word n 2))
+                                        (gen_constant (u128_word n 3))))))
+
 ;; Conditional float select: `if_true` when `cond` holds, else `if_false`.
 (decl fpu_csel (FpuSize Cond Reg Reg) Reg)
 (rule (fpu_csel size cond if_true if_false)
@@ -948,6 +1139,11 @@
 (decl replicate_narrow (Type Reg) Reg)
 (rule (replicate_narrow $I8 x)
   (mul (ext_rr (ExtOp.Uxtb) x) (gen_constant 0x01010101)))
+(rule 1 (replicate_narrow $I16 x)
+  (if-let true (use_dsp))
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Pkh (PkhOp.Pkhbt) rd x (gen_shift_imm (ShiftOp.Lsl) x 16)))))
+    rd))
 (rule (replicate_narrow $I16 x)
   (mul (ext_rr (ExtOp.Uxth) x) (gen_constant 0x00010001)))
 
