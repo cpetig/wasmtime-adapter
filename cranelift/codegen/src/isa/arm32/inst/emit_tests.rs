@@ -367,6 +367,7 @@ fn bitfield() {
     assert_eq!(
         u32_le(Inst::Bfi {
             rd: writable_xreg(0),
+            ri: xreg(0),
             rn: xreg(1),
             lsb: 4,
             width: 8,

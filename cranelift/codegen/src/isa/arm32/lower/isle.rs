@@ -50,6 +50,18 @@ where
 }
 
 impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
+    /// Move both words of half `half` of a vector to integer registers.
+    fn vec_half_words(&mut self, v: ValueRegs, half: u8) -> (Reg, Reg) {
+        let lo = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let hi = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::MovFromFpu64 {
+            rt_lo: lo,
+            rt_hi: hi,
+            rm: v.regs()[usize::from(half)],
+        });
+        (lo.to_reg(), hi.to_reg())
+    }
+
     fn new(lower_ctx: &'a mut Lower<'b, MInst>, backend: &'a Arm32Backend) -> Self {
         Self { lower_ctx, backend }
     }
@@ -792,6 +804,75 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
     /// double-precision hardware only `f32` can.
     fn fcvt_from_int64_supported(&mut self, dst: Type) -> bool {
         self.backend.has_fp64() || dst == F32
+    }
+
+    /// The D register holding half `index` (0: bytes 0-7, 1: bytes 8-15) of a
+    /// vector.
+    fn vec_half(&mut self, v: ValueRegs, index: u8) -> Reg {
+        v.regs()[usize::from(index)]
+    }
+
+    /// The vector `v` with half `index` replaced by `half`.
+    fn vec_with_half(&mut self, v: ValueRegs, index: u8, half: Reg) -> ValueRegs {
+        let mut regs = [v.regs()[0], v.regs()[1]];
+        regs[usize::from(index)] = half;
+        ValueRegs::two(regs[0], regs[1])
+    }
+
+    /// Word `index` (0-3) of a vector, moved to an integer register.
+    fn vec_word(&mut self, v: ValueRegs, index: u8) -> Reg {
+        let (lo, hi) = self.vec_half_words(v, index / 2);
+        if index % 2 == 0 { lo } else { hi }
+    }
+
+    /// The vector `v` with bits `lsb..lsb+width` of word `index` (0-3)
+    /// replaced by the low bits of `x` (the whole word for a width of 32).
+    fn vec_insert_bits(
+        &mut self,
+        v: ValueRegs,
+        index: u8,
+        x: Reg,
+        lsb: u8,
+        width: u8,
+    ) -> ValueRegs {
+        let half = index / 2;
+        let (lo, hi) = self.vec_half_words(v, half);
+        let old = if index % 2 == 0 { lo } else { hi };
+        let new = if width == 32 {
+            x
+        } else {
+            let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+            self.lower_ctx.emit(MInst::Bfi {
+                rd,
+                ri: old,
+                rn: x,
+                lsb,
+                width,
+            });
+            rd.to_reg()
+        };
+        let (lo, hi) = if index % 2 == 0 { (new, hi) } else { (lo, new) };
+        let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::MovToFpu64 {
+            rd,
+            rt_lo: lo,
+            rt_hi: hi,
+        });
+        self.vec_with_half(v, half, rd.to_reg())
+    }
+
+    /// The word holding lane `lane` of a vector with `bits`-bit lanes.
+    fn lane_word(&mut self, lane: u8, bits: u8) -> u8 {
+        ((u32::from(lane) * u32::from(bits)) / 32) as u8
+    }
+
+    /// The position of lane `lane` (of `bits` bits) within its word.
+    fn lane_lsb(&mut self, lane: u8, bits: u8) -> u8 {
+        ((u32::from(lane) * u32::from(bits)) % 32) as u8
+    }
+
+    fn u8_as_u64(&mut self, x: u8) -> u64 {
+        u64::from(x)
     }
 
     /// Whether the ARMv6 SIMD / DSP instructions may be used.

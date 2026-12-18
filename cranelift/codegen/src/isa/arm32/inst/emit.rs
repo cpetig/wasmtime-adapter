@@ -889,7 +889,14 @@ impl MachInstEmit for Inst {
                     },
                 );
             }
-            Inst::Bfi { rd, rn, lsb, width } => {
+            Inst::Bfi {
+                rd,
+                ri,
+                rn,
+                lsb,
+                width,
+            } => {
+                debug_assert_eq!(rd.to_reg(), *ri);
                 let rd = machreg_to_gpr(rd.to_reg());
                 let rn = machreg_to_gpr(*rn);
                 put(

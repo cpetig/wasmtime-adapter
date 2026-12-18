@@ -156,7 +156,14 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             use_if_virtual(collector, rm);
             def_if_virtual(collector, rd);
         }
-        Inst::Bfi { rd, rn, .. } | Inst::Bfx { rd, rn, .. } => {
+        Inst::Bfi { rd, ri, rn, .. } => {
+            // `bfi` keeps the bits of `rd` outside the field, so `rd` is
+            // tied to the input `ri`.
+            collector.reg_use(ri);
+            collector.reg_use(rn);
+            collector.reg_reuse_def(rd, 0);
+        }
+        Inst::Bfx { rd, rn, .. } => {
             use_if_virtual(collector, rn);
             def_if_virtual(collector, rd);
         }
@@ -805,7 +812,13 @@ impl Inst {
             Inst::Bfc { rd, lsb, width } => {
                 alloc::format!("bfc {}, #{}, #{}", r(rd.to_reg()), lsb, width)
             }
-            Inst::Bfi { rd, rn, lsb, width } => {
+            Inst::Bfi {
+                rd,
+                ri: _,
+                rn,
+                lsb,
+                width,
+            } => {
                 alloc::format!("bfi {}, {}, #{}, #{}", r(rd.to_reg()), r(*rn), lsb, width)
             }
             Inst::Bfx {

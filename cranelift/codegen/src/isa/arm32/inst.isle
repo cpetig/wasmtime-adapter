@@ -293,7 +293,9 @@
     ;; Bitfield clear: `bfc rd, #lsb, #width`.
     (Bfc (rd WritableReg) (lsb u8) (width u8))
     ;; Bitfield insert: `bfi rd, rn, #lsb, #width`.
-    (Bfi (rd WritableReg) (rn Reg) (lsb u8) (width u8))
+    ;; `rd` starts as `ri` (it is modified in place, so they get the same
+    ;; register).
+    (Bfi (rd WritableReg) (ri Reg) (rn Reg) (lsb u8) (width u8))
     ;; Bitfield extract: `sbfx`/`ubfx rd, rn, #lsb, #width`.
     (Bfx (op BfxOp) (rd WritableReg) (rn Reg) (lsb u8) (width u8))
 
@@ -581,6 +583,21 @@
 ;;;; Divides ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; True when the hardware integer-divide instructions are available.
+(decl vec_half (ValueRegs u8) Reg)
+(extern constructor vec_half vec_half)
+(decl vec_with_half (ValueRegs u8 Reg) ValueRegs)
+(extern constructor vec_with_half vec_with_half)
+(decl vec_word (ValueRegs u8) Reg)
+(extern constructor vec_word vec_word)
+(decl vec_insert_bits (ValueRegs u8 Reg u8 u8) ValueRegs)
+(extern constructor vec_insert_bits vec_insert_bits)
+(decl pure lane_word (u8 u8) u8)
+(extern constructor lane_word lane_word)
+(decl pure lane_lsb (u8 u8) u8)
+(extern constructor lane_lsb lane_lsb)
+(decl pure u8_as_u64 (u8) u64)
+(extern constructor u8_as_u64 u8_as_u64)
+
 (decl pure use_dsp () bool)
 (extern constructor use_dsp use_dsp)
 
@@ -981,6 +998,69 @@
 (rule (vec_par_op op x y)
   (value_regs (d_par_op op (vr_lo x) (vr_lo y))
               (d_par_op op (vr_hi x) (vr_hi y))))
+
+;; Lane `n` of a vector with 8- or 16-bit lanes (`bits`), in the low bits of
+;; an integer register (the upper bits are left over from other lanes).
+(decl vec_lane_narrow (ValueRegs u8 u8) Reg)
+(rule (vec_lane_narrow v n bits)
+  (gen_shift_imm (ShiftOp.Lsr) (vec_word v (lane_word n bits))
+                 (u8_as_u64 (lane_lsb n bits))))
+
+;; Lane `n` of a vector with 8- or 16-bit lanes, zero- or sign-extended.
+(decl vec_lane_ext (BfxOp ValueRegs u8 u8) Reg)
+(rule (vec_lane_ext op v n bits)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Bfx op rd (vec_word v (lane_word n bits))
+                                 (lane_lsb n bits) bits))))
+    rd))
+
+;; The vector `v` with lane `n` (of `bits` bits, an integer lane) replaced by
+;; the low bits of `x`.
+(decl vec_insert_lane (ValueRegs u8 u8 Reg) ValueRegs)
+(rule (vec_insert_lane v n bits x)
+  (vec_insert_bits v (lane_word n bits) x (lane_lsb n bits) bits))
+
+;; A 32-bit word with the low 8 / 16 bits of `x` in every byte / halfword.
+(decl splat_word (Type Reg) Reg)
+(rule (splat_word $I32X4 x) x)
+(rule (splat_word $I16X8 x)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Pkh (PkhOp.Pkhbt) rd x (gen_shift_imm (ShiftOp.Lsl) x 16)))))
+    rd))
+(rule (splat_word $I8X16 x)
+  (mul (ext_rr (ExtOp.Uxtb) x) (gen_constant 0x01010101)))
+
+;; A vector with the D register `d` in both halves.
+(decl vec_both_halves (Reg) ValueRegs)
+(rule (vec_both_halves d) (value_regs d d))
+
+;; A vector with word 0 `w` and the other words zero.
+(decl scalar_to_vector_word (Reg) ValueRegs)
+(rule (scalar_to_vector_word w)
+  (let ((z Reg (gen_constant 0)))
+    (value_regs (mov_to_fpu64 (value_regs w z)) (mov_to_fpu64 (value_regs z z)))))
+
+;; A 32-bit ALU operation on each of the four words of two vectors.
+(decl vec_alu_op (ALUOp ValueRegs ValueRegs) ValueRegs)
+(rule (vec_alu_op op x y)
+  (value_regs (d_alu_op op (vr_lo x) (vr_lo y))
+              (d_alu_op op (vr_hi x) (vr_hi y))))
+(decl d_alu_op (ALUOp Reg Reg) Reg)
+(rule (d_alu_op op a b)
+  (let ((aw ValueRegs (mov_from_fpu64 a))
+        (bw ValueRegs (mov_from_fpu64 b)))
+    (mov_to_fpu64 (value_regs (alu_rrr op (vr_lo aw) (vr_lo bw))
+                              (alu_rrr op (vr_hi aw) (vr_hi bw))))))
+
+;; i64x2 add/sub: the 64-bit pair operation on each half.
+(decl vec_add_i64x2 (ValueRegs ValueRegs) ValueRegs)
+(rule (vec_add_i64x2 x y)
+  (value_regs (mov_to_fpu64 (add_i64 (mov_from_fpu64 (vr_lo x)) (mov_from_fpu64 (vr_lo y))))
+              (mov_to_fpu64 (add_i64 (mov_from_fpu64 (vr_hi x)) (mov_from_fpu64 (vr_hi y))))))
+(decl vec_sub_i64x2 (ValueRegs ValueRegs) ValueRegs)
+(rule (vec_sub_i64x2 x y)
+  (value_regs (mov_to_fpu64 (sub_i64 (mov_from_fpu64 (vr_lo x)) (mov_from_fpu64 (vr_lo y))))
+              (mov_to_fpu64 (sub_i64 (mov_from_fpu64 (vr_hi x)) (mov_from_fpu64 (vr_hi y))))))
 
 ;; Addressing mode for byte `delta` of an access.
 (decl amode_plus (Value Offset32 i32) AMode)
