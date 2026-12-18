@@ -26,7 +26,7 @@ block0(v0: i64):
 ;   vcvt.f64.u32 d5, s6
 ;   vmov s14, r0
 ;   vcvt.f64.u32 d0, s14
-;   mov.w r0, #0
+;   movs r0, #0
 ;   movw r1, #0
 ;   movt r1, #0x41f0
 ;   vmov d1, r0, r1
@@ -73,14 +73,14 @@ block0(v0: i64):
 ; block0: ; offset 0x0
 ;   push.w {r4, r7, sb, fp, lr}
 ;   add.w fp, sp, #0xc
-;   sub.w sp, sp, #4
-; block1: ; offset 0xc
+;   sub sp, #4
+; block1: ; offset 0xa
 ;   ubfx r3, r0, #0, #0xb
-;   mov.w r2, #0
+;   movs r2, #0
 ;   mov.w r7, #0x800
 ;   bic sb, r0, #0x700
 ;   bic r4, sb, #0xff
-;   cmp.w r3, #0
+;   cmp r3, #0
 ;   mov r3, r2
 ;   it ne
 ;   movne r3, r7
@@ -101,7 +101,7 @@ block0(v0: i64):
 ;   vmul.f64 d0, d0, d2
 ;   vadd.f64 d0, d0, d1
 ;   vcvt.f32.f64 s0, d0
-;   add.w sp, sp, #4
+;   add sp, #4
 ;   pop.w {r4, r7, sb, fp, pc}
 
 function %to_uint_i32(f32) -> i32 {
@@ -244,7 +244,7 @@ block0(v0: f64):
 ;   vmov r0, s0
 ;   eor.w r0, r0, r2
 ;   eor.w r1, r1, r2
-;   subs.w r0, r0, r2
+;   subs r0, r0, r2
 ;   sbc.w r1, r1, r2
 ;   bx lr
 
@@ -275,7 +275,7 @@ block0(v0: f64):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   mov.w r2, #0
+;   movs r2, #0
 ;   movw r0, #0
 ;   movt r0, #0x3df0
 ;   vmov d6, r2, r0
@@ -284,7 +284,7 @@ block0(v0: f64):
 ;   vmov r1, s2
 ;   vmov s2, r1
 ;   vcvt.f64.u32 d1, s2
-;   mov.w r0, #0
+;   movs r0, #0
 ;   movw r2, #0
 ;   movt r2, #0x41f0
 ;   vmov d2, r0, r2
@@ -340,9 +340,9 @@ block0(v0: f64):
 ;   add.w fp, sp, #8
 ; block1: ; offset 0x8
 ;   vmov r2, r3, d0
-;   asr.w r5, r3, #0x1f
+;   asrs r5, r3, #0x1f
 ;   vabs.f64 d7, d0
-;   mov.w r0, #0
+;   movs r0, #0
 ;   movw r1, #0
 ;   movt r1, #0x3df0
 ;   vmov d0, r0, r1
@@ -351,7 +351,7 @@ block0(v0: f64):
 ;   vmov r1, s0
 ;   vmov s0, r1
 ;   vcvt.f64.u32 d0, s0
-;   mov.w r0, #0
+;   movs r0, #0
 ;   movw r2, #0
 ;   movt r2, #0x41f0
 ;   vmov d1, r0, r2
@@ -361,8 +361,8 @@ block0(v0: f64):
 ;   vmov r2, s0
 ;   mvn r0, #0x80000000
 ;   eor.w r3, r0, r5
-;   mvn.w r4, r5
-;   cmp.w r1, #0
+;   mvns r4, r5
+;   cmp r1, #0
 ;   mov r0, r2
 ;   it lt
 ;   movlt r0, r4
@@ -371,7 +371,7 @@ block0(v0: f64):
 ;   movlt r2, r3
 ;   eor.w r0, r0, r5
 ;   eor.w r1, r2, r5
-;   subs.w r0, r0, r5
+;   subs r0, r0, r5
 ;   sbc.w r1, r1, r5
 ;   pop.w {r4, r5, fp, pc}
 

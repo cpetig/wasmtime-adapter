@@ -12,6 +12,13 @@ impl Gpr {
     /// The program counter.
     pub const PC: Gpr = Gpr(15);
 
+    /// Whether this is a low register (`r0`-`r7`),
+    /// the only ones most 16-bit encodings can address.
+    #[inline]
+    pub(crate) fn is_low(self) -> bool {
+        self.0 < 8
+    }
+
     #[inline]
     pub(crate) fn bits(self) -> u32 {
         debug_assert!(self.0 < 16, "invalid GPR r{}", self.0);

@@ -73,7 +73,20 @@ impl BitUnary {
         )
     }
 }
-impl_encode!(BitUnary, a1, t1);
+impl BitUnary {
+    /// 16-bit encoding T1 of `rev`/`rev16`/`revsh` (low registers).
+    fn narrow(&self, _flags_dead: bool) -> Option<u16> {
+        let base: u32 = match self.op {
+            BitOp::Rev => 0xba00,
+            BitOp::Rev16 => 0xba40,
+            BitOp::Revsh => 0xbac0,
+            BitOp::Clz | BitOp::Rbit => return None,
+        };
+        (self.rd.is_low() && self.rm.is_low())
+            .then(|| (base | (self.rm.bits() << 3) | self.rd.bits()) as u16)
+    }
+}
+impl_encode!(BitUnary, a1, t1, narrow narrow);
 
 /// The `imm3:imm2` split of a bit position.
 fn lsb_split(lsb: u8) -> (u32, u32) {

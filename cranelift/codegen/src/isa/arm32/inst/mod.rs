@@ -463,6 +463,42 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
     }
 }
 
+impl Inst {
+    /// Whether this instruction is emitted as exactly one instruction that
+    /// neither reads nor needs to preserve the condition flags, and that the
+    /// Thumb encoder may therefore encode with a flag-clobbering 16-bit
+    /// instruction (`movs`, `adds`, `muls`, ...) when the flags are dead
+    /// (see `EmitState::flags_live`).
+    ///
+    /// `adc`/`sbc` read the carry flag and are excluded.
+    pub(crate) fn may_clobber_flags(&self) -> bool {
+        match self {
+            Inst::MovRotImm { .. }
+            | Inst::MvnReg { .. }
+            | Inst::ShiftImm { .. }
+            | Inst::ShiftReg { .. }
+            | Inst::Mul { .. } => true,
+            Inst::AluRRR { op, .. } | Inst::AluRRImm { op, .. } => {
+                !matches!(op, ALUOp::Adc | ALUOp::Sbc)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether this instruction leaves flags that a later instruction of the
+    /// same block may read (the producers: compares, flag-setting ALU
+    /// operations and `vcmp`+`vmrs`).
+    pub(crate) fn sets_live_flags(&self) -> bool {
+        matches!(
+            self,
+            Inst::CmpRR { .. }
+                | Inst::CmpRImm { .. }
+                | Inst::AluRRRFlags { .. }
+                | Inst::VcmpMrs { .. }
+        )
+    }
+}
+
 impl MachInst for Inst {
     type LabelUse = LabelUse;
     type ABIMachineSpec = Arm32MachineDeps;

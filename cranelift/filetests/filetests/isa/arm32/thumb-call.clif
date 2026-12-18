@@ -81,19 +81,19 @@ block0(v0: i32, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32):
 ; block0: ; offset 0x0
 ;   push.w {r4, r5, sl, fp, lr}
 ;   add.w fp, sp, #0xc
-;   sub.w sp, sp, #0xc
-; block1: ; offset 0xc
+;   sub sp, #0xc
+; block1: ; offset 0xa
 ;   mov sl, r0
-;   ldr.w r5, [sp, #0x20]
-;   ldr.w r0, [sp, #0x24]
-;   str.w r1, [sp]
+;   ldr r5, [sp, #0x20]
+;   ldr r0, [sp, #0x24]
+;   str r1, [sp]
 ;   mov r1, sl
-;   str.w r1, [sp, #4]
+;   str r1, [sp, #4]
 ;   mov r4, r2
 ;   mov r2, r3
 ;   mov r3, r4
 ;   mov r1, r5
-;   bl #0x2c ; reloc_external Call %h 0
-;   add.w sp, sp, #0xc
+;   bl #0x22 ; reloc_external Call %h 0
+;   add sp, #0xc
 ;   pop.w {r4, r5, sl, fp, pc}
 

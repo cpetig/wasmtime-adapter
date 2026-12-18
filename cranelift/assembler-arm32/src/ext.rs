@@ -67,7 +67,21 @@ impl Extend {
         )
     }
 }
-impl_encode!(Extend, a1, t2);
+impl Extend {
+    /// 16-bit encoding T1 of `sxth`/`sxtb`/`uxth`/`uxtb` (low registers).
+    fn narrow(&self, _flags_dead: bool) -> Option<u16> {
+        let base: u32 = match self.op {
+            ExtOp::Sxth => 0xb200,
+            ExtOp::Sxtb => 0xb240,
+            ExtOp::Uxth => 0xb280,
+            ExtOp::Uxtb => 0xb2c0,
+            ExtOp::Sxtb16 | ExtOp::Uxtb16 => return None,
+        };
+        (self.rd.is_low() && self.rm.is_low())
+            .then(|| (base | (self.rm.bits() << 3) | self.rd.bits()) as u16)
+    }
+}
+impl_encode!(Extend, a1, t2, narrow narrow);
 
 /// Extend-and-add flavours (`op rd, rn, rm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

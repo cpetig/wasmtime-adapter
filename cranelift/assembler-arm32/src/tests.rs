@@ -216,6 +216,40 @@ fn ct(inst: impl Into<Encodable>, expected: &str) {
     );
 }
 
+/// Like [`ct`], but encoding in the given Thumb-2 mode (one of the narrow
+/// ones); the 16-bit encodings must be exactly `expected_size` bytes.
+fn ctm(mode: Mode, inst: impl Into<Encodable>, expected: &str) {
+    let inst = inst.into();
+    let mut sink = Words::default();
+    (inst.0)(mode, &mut sink);
+    let bytes: Vec<u8> = sink.1.iter().flat_map(|h| h.to_le_bytes()).collect();
+    assert_eq!(
+        bytes.len() as u32,
+        inst.size(mode),
+        "size() disagrees with the emitted bytes for {expected}"
+    );
+    let cs = capstone_t32();
+    let insns = cs.disasm_all(&bytes, 0x1000).unwrap();
+    assert_eq!(
+        insns.len(),
+        1,
+        "{:04x?} did not disassemble as one instruction",
+        sink.1
+    );
+    let insn = insns.iter().next().unwrap();
+    let text = format!(
+        "{} {}",
+        insn.mnemonic().unwrap(),
+        insn.op_str().unwrap_or("")
+    );
+    assert_eq!(
+        text.trim(),
+        expected,
+        "encoding {:04x?} disassembled unexpectedly",
+        sink.1
+    );
+}
+
 /// Both-mode size check for a form that exists in A32 too.
 fn a32_size_is_4(inst: impl Into<Encodable>) {
     assert_eq!(inst.into().size(Mode::A32), 4);
@@ -1469,6 +1503,8 @@ fn t32_data_processing() {
         },
         "mov r4, ip",
     );
+    // A conditional immediate move is always inside an `IT` block: its 16-bit
+    // form (which sets the flags outside one) has the same effect there.
     let movi = |rd, imm| MovImmCond {
         cond: Cond::Al,
         rd: r(rd),
@@ -1476,6 +1512,10 @@ fn t32_data_processing() {
     };
     ct(movi(1, 1), "mov.w r1, #1");
     ct(movi(9, 0xff), "mov.w sb, #0xff");
+    ctm(Mode::T32Narrow, movi(1, 1), "movs r1, #1");
+    ctm(Mode::T32Narrow, movi(1, 255), "movs r1, #0xff");
+    ctm(Mode::T32Narrow, movi(1, 256), "mov.w r1, #0x100");
+    ctm(Mode::T32Narrow, movi(9, 1), "mov.w sb, #1");
 }
 
 #[test]
@@ -2814,4 +2854,577 @@ fn shifted_and_rotated_operands() {
             ct(inst, &format!("{name}.w r1, [r2, r3, lsl #{shift}]"));
         }
     }
+}
+
+// ---- 16-bit encodings -----------------------------------------------------
+
+fn dr(op: DpOp, s: bool, rd: u8, rn: u8, rm: u8) -> DpReg {
+    dpreg(op, s, rd, rn, rm, Shift::NONE)
+}
+
+/// Encodings that leave the flags alone are used in `T32Narrow`.
+#[test]
+fn narrow_flag_neutral() {
+    let n = |i: Encodable, e: &str| ctm(Mode::T32Narrow, i, e);
+    // Loads and stores: low registers, scaled offsets.
+    n(
+        LdrImm {
+            byte: false,
+            rt: r(1),
+            rn: r(2),
+            offset: 124,
+        }
+        .into(),
+        "ldr r1, [r2, #0x7c]",
+    );
+    n(
+        LdrImm {
+            byte: false,
+            rt: r(1),
+            rn: r(2),
+            offset: 0,
+        }
+        .into(),
+        "ldr r1, [r2]",
+    );
+    n(
+        StrImm {
+            byte: false,
+            rt: r(7),
+            rn: r(0),
+            offset: 8,
+        }
+        .into(),
+        "str r7, [r0, #8]",
+    );
+    n(
+        LdrImm {
+            byte: true,
+            rt: r(3),
+            rn: r(4),
+            offset: 31,
+        }
+        .into(),
+        "ldrb r3, [r4, #0x1f]",
+    );
+    n(
+        StrImm {
+            byte: true,
+            rt: r(3),
+            rn: r(4),
+            offset: 1,
+        }
+        .into(),
+        "strb r3, [r4, #1]",
+    );
+    n(
+        LdrImm {
+            byte: false,
+            rt: r(0),
+            rn: Gpr::SP,
+            offset: 1020,
+        }
+        .into(),
+        "ldr r0, [sp, #0x3fc]",
+    );
+    n(
+        StrImm {
+            byte: false,
+            rt: r(5),
+            rn: Gpr::SP,
+            offset: 0,
+        }
+        .into(),
+        "str r5, [sp]",
+    );
+    n(
+        LdrReg {
+            byte: false,
+            rt: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 0,
+        }
+        .into(),
+        "ldr r1, [r2, r3]",
+    );
+    n(
+        LdrReg {
+            byte: true,
+            rt: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 0,
+        }
+        .into(),
+        "ldrb r1, [r2, r3]",
+    );
+    n(
+        StrReg {
+            byte: false,
+            rt: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 0,
+        }
+        .into(),
+        "str r1, [r2, r3]",
+    );
+    n(
+        StrReg {
+            byte: true,
+            rt: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 0,
+        }
+        .into(),
+        "strb r1, [r2, r3]",
+    );
+    n(
+        HalfImm {
+            op: HalfOp::Ldrh,
+            rt: r(1),
+            rn: r(2),
+            offset: 62,
+        }
+        .into(),
+        "ldrh r1, [r2, #0x3e]",
+    );
+    n(
+        HalfImm {
+            op: HalfOp::Strh,
+            rt: r(1),
+            rn: r(2),
+            offset: 2,
+        }
+        .into(),
+        "strh r1, [r2, #2]",
+    );
+    // ... and the cases that must stay wide.
+    n(
+        LdrImm {
+            byte: false,
+            rt: r(1),
+            rn: r(2),
+            offset: 128,
+        }
+        .into(),
+        "ldr.w r1, [r2, #0x80]",
+    );
+    n(
+        LdrImm {
+            byte: false,
+            rt: r(1),
+            rn: r(2),
+            offset: 6,
+        }
+        .into(),
+        "ldr.w r1, [r2, #6]",
+    );
+    n(
+        LdrImm {
+            byte: false,
+            rt: r(1),
+            rn: r(2),
+            offset: -4,
+        }
+        .into(),
+        "ldr r1, [r2, #-0x4]",
+    );
+    n(
+        LdrImm {
+            byte: false,
+            rt: r(8),
+            rn: r(2),
+            offset: 4,
+        }
+        .into(),
+        "ldr.w r8, [r2, #4]",
+    );
+    n(
+        LdrImm {
+            byte: false,
+            rt: r(1),
+            rn: r(9),
+            offset: 4,
+        }
+        .into(),
+        "ldr.w r1, [sb, #4]",
+    );
+    n(
+        LdrImm {
+            byte: false,
+            rt: r(1),
+            rn: Gpr::SP,
+            offset: 1024,
+        }
+        .into(),
+        "ldr.w r1, [sp, #0x400]",
+    );
+    n(
+        LdrImm {
+            byte: false,
+            rt: r(1),
+            rn: Gpr::SP,
+            offset: 2,
+        }
+        .into(),
+        "ldr.w r1, [sp, #2]",
+    );
+    n(
+        LdrImm {
+            byte: true,
+            rt: r(3),
+            rn: Gpr::SP,
+            offset: 4,
+        }
+        .into(),
+        "ldrb.w r3, [sp, #4]",
+    );
+    n(
+        HalfImm {
+            op: HalfOp::Ldrsh,
+            rt: r(1),
+            rn: r(2),
+            offset: 2,
+        }
+        .into(),
+        "ldrsh.w r1, [r2, #2]",
+    );
+    n(
+        LdrReg {
+            byte: false,
+            rt: r(1),
+            rn: r(2),
+            rm: r(8),
+            shift: 0,
+        }
+        .into(),
+        "ldr.w r1, [r2, r8]",
+    );
+    // Extends and byte reverses.
+    n(
+        Extend {
+            op: ExtOp::Uxtb,
+            rd: r(1),
+            rm: r(2),
+            rotation: 0,
+        }
+        .into(),
+        "uxtb r1, r2",
+    );
+    n(
+        Extend {
+            op: ExtOp::Sxth,
+            rd: r(1),
+            rm: r(2),
+            rotation: 0,
+        }
+        .into(),
+        "sxth r1, r2",
+    );
+    n(
+        Extend {
+            op: ExtOp::Sxtb,
+            rd: r(1),
+            rm: r(2),
+            rotation: 0,
+        }
+        .into(),
+        "sxtb r1, r2",
+    );
+    n(
+        Extend {
+            op: ExtOp::Uxth,
+            rd: r(1),
+            rm: r(2),
+            rotation: 0,
+        }
+        .into(),
+        "uxth r1, r2",
+    );
+    n(
+        Extend {
+            op: ExtOp::Uxtb,
+            rd: r(8),
+            rm: r(2),
+            rotation: 0,
+        }
+        .into(),
+        "uxtb.w r8, r2",
+    );
+    n(
+        BitUnary {
+            op: BitOp::Rev,
+            rd: r(1),
+            rm: r(2),
+        }
+        .into(),
+        "rev r1, r2",
+    );
+    n(
+        BitUnary {
+            op: BitOp::Rev16,
+            rd: r(1),
+            rm: r(2),
+        }
+        .into(),
+        "rev16 r1, r2",
+    );
+    n(
+        BitUnary {
+            op: BitOp::Revsh,
+            rd: r(1),
+            rm: r(2),
+        }
+        .into(),
+        "revsh r1, r2",
+    );
+    n(
+        BitUnary {
+            op: BitOp::Clz,
+            rd: r(1),
+            rm: r(2),
+        }
+        .into(),
+        "clz r1, r2",
+    );
+    // Stack adjustments and address computation.
+    n(
+        dpimm(DpOp::Add, false, 13, 13, 508).into(),
+        "add sp, #0x1fc",
+    );
+    n(dpimm(DpOp::Sub, false, 13, 13, 8).into(), "sub sp, #8");
+    n(
+        dpimm(DpOp::Sub, false, 13, 13, 512).into(),
+        "sub.w sp, sp, #0x200",
+    );
+    n(
+        dpimm(DpOp::Add, false, 13, 13, 6).into(),
+        "add.w sp, sp, #6",
+    );
+    n(
+        dpimm(DpOp::Add, true, 13, 13, 8).into(),
+        "adds.w sp, sp, #8",
+    );
+    n(
+        dpimm(DpOp::Add, false, 3, 13, 1020).into(),
+        "add r3, sp, #0x3fc",
+    );
+    n(
+        dpimm(DpOp::Add, false, 8, 13, 16).into(),
+        "add.w r8, sp, #0x10",
+    );
+    // Compares.
+    n(dpimm(DpOp::Cmp, true, 0, 3, 255).into(), "cmp r3, #0xff");
+    n(dpimm(DpOp::Cmp, true, 0, 3, 256).into(), "cmp.w r3, #0x100");
+    n(dpimm(DpOp::Cmp, true, 0, 8, 1).into(), "cmp.w r8, #1");
+    n(dr(DpOp::Cmp, true, 0, 1, 2).into(), "cmp r1, r2");
+    n(dr(DpOp::Cmp, true, 0, 1, 12).into(), "cmp r1, ip");
+    n(dr(DpOp::Cmp, true, 0, 13, 12).into(), "cmp sp, ip");
+    n(dr(DpOp::Cmp, true, 0, 12, 1).into(), "cmp ip, r1");
+    n(dr(DpOp::Cmn, true, 0, 1, 2).into(), "cmn r1, r2");
+    n(dr(DpOp::Cmn, true, 0, 1, 12).into(), "cmn.w r1, ip");
+    n(dr(DpOp::Tst, true, 0, 1, 2).into(), "tst r1, r2");
+    n(dr(DpOp::Tst, true, 0, 1, 9).into(), "tst.w r1, sb");
+    // `add rdn, rm` keeps the flags, whatever the registers.
+    n(dr(DpOp::Add, false, 0, 0, 5).into(), "add r0, r5");
+    n(dr(DpOp::Add, false, 0, 5, 0).into(), "add r0, r5");
+    n(dr(DpOp::Add, false, 9, 9, 3).into(), "add sb, r3");
+    n(dr(DpOp::Add, false, 2, 3, 4).into(), "add.w r2, r3, r4");
+    n(dr(DpOp::Add, false, 13, 13, 4).into(), "add.w sp, sp, r4");
+    // Without flags known dead, nothing that sets them is used.
+    n(dpimm(DpOp::Mov, false, 1, 0, 5).into(), "mov.w r1, #5");
+    n(dpimm(DpOp::Add, false, 1, 2, 3).into(), "add.w r1, r2, #3");
+    n(dr(DpOp::And, false, 1, 1, 2).into(), "and.w r1, r1, r2");
+    n(dr(DpOp::Sub, false, 1, 2, 3).into(), "sub.w r1, r2, r3");
+    n(
+        Mul {
+            rd: r(1),
+            rn: r(1),
+            rm: r(2),
+        }
+        .into(),
+        "mul r1, r1, r2",
+    );
+    // Push and pop.
+    n(
+        Push { reg_list: 0x40f0 }.into(),
+        "push {r4, r5, r6, r7, lr}",
+    );
+    n(Push { reg_list: 0x0010 }.into(), "push {r4}");
+    n(Push { reg_list: 0x4800 }.into(), "push.w {fp, lr}");
+    n(Pop { reg_list: 0x80f0 }.into(), "pop {r4, r5, r6, r7, pc}");
+    n(Pop { reg_list: 0x0030 }.into(), "pop {r4, r5}");
+    n(Pop { reg_list: 0x8800 }.into(), "pop.w {fp, pc}");
+    // The flag-setting `s` forms are the 16-bit ones, even without proof.
+    n(dpimm(DpOp::Mov, true, 1, 0, 5).into(), "movs r1, #5");
+    n(dpimm(DpOp::Add, true, 1, 2, 7).into(), "adds r1, r2, #7");
+    n(dpimm(DpOp::Add, true, 1, 1, 200).into(), "adds r1, #0xc8");
+    n(dpimm(DpOp::Sub, true, 1, 1, 200).into(), "subs r1, #0xc8");
+    n(
+        dpimm(DpOp::Sub, true, 1, 2, 200).into(),
+        "subs.w r1, r2, #0xc8",
+    );
+    n(dpimm(DpOp::Rsb, true, 1, 2, 0).into(), "rsbs r1, r2, #0");
+    n(dr(DpOp::Add, true, 1, 2, 3).into(), "adds r1, r2, r3");
+    n(dr(DpOp::Sub, true, 1, 2, 3).into(), "subs r1, r2, r3");
+    n(dr(DpOp::Adc, true, 1, 1, 3).into(), "adcs r1, r3");
+    n(dr(DpOp::Sbc, true, 1, 1, 3).into(), "sbcs r1, r3");
+    n(dr(DpOp::Add, true, 8, 2, 3).into(), "adds.w r8, r2, r3");
+}
+
+/// Encodings that clobber the flags need the caller's promise
+/// (`T32NarrowFlagsDead`).
+#[test]
+fn narrow_flags_dead() {
+    let n = |i: Encodable, e: &str| ctm(Mode::T32NarrowFlagsDead, i, e);
+    n(dpimm(DpOp::Mov, false, 1, 0, 5).into(), "movs r1, #5");
+    n(dpimm(DpOp::Mov, false, 1, 0, 255).into(), "movs r1, #0xff");
+    n(
+        dpimm(DpOp::Mov, false, 1, 0, 256).into(),
+        "mov.w r1, #0x100",
+    );
+    n(dpimm(DpOp::Mov, false, 9, 0, 5).into(), "mov.w sb, #5");
+    n(dpimm(DpOp::Add, false, 1, 2, 7).into(), "adds r1, r2, #7");
+    n(dpimm(DpOp::Add, false, 1, 2, 8).into(), "add.w r1, r2, #8");
+    n(dpimm(DpOp::Add, false, 1, 1, 255).into(), "adds r1, #0xff");
+    n(dpimm(DpOp::Sub, false, 1, 2, 3).into(), "subs r1, r2, #3");
+    n(dpimm(DpOp::Sub, false, 1, 1, 8).into(), "subs r1, #8");
+    n(dpimm(DpOp::Rsb, false, 1, 2, 0).into(), "rsbs r1, r2, #0");
+    n(dpimm(DpOp::Rsb, false, 1, 2, 1).into(), "rsb.w r1, r2, #1");
+    n(dr(DpOp::Add, false, 1, 2, 3).into(), "adds r1, r2, r3");
+    n(dr(DpOp::Sub, false, 1, 2, 3).into(), "subs r1, r2, r3");
+    n(dr(DpOp::Sub, false, 1, 1, 3).into(), "subs r1, r1, r3");
+    n(dr(DpOp::Add, false, 1, 1, 3).into(), "add r1, r3");
+    n(dr(DpOp::And, false, 1, 1, 2).into(), "ands r1, r2");
+    n(dr(DpOp::And, false, 1, 2, 1).into(), "ands r1, r2");
+    n(dr(DpOp::And, false, 1, 2, 3).into(), "and.w r1, r2, r3");
+    n(dr(DpOp::Eor, false, 1, 1, 2).into(), "eors r1, r2");
+    n(dr(DpOp::Orr, false, 1, 1, 2).into(), "orrs r1, r2");
+    n(dr(DpOp::Adc, false, 1, 1, 2).into(), "adcs r1, r2");
+    n(dr(DpOp::Sbc, false, 1, 1, 2).into(), "sbcs r1, r2");
+    n(dr(DpOp::Sbc, false, 1, 2, 1).into(), "sbc.w r1, r2, r1");
+    n(dr(DpOp::Bic, false, 1, 1, 2).into(), "bics r1, r2");
+    n(dr(DpOp::Bic, false, 1, 2, 1).into(), "bic.w r1, r2, r1");
+    n(dr(DpOp::Mvn, false, 1, 0, 2).into(), "mvns r1, r2");
+    n(dr(DpOp::Mvn, false, 9, 0, 2).into(), "mvn.w sb, r2");
+    n(
+        Mul {
+            rd: r(1),
+            rn: r(1),
+            rm: r(2),
+        }
+        .into(),
+        "muls r1, r2, r1",
+    );
+    n(
+        Mul {
+            rd: r(1),
+            rn: r(2),
+            rm: r(1),
+        }
+        .into(),
+        "muls r1, r2, r1",
+    );
+    n(
+        Mul {
+            rd: r(1),
+            rn: r(2),
+            rm: r(3),
+        }
+        .into(),
+        "mul r1, r2, r3",
+    );
+    n(
+        DpReg {
+            op: DpOp::Mov,
+            s: false,
+            rd: r(1),
+            rn: r(0),
+            rm: r(2),
+            shift: Shift {
+                kind: ShiftKind::Lsl,
+                amount: 3,
+            },
+        }
+        .into(),
+        "lsls r1, r2, #3",
+    );
+    n(
+        DpReg {
+            op: DpOp::Mov,
+            s: false,
+            rd: r(1),
+            rn: r(0),
+            rm: r(2),
+            shift: Shift {
+                kind: ShiftKind::Lsr,
+                amount: 0,
+            },
+        }
+        .into(),
+        "lsrs r1, r2, #0x20",
+    );
+    n(
+        DpReg {
+            op: DpOp::Mov,
+            s: false,
+            rd: r(1),
+            rn: r(0),
+            rm: r(2),
+            shift: Shift {
+                kind: ShiftKind::Asr,
+                amount: 31,
+            },
+        }
+        .into(),
+        "asrs r1, r2, #0x1f",
+    );
+    for (kind, e) in [
+        (ShiftKind::Lsl, "lsls r1, r2"),
+        (ShiftKind::Lsr, "lsrs r1, r2"),
+        (ShiftKind::Asr, "asrs r1, r2"),
+        (ShiftKind::Ror, "rors r1, r2"),
+    ] {
+        n(
+            DpRegShiftedReg {
+                op: DpOp::Mov,
+                s: false,
+                rd: r(1),
+                rn: r(0),
+                rm: r(1),
+                kind,
+                rs: r(2),
+            }
+            .into(),
+            e,
+        );
+    }
+    n(
+        DpRegShiftedReg {
+            op: DpOp::Mov,
+            s: false,
+            rd: r(3),
+            rn: r(0),
+            rm: r(1),
+            kind: ShiftKind::Lsl,
+            rs: r(2),
+        }
+        .into(),
+        "lsl.w r3, r1, r2",
+    );
+    // In `T32Narrow` the same forms stay wide.
+    ctm(
+        Mode::T32Narrow,
+        dpimm(DpOp::Mov, false, 1, 0, 5),
+        "mov.w r1, #5",
+    );
+    ctm(
+        Mode::T32Narrow,
+        dr(DpOp::And, false, 1, 1, 2),
+        "and.w r1, r1, r2",
+    );
+    ctm(Mode::T32, dpimm(DpOp::Mov, true, 1, 0, 5), "movs.w r1, #5");
 }
