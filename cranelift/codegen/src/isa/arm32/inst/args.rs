@@ -790,6 +790,11 @@ impl VfpArgs {
                 crate::ir::types::F64 => {
                     alloc.alloc(true);
                 }
+                // A vector's two halves (see `Arm32MachineDeps::compute_arg_locs`).
+                ty if ty.is_vector() && ty.bits() == 128 => {
+                    alloc.alloc(true);
+                    alloc.alloc(true);
+                }
                 _ => {}
             }
         }
