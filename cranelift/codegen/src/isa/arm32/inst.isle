@@ -286,7 +286,8 @@
     (CSel (cond Cond) (rd WritableReg) (rn Reg) (rm Reg))
 
     ;; Materialize a boolean from the flags: `rd = cond ? 1 : 0`, emitted as
-    ;; `mov rd, #0; mov<cond> rd, #1`.
+    ;; `mov rd, #0; mov<cond> rd, #1` (A32) or `ite <cond>; mov rd, #1;
+    ;; mov rd, #0` (T32: neither move touches the flags).
     (CSet (cond Cond) (rd WritableReg))
 
     ;; Bitfield clear: `bfc rd, #lsb, #width`.

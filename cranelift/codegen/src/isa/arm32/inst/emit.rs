@@ -29,7 +29,13 @@ impl EmitInfo {
         Self {
             shared_flags,
             isa_flags,
-            mode,
+            // Thumb code uses the 16-bit encodings wherever they behave the
+            // same as the 32-bit ones.
+            mode: if mode.is_t32() {
+                asm::Mode::T32Narrow
+            } else {
+                mode
+            },
         }
     }
 }
@@ -45,6 +51,22 @@ pub struct EmitState {
     post_call_debug_tag_offset: Option<CodeOffset>,
     /// The AAPCS-VFP layout of this function's own float arguments.
     vfp_args: VfpArgs,
+    /// Whether the condition flags may hold a value that a later instruction
+    /// of the current block still reads (see [`Inst::sets_live_flags`]).
+    ///
+    /// Thumb code uses the 16-bit data-processing encodings (`movs`, `adds`,
+    /// ...) for instructions that do not ask for flags, because those
+    /// encodings clobber NZCV. That is only correct while no flag value is
+    /// live. The register allocator and the lowering never keep a flag value
+    /// across a block boundary (a flag consumer is in the block of its
+    /// producer), but the lowering may emit arbitrary instructions between a
+    /// producer and its consumers (operands of a `select`, ...), and
+    /// regalloc may insert moves and spills there. So every flag producer
+    /// sets this, and it is only cleared when the next block starts:
+    /// instructions that clobber flags are used in a block only before its
+    /// first flag producer. Consumers do not clear it, since a producer can
+    /// have several of them (the two halves of an `i64` select).
+    flags_live: bool,
 }
 
 impl MachInstEmitState<Inst> for EmitState {
@@ -58,7 +80,13 @@ impl MachInstEmitState<Inst> for EmitState {
             frame_layout: abi.frame_layout().clone(),
             post_call_debug_tag_offset: None,
             vfp_args: VfpArgs::from_params(&abi.signature().params),
+            flags_live: false,
         }
+    }
+
+    fn on_new_block(&mut self) {
+        // Flag values never live across a block boundary.
+        self.flags_live = false;
     }
 
     fn stack_map_emitter(&mut self) -> &mut StackMapEmitter<Inst> {
@@ -127,7 +155,7 @@ fn bytes_of(mode: asm::Mode, inst: impl asm::Encode) -> SmallVec<[u8; 4]> {
 /// that is executed conditionally. A32 has a condition field in every
 /// instruction, so nothing is needed there.
 fn put_it(sink: &mut MachBuffers<Inst>, mode: asm::Mode, cond: asm::Cond) {
-    if mode == asm::Mode::T32 {
+    if mode.is_t32() {
         put(sink, mode, asm::branch::It::new(cond));
     }
 }
@@ -142,26 +170,26 @@ fn put_cond<I: asm::Encode>(
     inst: impl FnOnce(asm::Cond) -> I,
 ) {
     put_it(sink, mode, cond);
-    let inline_cond = match mode {
-        asm::Mode::A32 => cond,
-        asm::Mode::T32 => asm::Cond::Al,
+    let inline_cond = match mode.isa() {
+        asm::Isa::A32 => cond,
+        asm::Isa::T32 => asm::Cond::Al,
     };
     put(sink, mode, inst(inline_cond));
 }
 
 /// The label use of an unconditional branch.
 fn branch_use(mode: asm::Mode) -> LabelUse {
-    match mode {
-        asm::Mode::A32 => LabelUse::Branch26,
-        asm::Mode::T32 => LabelUse::T32Branch24,
+    match mode.isa() {
+        asm::Isa::A32 => LabelUse::Branch26,
+        asm::Isa::T32 => LabelUse::T32Branch24,
     }
 }
 
 /// The label use of a conditional branch.
 fn cond_branch_use(mode: asm::Mode) -> LabelUse {
-    match mode {
-        asm::Mode::A32 => LabelUse::Branch26,
-        asm::Mode::T32 => LabelUse::T32BranchCond20,
+    match mode.isa() {
+        asm::Isa::A32 => LabelUse::Branch26,
+        asm::Isa::T32 => LabelUse::T32BranchCond20,
     }
 }
 
@@ -422,7 +450,16 @@ impl MachInstEmit for Inst {
 
     fn emit(&self, sink: &mut MachBuffers<Inst>, emit_info: &Self::Info, state: &mut EmitState) {
         let start = sink.cur_offset();
-        let mode = emit_info.mode;
+        let mut mode = emit_info.mode;
+        // Instructions that don't read the flags and that are emitted as a
+        // single instruction may be encoded by one that clobbers them, if
+        // the flags are dead.
+        if mode == asm::Mode::T32Narrow && self.may_clobber_flags() && !state.flags_live {
+            mode = asm::Mode::T32NarrowFlagsDead;
+        }
+        if self.sets_live_flags() {
+            state.flags_live = true;
+        }
         match self {
             Inst::Nop0 => {}
             Inst::Nop4 => put(sink, mode, asm::dp::Nop),
@@ -784,12 +821,12 @@ impl MachInstEmit for Inst {
             Inst::CSet { cond, rd } => {
                 let rd = machreg_to_gpr(rd.to_reg());
                 let mov = |cond, imm| asm::dp::MovImmCond { cond, rd, imm };
-                match mode {
-                    asm::Mode::A32 => {
+                match mode.isa() {
+                    asm::Isa::A32 => {
                         put(sink, mode, mov(asm::Cond::Al, 0));
                         put(sink, mode, mov(cond.to_asm(), 1));
                     }
-                    asm::Mode::T32 => {
+                    asm::Isa::T32 => {
                         // `ite`: the first move under `cond`, the second
                         // under its inverse.
                         put(sink, mode, asm::branch::It::ite(cond.to_asm()));
@@ -1548,9 +1585,9 @@ impl MachInstEmit for Inst {
             Inst::ReturnCall { info, vfp } => {
                 emit_return_call_common_sequence(sink, emit_info, state, info, *vfp, None);
                 // A plain branch (with the call's relocation) to the callee.
-                let reloc = match mode {
-                    asm::Mode::A32 => Reloc::Arm32Call,
-                    asm::Mode::T32 => Reloc::Arm32ThumbCall,
+                let reloc = match mode.isa() {
+                    asm::Isa::A32 => Reloc::Arm32Call,
+                    asm::Isa::T32 => Reloc::Arm32ThumbCall,
                 };
                 sink.add_reloc(reloc, &info.dest, 0);
                 put(sink, mode, asm::branch::B { offset: 0 });
@@ -1589,13 +1626,13 @@ impl MachInstEmit for Inst {
                     },
                 );
                 put_it(sink, mode, Cond::Lo.to_asm());
-                let reloc = match mode {
-                    asm::Mode::A32 => Reloc::Arm32Call,
-                    asm::Mode::T32 => Reloc::Arm32ThumbCall,
+                let reloc = match mode.isa() {
+                    asm::Isa::A32 => Reloc::Arm32Call,
+                    asm::Isa::T32 => Reloc::Arm32ThumbCall,
                 };
                 sink.add_reloc(reloc, &**handler, 0);
-                match mode {
-                    asm::Mode::A32 => put(
+                match mode.isa() {
+                    asm::Isa::A32 => put(
                         sink,
                         mode,
                         asm::branch::BCond {
@@ -1603,15 +1640,15 @@ impl MachInstEmit for Inst {
                             offset: 0,
                         },
                     ),
-                    asm::Mode::T32 => put(sink, mode, asm::branch::B { offset: 0 }),
+                    asm::Isa::T32 => put(sink, mode, asm::branch::B { offset: 0 }),
                 }
             }
             Inst::LabelAddress { dst, label } => {
                 let rd = machreg_to_gpr(dst.to_reg());
                 let cur = sink.cur_offset();
-                let kind = match mode {
-                    asm::Mode::A32 => LabelUse::A32LabelAddress,
-                    asm::Mode::T32 => LabelUse::T32LabelAddress,
+                let kind = match mode.isa() {
+                    asm::Isa::A32 => LabelUse::A32LabelAddress,
+                    asm::Isa::T32 => LabelUse::T32LabelAddress,
                 };
                 sink.use_label_at_offset(cur, *label, kind);
                 put(sink, mode, asm::mov::Movw { rd, imm16: 0 });
@@ -1620,9 +1657,9 @@ impl MachInstEmit for Inst {
             }
             Inst::Call { info, vfp } => {
                 emit_vfp_pack(sink, mode, *vfp);
-                let reloc = match mode {
-                    asm::Mode::A32 => Reloc::Arm32Call,
-                    asm::Mode::T32 => Reloc::Arm32ThumbCall,
+                let reloc = match mode.isa() {
+                    asm::Isa::A32 => Reloc::Arm32Call,
+                    asm::Isa::T32 => Reloc::Arm32ThumbCall,
                 };
                 sink.add_reloc(reloc, &info.dest, 0);
                 put(sink, mode, asm::branch::Bl { offset: 0 });
@@ -1636,8 +1673,8 @@ impl MachInstEmit for Inst {
             }
             Inst::LoadExtName { rd, name, offset } => {
                 let rd = machreg_to_gpr(rd.to_reg());
-                match mode {
-                    asm::Mode::A32 => {
+                match mode.isa() {
+                    asm::Isa::A32 => {
                         // `ldr rd, [pc]` reads `pc` as this instruction's
                         // address + 8, i.e. the inline literal placed two
                         // slots ahead.
@@ -1656,7 +1693,7 @@ impl MachInstEmit for Inst {
                         // the offset is 0).
                         put(sink, mode, asm::branch::B { offset: 0 });
                     }
-                    asm::Mode::T32 => {
+                    asm::Isa::T32 => {
                         // The base of a T32 `ldr` (literal) is `Align(pc, 4)`
                         // with `pc` = this instruction's address + 4: make
                         // the `ldr` 4-byte aligned (functions are) so the
@@ -1679,9 +1716,9 @@ impl MachInstEmit for Inst {
 
             Inst::LoadExtNameNear { rd, name } => {
                 let rd = machreg_to_gpr(rd.to_reg());
-                let reloc = match mode {
-                    asm::Mode::A32 => Reloc::Arm32PCRelAddr,
-                    asm::Mode::T32 => Reloc::Arm32ThumbPCRelAddr,
+                let reloc = match mode.isa() {
+                    asm::Isa::A32 => Reloc::Arm32PCRelAddr,
+                    asm::Isa::T32 => Reloc::Arm32ThumbPCRelAddr,
                 };
                 sink.add_reloc(reloc, &**name, 0);
                 put(sink, mode, asm::mov::Movw { rd, imm16: 0 });
@@ -1759,8 +1796,8 @@ impl MachInstEmit for Inst {
                     },
                 );
 
-                match mode {
-                    asm::Mode::A32 => {
+                match mode.isa() {
+                    asm::Isa::A32 => {
                         // Jump into the inline table: `pc` reads as this
                         // instruction's address + 8, so the table begins one
                         // slot after the filler.
@@ -1786,7 +1823,7 @@ impl MachInstEmit for Inst {
                             put(sink, mode, asm::branch::B { offset: 0 });
                         }
                     }
-                    asm::Mode::T32 => {
+                    asm::Isa::T32 => {
                         // `tbh [pc, index, lsl #1]` reads a halfword from the
                         // table right after it and branches forward by that
                         // many halfwords from the table start (= this
@@ -2523,12 +2560,12 @@ fn emit_atomic_rmw64(
             dp(sink, MOV, false, nl, Gpr(0), op_lo); // nl = operand (default)
             dp(sink, MOV, false, nh, Gpr(0), op_hi);
             // nl = rd_lo if cond; nh = rd_hi if cond
-            if mode == asm::Mode::T32 {
+            if mode.is_t32() {
                 put(sink, mode, asm::branch::It::itt(cond.to_asm()));
             }
-            let cond_in_inst = match mode {
-                asm::Mode::A32 => cond.to_asm(),
-                asm::Mode::T32 => asm::Cond::Al,
+            let cond_in_inst = match mode.isa() {
+                asm::Isa::A32 => cond.to_asm(),
+                asm::Isa::T32 => asm::Cond::Al,
             };
             put(
                 sink,

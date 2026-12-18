@@ -23,14 +23,14 @@ block0(v0: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   mov.w r1, #7
-;   cmp.w r1, #0
-;   bne.w #0xe
+;   movs r1, #7
+;   cmp r1, #0
+;   bne.w #0xa
 ;   udf #0 ; trap: int_divz
 ;   eor r2, r0, #0x80000000
 ;   add.w r3, r1, #1
-;   orrs.w r2, r2, r3
-;   bne.w #0x20
+;   orrs r2, r3
+;   bne.w #0x1a
 ;   udf #0 ; trap: int_ovf
 ;   sdiv r0, r0, r1
 ;   bx lr

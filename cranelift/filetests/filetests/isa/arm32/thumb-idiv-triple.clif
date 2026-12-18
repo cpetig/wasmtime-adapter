@@ -17,8 +17,8 @@ block0(v0: i32, v1: i32):
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   cmp.w r1, #0
-;   bne.w #0xa
+;   cmp r1, #0
+;   bne.w #8
 ;   udf #0 ; trap: int_divz
 ;   udiv r0, r0, r1
 ;   bx lr
