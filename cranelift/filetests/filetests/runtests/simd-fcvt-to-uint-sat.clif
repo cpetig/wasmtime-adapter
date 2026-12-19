@@ -14,6 +14,8 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+target armv7 has_idiv
+target armv7 thumb_mode has_idiv
 
 function %fcvt_to_uint_sat(f32x4) -> i32x4 {
 block0(v0:f32x4):
