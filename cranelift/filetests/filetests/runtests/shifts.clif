@@ -22,6 +22,9 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+target armv7 has_idiv
+target armv7 thumb_mode has_idiv
+target armv7 thumb_mode has_idiv has_fp64=false
 
 function %ishl_i64_i64(i64, i64) -> i64 {
 block0(v0: i64, v1: i64):

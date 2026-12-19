@@ -9,6 +9,9 @@ target pulley32
 target pulley64
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv
+target armv7 thumb_mode has_idiv
+target armv7 thumb_mode has_idiv has_fp64=false
 
 function %ishl_const_select_i32_9_1(i8) -> i32 {
 block0(v0: i8):

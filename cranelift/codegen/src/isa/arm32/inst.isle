@@ -1245,6 +1245,13 @@
 
 ;; Shift/rotate by a register amount. The amount is masked to 0..31 to match
 ;; Cranelift's modulo-width semantics.
+;; The amount of an i8/i16 shift, modulo the width.
+(decl narrow_shift_amount (Type Value) Reg)
+(rule (narrow_shift_amount ty amount)
+  (alu_rr_imm (ALUOp.And) (shift_amount amount) (u32_sub (ty_bits ty) 1)))
+(decl narrow_shift_imm (Type u64) u64)
+(rule (narrow_shift_imm ty n) (u64_and n (u64_sub (ty_bits_u64 ty) 1)))
+
 (decl shift_reg (ShiftOp Reg Value) Reg)
 (rule (shift_reg op rm amount)
   (let ((masked Reg (alu_rr_imm (ALUOp.And) (shift_amount amount) 31))
