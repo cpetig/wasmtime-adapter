@@ -931,7 +931,12 @@ impl MachInstEmit for Inst {
                     },
                 );
             }
-            Inst::ExtRR { op, rd, rm } => {
+            Inst::ExtRR {
+                op,
+                rd,
+                rm,
+                rotation,
+            } => {
                 let rd = machreg_to_gpr(rd.to_reg());
                 let rm = machreg_to_gpr(*rm);
                 put(
@@ -941,7 +946,7 @@ impl MachInstEmit for Inst {
                         op: op.to_asm(),
                         rd,
                         rm,
-                        rotation: 0,
+                        rotation: *rotation,
                     },
                 );
             }
@@ -1056,7 +1061,13 @@ impl MachInstEmit for Inst {
                     },
                 );
             }
-            Inst::ExtAdd { op, rd, rn, rm } => {
+            Inst::ExtAdd {
+                op,
+                rd,
+                rn,
+                rm,
+                rotation,
+            } => {
                 let rd = machreg_to_gpr(rd.to_reg());
                 let rn = machreg_to_gpr(*rn);
                 let rm = machreg_to_gpr(*rm);
@@ -1068,7 +1079,7 @@ impl MachInstEmit for Inst {
                         rd,
                         rn,
                         rm,
-                        rotation: 0,
+                        rotation: *rotation,
                     },
                 );
             }
@@ -1093,7 +1104,13 @@ impl MachInstEmit for Inst {
                 let rm = machreg_to_gpr(*rm);
                 put(sink, mode, asm::bits::Sel { rd, rn, rm });
             }
-            Inst::Pkh { op, rd, rn, rm } => {
+            Inst::Pkh {
+                op,
+                rd,
+                rn,
+                rm,
+                shift,
+            } => {
                 let rd = machreg_to_gpr(rd.to_reg());
                 let rn = machreg_to_gpr(*rn);
                 let rm = machreg_to_gpr(*rm);
@@ -1105,7 +1122,7 @@ impl MachInstEmit for Inst {
                         rd,
                         rn,
                         rm,
-                        shift: 0,
+                        shift: *shift,
                     },
                 );
             }

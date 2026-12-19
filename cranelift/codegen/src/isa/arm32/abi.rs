@@ -206,6 +206,7 @@ impl ABIMachineSpec for Arm32MachineDeps {
             op,
             rd: to_reg,
             rm: from_reg,
+            rotation: 0,
         }
     }
 

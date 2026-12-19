@@ -273,7 +273,7 @@
     ;; A single-operand bit operation (`clz`/`rev`/`rev16`/`rbit`).
     (BitRR (op BitOp) (rd WritableReg) (rm Reg))
     ;; A sign/zero extension (`sxtb`/`sxth`/`uxtb`/`uxth`).
-    (ExtRR (op ExtOp) (rd WritableReg) (rm Reg))
+    (ExtRR (op ExtOp) (rd WritableReg) (rm Reg) (rotation u8))
 
     ;; A conditional select, emitted as `mov rd, rm; mov<cond> rd, rn`.
     (CSel (cond Cond) (rd WritableReg) (rn Reg) (rm Reg))
@@ -297,7 +297,7 @@
     (ParAlu (op ParAluOp) (rd WritableReg) (rn Reg) (rm Reg))
 
     ;; A sign/zero extend-and-add (`op rd, rn, rm`).
-    (ExtAdd (op ExtAddOp) (rd WritableReg) (rn Reg) (rm Reg))
+    (ExtAdd (op ExtAddOp) (rd WritableReg) (rn Reg) (rm Reg) (rotation u8))
 
     ;; A DSP multiply producing a single 32-bit result.
     (DspMul3 (op DspMul3Op) (rd WritableReg) (rn Reg) (rm Reg))
@@ -305,7 +305,7 @@
     ;; Byte-wise select using the GE flags (`sel rd, rn, rm`).
     (Sel (rd WritableReg) (rn Reg) (rm Reg))
     ;; Halfword pack (`pkhbt`/`pkhtb rd, rn, rm`).
-    (Pkh (op PkhOp) (rd WritableReg) (rn Reg) (rm Reg))
+    (Pkh (op PkhOp) (rd WritableReg) (rn Reg) (rm Reg) (shift u8))
 
     ;; A permanently-undefined instruction used to encode a trap.
     (Udf (code TrapCode))
@@ -612,7 +612,7 @@
 (decl ext_rr (ExtOp Reg) Reg)
 (rule (ext_rr op rm)
   (let ((rd WritableReg (temp_writable_reg $I32))
-        (_ Unit (emit (MInst.ExtRR op rd rm))))
+        (_ Unit (emit (MInst.ExtRR op rd rm 0))))
     rd))
 
 ;; Widen a narrow (i8/i16) value in a register to 32 bits, sign- or
@@ -1242,7 +1242,7 @@
 (rule 1 (replicate_narrow $I16 x)
   (if-let true (use_dsp))
   (let ((rd WritableReg (temp_writable_reg $I32))
-        (_ Unit (emit (MInst.Pkh (PkhOp.Pkhbt) rd x (gen_shift_imm (ShiftOp.Lsl) x 16)))))
+        (_ Unit (emit (MInst.Pkh (PkhOp.Pkhbt) rd x x 16))))
     rd))
 (rule (replicate_narrow $I16 x)
   (mul (ext_rr (ExtOp.Uxth) x) (gen_constant 0x00010001)))

@@ -492,6 +492,14 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
     }
 }
 
+/// The `, ror #n` suffix of an extend's operand (empty for no rotation).
+fn ror_suffix(rotation: u8) -> String {
+    match rotation {
+        0 => String::new(),
+        n => alloc::format!(", ror #{n}"),
+    }
+}
+
 impl Inst {
     /// Whether this instruction is emitted as exactly one instruction that
     /// neither reads nor needs to preserve the condition flags, and that the
@@ -807,8 +815,14 @@ impl Inst {
             Inst::BitRR { op, rd, rm } => {
                 alloc::format!("{} {}, {}", op.name(), r(rd.to_reg()), r(*rm))
             }
-            Inst::ExtRR { op, rd, rm } => {
-                alloc::format!("{} {}, {}", op.name(), r(rd.to_reg()), r(*rm))
+            Inst::ExtRR {
+                op,
+                rd,
+                rm,
+                rotation,
+            } => {
+                let ror = ror_suffix(*rotation);
+                alloc::format!("{} {}, {}{ror}", op.name(), r(rd.to_reg()), r(*rm))
             }
             Inst::CSet { cond, rd } => {
                 let rd = r(rd.to_reg());
@@ -845,8 +859,21 @@ impl Inst {
             Inst::ParAlu { op, rd, rn, rm } => {
                 alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))
             }
-            Inst::ExtAdd { op, rd, rn, rm } => {
-                alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))
+            Inst::ExtAdd {
+                op,
+                rd,
+                rn,
+                rm,
+                rotation,
+            } => {
+                let ror = ror_suffix(*rotation);
+                alloc::format!(
+                    "{} {}, {}, {}{ror}",
+                    op.name(),
+                    r(rd.to_reg()),
+                    r(*rn),
+                    r(*rm)
+                )
             }
             Inst::DspMul3 { op, rd, rn, rm } => {
                 alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))
@@ -854,8 +881,27 @@ impl Inst {
             Inst::Sel { rd, rn, rm } => {
                 alloc::format!("sel {}, {}, {}", r(rd.to_reg()), r(*rn), r(*rm))
             }
-            Inst::Pkh { op, rd, rn, rm } => {
-                alloc::format!("{} {}, {}, {}", op.name(), r(rd.to_reg()), r(*rn), r(*rm))
+            Inst::Pkh {
+                op,
+                rd,
+                rn,
+                rm,
+                shift,
+            } => {
+                // `pkhtb` without a shift is `asr #32`.
+                let sh = match (op, shift) {
+                    (PkhOp::Pkhbt, 0) => String::new(),
+                    (PkhOp::Pkhbt, n) => alloc::format!(", lsl #{n}"),
+                    (PkhOp::Pkhtb, 0) => String::from(", asr #32"),
+                    (PkhOp::Pkhtb, n) => alloc::format!(", asr #{n}"),
+                };
+                alloc::format!(
+                    "{} {}, {}, {}{sh}",
+                    op.name(),
+                    r(rd.to_reg()),
+                    r(*rn),
+                    r(*rm)
+                )
             }
             Inst::Udf { code } => alloc::format!("udf ; {code}"),
             Inst::TrapIf { cond, code } => {
