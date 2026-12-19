@@ -2117,27 +2117,33 @@ pub fn translate_operator(
         }
         Operator::F32x4Add | Operator::F64x2Add => {
             let (a, b) = pop2_with_bitcast(environ, type_of(op), builder);
-            environ.stacks.push1(builder.ins().fadd(a, b))
+            let result = environ.translate_fadd(builder, a, b);
+            environ.stacks.push1(result)
         }
         Operator::F32x4Sub | Operator::F64x2Sub => {
             let (a, b) = pop2_with_bitcast(environ, type_of(op), builder);
-            environ.stacks.push1(builder.ins().fsub(a, b))
+            let result = environ.translate_fsub(builder, a, b);
+            environ.stacks.push1(result)
         }
         Operator::F32x4Mul | Operator::F64x2Mul => {
             let (a, b) = pop2_with_bitcast(environ, type_of(op), builder);
-            environ.stacks.push1(builder.ins().fmul(a, b))
+            let result = environ.translate_fmul(builder, a, b);
+            environ.stacks.push1(result)
         }
         Operator::F32x4Div | Operator::F64x2Div => {
             let (a, b) = pop2_with_bitcast(environ, type_of(op), builder);
-            environ.stacks.push1(builder.ins().fdiv(a, b))
+            let result = environ.translate_fdiv(builder, a, b);
+            environ.stacks.push1(result)
         }
         Operator::F32x4Max | Operator::F64x2Max => {
             let (a, b) = pop2_with_bitcast(environ, type_of(op), builder);
-            environ.stacks.push1(builder.ins().fmax(a, b))
+            let result = environ.translate_fmax(builder, a, b);
+            environ.stacks.push1(result)
         }
         Operator::F32x4Min | Operator::F64x2Min => {
             let (a, b) = pop2_with_bitcast(environ, type_of(op), builder);
-            environ.stacks.push1(builder.ins().fmin(a, b))
+            let result = environ.translate_fmin(builder, a, b);
+            environ.stacks.push1(result)
         }
         Operator::F32x4PMax | Operator::F64x2PMax => {
             // Note the careful ordering here with respect to `fcmp` and
@@ -2148,7 +2154,7 @@ pub fn translate_operator(
             //      * Else return z1.
             let ty = type_of(op);
             let (a, b) = pop2_with_bitcast(environ, ty, builder);
-            let cmp = builder.ins().fcmp(FloatCC::LessThan, a, b);
+            let cmp = environ.translate_vector_fcmp(builder, FloatCC::LessThan, a, b);
             let cmp = optionally_bitcast_vector(cmp, ty, builder);
             environ.stacks.push1(builder.ins().bitselect(cmp, b, a))
         }
@@ -2160,13 +2166,14 @@ pub fn translate_operator(
             //      * Else return z1.
             let ty = type_of(op);
             let (a, b) = pop2_with_bitcast(environ, ty, builder);
-            let cmp = builder.ins().fcmp(FloatCC::LessThan, b, a);
+            let cmp = environ.translate_vector_fcmp(builder, FloatCC::LessThan, b, a);
             let cmp = optionally_bitcast_vector(cmp, ty, builder);
             environ.stacks.push1(builder.ins().bitselect(cmp, b, a))
         }
         Operator::F32x4Sqrt | Operator::F64x2Sqrt => {
             let a = pop1_with_bitcast(environ, type_of(op), builder);
-            environ.stacks.push1(builder.ins().sqrt(a))
+            let result = environ.translate_sqrt(builder, a);
+            environ.stacks.push1(result)
         }
         Operator::F32x4Neg | Operator::F64x2Neg => {
             let a = pop1_with_bitcast(environ, type_of(op), builder);
@@ -2184,33 +2191,41 @@ pub fn translate_operator(
             let a = pop1_with_bitcast(environ, I32X4, builder);
             environ.stacks.push1(builder.ins().fcvt_from_uint(F32X4, a))
         }
-        Operator::F64x2ConvertLowI32x4S => {
+        Operator::F64x2ConvertLowI32x4S | Operator::F64x2ConvertLowI32x4U => {
+            let signed = matches!(op, Operator::F64x2ConvertLowI32x4S);
             let a = pop1_with_bitcast(environ, I32X4, builder);
-            let widened_a = builder.ins().swiden_low(a);
-            environ
-                .stacks
-                .push1(builder.ins().fcvt_from_sint(F64X2, widened_a));
-        }
-        Operator::F64x2ConvertLowI32x4U => {
-            let a = pop1_with_bitcast(environ, I32X4, builder);
-            let widened_a = builder.ins().uwiden_low(a);
-            environ
-                .stacks
-                .push1(builder.ins().fcvt_from_uint(F64X2, widened_a));
+            let result = environ.translate_f64x2_convert_low_i32x4(builder, signed, a);
+            environ.stacks.push1(result);
         }
         Operator::F64x2PromoteLowF32x4 => {
             let a = pop1_with_bitcast(environ, F32X4, builder);
-            environ.stacks.push1(builder.ins().fvpromote_low(a));
+            let result = environ.translate_fvpromote_low(builder, a);
+            environ.stacks.push1(result);
         }
         Operator::F32x4DemoteF64x2Zero => {
             let a = pop1_with_bitcast(environ, F64X2, builder);
-            environ.stacks.push1(builder.ins().fvdemote(a));
+            let result = environ.translate_fvdemote(builder, a);
+            environ.stacks.push1(result);
         }
         Operator::I32x4TruncSatF32x4S => {
             let a = pop1_with_bitcast(environ, F32X4, builder);
             environ
                 .stacks
                 .push1(builder.ins().fcvt_to_sint_sat(I32X4, a))
+        }
+        Operator::I32x4TruncSatF64x2SZero
+        | Operator::I32x4RelaxedTruncF64x2SZero
+        | Operator::I32x4TruncSatF64x2UZero
+        | Operator::I32x4RelaxedTruncF64x2UZero
+            if !environ.isa().has_native_f64() =>
+        {
+            let signed = matches!(
+                op,
+                Operator::I32x4TruncSatF64x2SZero | Operator::I32x4RelaxedTruncF64x2SZero
+            );
+            let a = pop1_with_bitcast(environ, F64X2, builder);
+            let result = environ.translate_soft_i32x4_trunc_sat_f64x2_zero(builder, signed, a);
+            environ.stacks.push1(result);
         }
         Operator::I32x4TruncSatF64x2SZero => {
             let a = pop1_with_bitcast(environ, F64X2, builder);
@@ -2500,39 +2515,37 @@ pub fn translate_operator(
         Operator::F32x4RelaxedMax | Operator::F64x2RelaxedMax => {
             let ty = type_of(op);
             let (a, b) = pop2_with_bitcast(environ, ty, builder);
-            environ.stacks.push1(
-                if environ.relaxed_simd_deterministic() || !environ.is_x86() {
-                    // Deterministic semantics match the `fmax` instruction, or
-                    // the `fAAxBB.max` wasm instruction.
-                    builder.ins().fmax(a, b)
-                } else {
-                    // Note that this matches the `pmax` translation which has
-                    // careful ordering of its operands to trigger
-                    // pattern-matches in the x86 backend.
-                    let cmp = builder.ins().fcmp(FloatCC::LessThan, a, b);
-                    let cmp = optionally_bitcast_vector(cmp, ty, builder);
-                    builder.ins().bitselect(cmp, b, a)
-                },
-            )
+            let result = if environ.relaxed_simd_deterministic() || !environ.is_x86() {
+                // Deterministic semantics match the `fmax` instruction, or
+                // the `fAAxBB.max` wasm instruction.
+                environ.translate_fmax(builder, a, b)
+            } else {
+                // Note that this matches the `pmax` translation which has
+                // careful ordering of its operands to trigger
+                // pattern-matches in the x86 backend.
+                let cmp = builder.ins().fcmp(FloatCC::LessThan, a, b);
+                let cmp = optionally_bitcast_vector(cmp, ty, builder);
+                builder.ins().bitselect(cmp, b, a)
+            };
+            environ.stacks.push1(result)
         }
 
         Operator::F32x4RelaxedMin | Operator::F64x2RelaxedMin => {
             let ty = type_of(op);
             let (a, b) = pop2_with_bitcast(environ, ty, builder);
-            environ.stacks.push1(
-                if environ.relaxed_simd_deterministic() || !environ.is_x86() {
-                    // Deterministic semantics match the `fmin` instruction, or
-                    // the `fAAxBB.min` wasm instruction.
-                    builder.ins().fmin(a, b)
-                } else {
-                    // Note that this matches the `pmin` translation which has
-                    // careful ordering of its operands to trigger
-                    // pattern-matches in the x86 backend.
-                    let cmp = builder.ins().fcmp(FloatCC::LessThan, b, a);
-                    let cmp = optionally_bitcast_vector(cmp, ty, builder);
-                    builder.ins().bitselect(cmp, b, a)
-                },
-            );
+            let result = if environ.relaxed_simd_deterministic() || !environ.is_x86() {
+                // Deterministic semantics match the `fmin` instruction, or
+                // the `fAAxBB.min` wasm instruction.
+                environ.translate_fmin(builder, a, b)
+            } else {
+                // Note that this matches the `pmin` translation which has
+                // careful ordering of its operands to trigger
+                // pattern-matches in the x86 backend.
+                let cmp = builder.ins().fcmp(FloatCC::LessThan, b, a);
+                let cmp = optionally_bitcast_vector(cmp, ty, builder);
+                builder.ins().bitselect(cmp, b, a)
+            };
+            environ.stacks.push1(result);
         }
 
         Operator::I8x16RelaxedSwizzle => {
@@ -4196,8 +4209,8 @@ fn translate_vector_fcmp(
     let (a, b) = env.stacks.pop2();
     let bitcast_a = optionally_bitcast_vector(a, needed_type, builder);
     let bitcast_b = optionally_bitcast_vector(b, needed_type, builder);
-    env.stacks
-        .push1(builder.ins().fcmp(cc, bitcast_a, bitcast_b))
+    let result = env.translate_vector_fcmp(builder, cc, bitcast_a, bitcast_b);
+    env.stacks.push1(result)
 }
 
 fn translate_br_if(
