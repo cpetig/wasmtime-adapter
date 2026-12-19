@@ -361,6 +361,19 @@
     (FpuRRR (op FpuOp3) (size FpuSize) (rd WritableReg) (rn Reg) (rm Reg))
     ;; A two-register VFP op (`vmov`/`vneg`/`vabs`/`vsqrt`).
     (FpuRR (op FpuOp2) (size FpuSize) (rd WritableReg) (rm Reg))
+    ;; Two `f32` lanes at once: the op on the low S halves of the D registers,
+    ;; then on the high S halves.
+    (FpuRRRPair (op FpuOp3) (rd WritableReg) (rn Reg) (rm Reg))
+    (FpuRRPair (op FpuOp2) (rd WritableReg) (rm Reg))
+    ;; Two lanes at once: `vcvt` between i32 and f32 (to the integer
+    ;; `to_int`, else from it) of each S half.
+    (VcvtPair (to_int bool) (signed bool) (rd WritableReg) (rm Reg))
+    ;; `vmov.f32` of the high S half of `rm` into the low S half of `rd`.
+    (FpuMovHiLo (rd WritableReg) (rm Reg))
+    ;; `vmov.f32` of the low S half of `rn` into the high S half of `rd`.
+    ;; `rd` starts as `ri` (it is modified in place, so they get the same
+    ;; register).
+    (FpuInsHi (rd WritableReg) (ri Reg) (rn Reg))
     ;; A VFP load (`vldr`).
     (FpuLoad (size FpuSize) (rd WritableReg) (mem AMode))
     ;; A VFP store (`vstr`).
@@ -1645,3 +1658,182 @@
   (let ((rd WritableReg (temp_writable_reg $I32))
         (_ Unit (emit (MInst.CSet cond rd))))
     rd))
+
+;;;; Float lanes ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; An f32x4 is two D registers of two f32 lanes each: lanes 0 and 2 are the
+;; low S halves, which are also the D registers seen as an `f32`. An f64x2 is
+;; two D registers of one lane each.
+
+;; A VFP op on both f32 lanes of D registers.
+(decl fpu_rrr_pair (FpuOp3 Reg Reg) Reg)
+(rule (fpu_rrr_pair op rn rm)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.FpuRRRPair op rd rn rm))))
+    rd))
+(decl fpu_rr_pair (FpuOp2 Reg) Reg)
+(rule (fpu_rr_pair op rm)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.FpuRRPair op rd rm))))
+    rd))
+
+;; The high f32 lane of a D register, as an `f32`.
+(decl f32_hi (Reg) Reg)
+(rule (f32_hi rm)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.FpuMovHiLo rd rm))))
+    rd))
+
+;; A D register of two f32 lanes, from two `f32`s.
+(decl f32_pair (Reg Reg) Reg)
+(rule (f32_pair lo hi)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.FpuInsHi rd lo hi))))
+    rd))
+
+;; Lane `n` of an f32x4, as an `f32`.
+(decl f32x4_lane (ValueRegs u8) Reg)
+(rule (f32x4_lane v 0) (vr_lo v))
+(rule (f32x4_lane v 1) (f32_hi (vr_lo v)))
+(rule (f32x4_lane v 2) (vr_hi v))
+(rule (f32x4_lane v 3) (f32_hi (vr_hi v)))
+
+;; An f32x4 from four `f32`s.
+(decl f32x4_from_lanes (Reg Reg Reg Reg) ValueRegs)
+(rule (f32x4_from_lanes a b c d)
+  (value_regs (f32_pair a b) (f32_pair c d)))
+
+(decl f32x4_rrr (FpuOp3 Value Value) ValueRegs)
+(rule (f32x4_rrr op x y)
+  (let ((a ValueRegs (put_in_regs x))
+        (b ValueRegs (put_in_regs y)))
+    (value_regs (fpu_rrr_pair op (vr_lo a) (vr_lo b))
+                (fpu_rrr_pair op (vr_hi a) (vr_hi b)))))
+(decl f32x4_rr (FpuOp2 Value) ValueRegs)
+(rule (f32x4_rr op x)
+  (let ((a ValueRegs (put_in_regs x)))
+    (value_regs (fpu_rr_pair op (vr_lo a)) (fpu_rr_pair op (vr_hi a)))))
+
+(decl f64x2_rrr (FpuOp3 Value Value) ValueRegs)
+(rule (f64x2_rrr op x y)
+  (let ((a ValueRegs (put_in_regs x))
+        (b ValueRegs (put_in_regs y)))
+    (value_regs (fpu_rrr op (FpuSize.F64) (vr_lo a) (vr_lo b))
+                (fpu_rrr op (FpuSize.F64) (vr_hi a) (vr_hi b)))))
+(decl f64x2_rr (FpuOp2 Value) ValueRegs)
+(rule (f64x2_rr op x)
+  (let ((a ValueRegs (put_in_regs x)))
+    (value_regs (fpu_rr op (FpuSize.F64) (vr_lo a))
+                (fpu_rr op (FpuSize.F64) (vr_hi a)))))
+
+(decl f32x4_minmax (bool Value Value) ValueRegs)
+(rule (f32x4_minmax is_max x y)
+  (let ((a ValueRegs (put_in_regs x))
+        (b ValueRegs (put_in_regs y)))
+    (f32x4_from_lanes
+      (gen_fminmax is_max (FpuSize.F32) (f32x4_lane a 0) (f32x4_lane b 0))
+      (gen_fminmax is_max (FpuSize.F32) (f32x4_lane a 1) (f32x4_lane b 1))
+      (gen_fminmax is_max (FpuSize.F32) (f32x4_lane a 2) (f32x4_lane b 2))
+      (gen_fminmax is_max (FpuSize.F32) (f32x4_lane a 3) (f32x4_lane b 3)))))
+(decl f64x2_minmax (bool Value Value) ValueRegs)
+(rule (f64x2_minmax is_max x y)
+  (let ((a ValueRegs (put_in_regs x))
+        (b ValueRegs (put_in_regs y)))
+    (value_regs (gen_fminmax is_max (FpuSize.F64) (vr_lo a) (vr_lo b))
+                (gen_fminmax is_max (FpuSize.F64) (vr_hi a) (vr_hi b)))))
+
+;; A float comparison as 1 (true) or 0.
+(decl fcmp_bool (FloatCC FpuSize Reg Reg) Reg)
+(rule 1 (fcmp_bool (FloatCC.OrderedNotEqual) size a b) (gen_fcmp_one size a b))
+(rule 1 (fcmp_bool (FloatCC.UnorderedOrEqual) size a b) (gen_fcmp_ueq size a b))
+(rule (fcmp_bool cc size a b)
+  (let ((_ Unit (emit_side_effect (vcmp size a b))))
+    (csetv (cond_from_floatcc cc))))
+
+;; A float comparison as all ones (true) or 0.
+(decl fcmp_mask (FloatCC FpuSize Reg Reg) Reg)
+(rule (fcmp_mask cc size a b) (rsb_imm (fcmp_bool cc size a b) 0))
+
+(decl f32x4_fcmp (FloatCC Value Value) ValueRegs)
+(rule (f32x4_fcmp cc x y)
+  (let ((a ValueRegs (put_in_regs x))
+        (b ValueRegs (put_in_regs y))
+        (m0 Reg (fcmp_mask cc (FpuSize.F32) (f32x4_lane a 0) (f32x4_lane b 0)))
+        (m1 Reg (fcmp_mask cc (FpuSize.F32) (f32x4_lane a 1) (f32x4_lane b 1)))
+        (m2 Reg (fcmp_mask cc (FpuSize.F32) (f32x4_lane a 2) (f32x4_lane b 2)))
+        (m3 Reg (fcmp_mask cc (FpuSize.F32) (f32x4_lane a 3) (f32x4_lane b 3))))
+    (value_regs (mov_to_fpu64 (value_regs m0 m1))
+                (mov_to_fpu64 (value_regs m2 m3)))))
+(decl f64x2_fcmp (FloatCC Value Value) ValueRegs)
+(rule (f64x2_fcmp cc x y)
+  (let ((a ValueRegs (put_in_regs x))
+        (b ValueRegs (put_in_regs y))
+        (m0 Reg (fcmp_mask cc (FpuSize.F64) (vr_lo a) (vr_lo b)))
+        (m1 Reg (fcmp_mask cc (FpuSize.F64) (vr_hi a) (vr_hi b))))
+    (value_regs (mov_to_fpu64 (value_regs m0 m0))
+                (mov_to_fpu64 (value_regs m1 m1)))))
+
+;; int -> float of the integer bits in the low S half of a VFP register.
+(decl vcvt_from_int_s (bool FpuSize Reg) Reg)
+(rule (vcvt_from_int_s signed size s)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.VcvtFromInt signed size rd s))))
+    rd))
+
+;; float -> i32, round toward zero, saturating, into the low S half of a VFP
+;; register.
+(decl vcvt_to_int_s (bool FpuSize Reg) Reg)
+(rule (vcvt_to_int_s signed size f)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.VcvtToInt signed size rd f))))
+    rd))
+
+;; i32x4 <-> f32x4: two `vcvt` per D register.
+(decl vcvt_pair (bool bool Reg) Reg)
+(rule (vcvt_pair to_int signed rm)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.VcvtPair to_int signed rd rm))))
+    rd))
+(decl f32x4_from_i32x4 (bool Value) ValueRegs)
+(rule (f32x4_from_i32x4 signed x)
+  (let ((a ValueRegs (put_in_regs x)))
+    (value_regs (vcvt_pair false signed (vr_lo a)) (vcvt_pair false signed (vr_hi a)))))
+(decl i32x4_from_f32x4 (bool Value) ValueRegs)
+(rule (i32x4_from_f32x4 signed x)
+  (let ((a ValueRegs (put_in_regs x)))
+    (value_regs (vcvt_pair true signed (vr_lo a)) (vcvt_pair true signed (vr_hi a)))))
+
+;; f64x2 from the low two i32 lanes.
+(decl f64x2_from_i32x4_low (bool Value) ValueRegs)
+(rule (f64x2_from_i32x4_low signed x)
+  (let ((a ValueRegs (put_in_regs x)))
+    (value_regs (vcvt_from_int_s signed (FpuSize.F64) (f32x4_lane a 0))
+                (vcvt_from_int_s signed (FpuSize.F64) (f32x4_lane a 1)))))
+
+;; The two f64 lanes converted to saturated i32 lanes, and two zero lanes.
+(decl i32x4_from_f64x2_zero (bool Value) ValueRegs)
+(rule (i32x4_from_f64x2_zero signed x)
+  (let ((a ValueRegs (put_in_regs x))
+        (zero Reg (vec_zero_half)))
+    (value_regs (f32_pair (vcvt_to_int_s signed (FpuSize.F64) (vr_lo a))
+                          (vcvt_to_int_s signed (FpuSize.F64) (vr_hi a)))
+                zero)))
+
+;; f64x2 from the low two f32 lanes.
+(decl f64x2_promote_low (Value) ValueRegs)
+(rule (f64x2_promote_low x)
+  (let ((a ValueRegs (put_in_regs x)))
+    (value_regs (vcvt_ff true (f32x4_lane a 0)) (vcvt_ff true (f32x4_lane a 1)))))
+
+;; The two f64 lanes as f32 lanes, and two zero lanes.
+(decl f32x4_demote_zero (Value) ValueRegs)
+(rule (f32x4_demote_zero x)
+  (let ((a ValueRegs (put_in_regs x)))
+    (value_regs (f32_pair (vcvt_ff false (vr_lo a)) (vcvt_ff false (vr_hi a)))
+                (vec_zero_half))))
+
+;; A D register of zeros.
+(decl vec_zero_half () Reg)
+(rule (vec_zero_half)
+  (let ((z Reg (gen_constant 0)))
+    (mov_to_fpu64 (value_regs z z))))

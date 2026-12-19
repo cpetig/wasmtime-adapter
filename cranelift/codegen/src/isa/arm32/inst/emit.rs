@@ -1347,6 +1347,94 @@ impl MachInstEmit for Inst {
                     },
                 );
             }
+            Inst::FpuRRRPair { op, rd, rn, rm } => {
+                let (d, n, m) = (vfp_num(rd.to_reg()), vfp_num(*rn), vfp_num(*rm));
+                // Each half only reads its own halves, so `rd` may be `rn`
+                // or `rm`.
+                for half in 0..2 {
+                    put(
+                        sink,
+                        mode,
+                        asm::vfp::Vfp3 {
+                            op: op.to_asm(),
+                            d: FReg::S(SReg(2 * d + half)),
+                            n: FReg::S(SReg(2 * n + half)),
+                            m: FReg::S(SReg(2 * m + half)),
+                        },
+                    );
+                }
+            }
+            Inst::FpuRRPair { op, rd, rm } => {
+                let (d, m) = (vfp_num(rd.to_reg()), vfp_num(*rm));
+                for half in 0..2 {
+                    put(
+                        sink,
+                        mode,
+                        asm::vfp::Vfp2 {
+                            op: op.to_asm(),
+                            d: FReg::S(SReg(2 * d + half)),
+                            m: FReg::S(SReg(2 * m + half)),
+                        },
+                    );
+                }
+            }
+            Inst::VcvtPair {
+                to_int,
+                signed,
+                rd,
+                rm,
+            } => {
+                let (d, m) = (vfp_num(rd.to_reg()), vfp_num(*rm));
+                for half in 0..2 {
+                    let (d, m) = (SReg(2 * d + half), SReg(2 * m + half));
+                    if *to_int {
+                        let m = FReg::S(m);
+                        put(
+                            sink,
+                            mode,
+                            asm::vfp::VcvtToInt {
+                                signed: *signed,
+                                d,
+                                m,
+                            },
+                        );
+                    } else {
+                        let d = FReg::S(d);
+                        put(
+                            sink,
+                            mode,
+                            asm::vfp::VcvtFromInt {
+                                signed: *signed,
+                                d,
+                                m,
+                            },
+                        );
+                    }
+                }
+            }
+            Inst::FpuMovHiLo { rd, rm } => {
+                put(
+                    sink,
+                    mode,
+                    asm::vfp::Vfp2 {
+                        op: asm::vfp::Vfp2Op::Vmov,
+                        d: FReg::S(SReg(2 * vfp_num(rd.to_reg()))),
+                        m: FReg::S(SReg(2 * vfp_num(*rm) + 1)),
+                    },
+                );
+            }
+            Inst::FpuInsHi { rd, ri, rn } => {
+                debug_assert_eq!(rd.to_reg(), *ri);
+                put(
+                    sink,
+                    mode,
+                    asm::vfp::Vfp2 {
+                        op: asm::vfp::Vfp2Op::Vmov,
+                        d: FReg::S(SReg(2 * vfp_num(rd.to_reg()) + 1)),
+                        m: FReg::S(SReg(2 * vfp_num(*rn))),
+                    },
+                );
+            }
             Inst::FpuRR { op, size, rd, rm } => {
                 let d = machreg_to_freg(rd.to_reg(), *size);
                 let m = machreg_to_freg(*rm, *size);
