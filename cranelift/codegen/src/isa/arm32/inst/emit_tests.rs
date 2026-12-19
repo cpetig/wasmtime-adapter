@@ -280,6 +280,7 @@ fn bit_ops() {
                 op,
                 rd: writable_xreg(0),
                 rm: xreg(1),
+                rotation: 0,
             }),
             want,
             "{op:?}"
@@ -454,6 +455,7 @@ fn misc_alu() {
             rd: writable_xreg(0),
             rn: xreg(1),
             rm: xreg(2),
+            shift: 0,
         }),
         0xe681_0012 // pkhbt r0, r1, r2
     );
@@ -463,6 +465,7 @@ fn misc_alu() {
             rd: writable_xreg(0),
             rn: xreg(1),
             rm: xreg(2),
+            shift: 0,
         }),
         0xe681_0052 // pkhtb r0, r1, r2
     );
@@ -496,6 +499,7 @@ fn extend_variants() {
             op: ExtOp::Sxtb16,
             rd: writable_xreg(0),
             rm: xreg(1),
+            rotation: 0,
         }),
         0xe68f_0071 // sxtb16 r0, r1
     );
@@ -504,6 +508,7 @@ fn extend_variants() {
             op: ExtOp::Uxtb16,
             rd: writable_xreg(0),
             rm: xreg(1),
+            rotation: 0,
         }),
         0xe6cf_0071 // uxtb16 r0, r1
     );
@@ -522,6 +527,7 @@ fn extend_variants() {
                 rd: writable_xreg(0),
                 rn: xreg(1),
                 rm: xreg(2),
+                rotation: 0,
             }),
             want,
             "{op:?}"

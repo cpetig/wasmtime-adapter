@@ -242,15 +242,37 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
     }
 
     fn ext_raw(&mut self, op: ExtOp, rm: Reg) -> Reg {
+        self.ext_ror_raw(op, rm, 0)
+    }
+
+    /// `op rd, rm, ror #rotation`: the extension of `rm` rotated right.
+    fn ext_ror_raw(&mut self, op: ExtOp, rm: Reg, rotation: u8) -> Reg {
         let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
-        self.lower_ctx.emit(MInst::ExtRR { op, rd, rm });
+        self.lower_ctx.emit(MInst::ExtRR {
+            op,
+            rd,
+            rm,
+            rotation,
+        });
         rd.to_reg()
     }
 
     /// `op rd, rn, rm`: `rn` plus the extension of `rm`.
     fn ext_add_raw(&mut self, op: ExtAddOp, rn: Reg, rm: Reg) -> Reg {
+        self.ext_add_ror_raw(op, rn, rm, 0)
+    }
+
+    /// `op rd, rn, rm, ror #rotation`: `rn` plus the extension of `rm`
+    /// rotated right.
+    fn ext_add_ror_raw(&mut self, op: ExtAddOp, rn: Reg, rm: Reg, rotation: u8) -> Reg {
         let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
-        self.lower_ctx.emit(MInst::ExtAdd { op, rd, rn, rm });
+        self.lower_ctx.emit(MInst::ExtAdd {
+            op,
+            rd,
+            rn,
+            rm,
+            rotation,
+        });
         rd.to_reg()
     }
 
@@ -268,33 +290,27 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
 
     /// `pkhbt rd, lo, hi`: the low halfword of `lo` and the high one of `hi`.
     fn pkhbt_raw(&mut self, lo: Reg, hi: Reg) -> Reg {
-        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
-        self.lower_ctx.emit(MInst::Pkh {
-            op: PkhOp::Pkhbt,
-            rd,
-            rn: lo,
-            rm: hi,
-        });
-        rd.to_reg()
+        self.pkh_raw(PkhOp::Pkhbt, lo, hi, 0)
     }
 
-    /// `bfi`: `into` with bits `lsb .. lsb + width` replaced by the low bits
-    /// of `from`.
-    fn bfi_raw(&mut self, into: Reg, from: Reg, lsb: u8, width: u8) -> Reg {
+    /// `pkhbt rd, rn, rm, lsl #shift` (the low halfword of `rn`, the high
+    /// one of the shifted `rm`) or `pkhtb rd, rn, rm, asr #shift` (the high
+    /// halfword of `rn`, the low one of the shifted `rm`).
+    fn pkh_raw(&mut self, op: PkhOp, rn: Reg, rm: Reg, shift: u8) -> Reg {
         let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
-        self.lower_ctx.emit(MInst::Bfi {
+        self.lower_ctx.emit(MInst::Pkh {
+            op,
             rd,
-            ri: into,
-            rn: from,
-            lsb,
-            width,
+            rn,
+            rm,
+            shift,
         });
         rd.to_reg()
     }
 
     /// `lo`'s low halfword and `hi`'s low halfword (as the high one).
     fn pack_lo_halves(&mut self, lo: Reg, hi: Reg) -> Reg {
-        self.bfi_raw(lo, hi, 16, 16)
+        self.pkh_raw(PkhOp::Pkhbt, lo, hi, 16)
     }
 
     fn sat_raw(&mut self, op: SatOp, sat_bits: u8, rm: Reg) -> Reg {
@@ -338,11 +354,10 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
                 // Even bytes, then odd bytes, as halfwords.
                 let op = if signed { ExtOp::Sxtb16 } else { ExtOp::Uxtb16 };
                 let even = self.ext_raw(op, w);
-                let r = self.shift_raw(ShiftOp::Ror, w, 8);
-                let odd = self.ext_raw(op, r);
+                let odd = self.ext_ror_raw(op, w, 8);
+                // Bytes 0, 1, then bytes 2, 3.
                 let lo = self.pack_lo_halves(even, odd);
-                let e_hi = self.shift_raw(ShiftOp::Lsr, even, 16);
-                let hi = self.pkhbt_raw(e_hi, odd);
+                let hi = self.pkh_raw(PkhOp::Pkhtb, odd, even, 16);
                 (lo, hi)
             }
             16 => {
@@ -596,7 +611,12 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
             _ => return r,
         };
         let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
-        self.lower_ctx.emit(MInst::ExtRR { op, rd, rm: r });
+        self.lower_ctx.emit(MInst::ExtRR {
+            op,
+            rd,
+            rm: r,
+            rotation: 0,
+        });
         rd.to_reg()
     }
 
@@ -1809,8 +1829,7 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             for (o, (x, y)) in out.iter_mut().zip(pairs) {
                 let [x, y] = [x, y].map(|w| {
                     let even = self.ext_raw(ExtOp::Uxtb16, w);
-                    let odd = self.shift_raw(ShiftOp::Ror, w, 8);
-                    self.ext_add_raw(ExtAddOp::Uxtab16, even, odd)
+                    self.ext_add_ror_raw(ExtAddOp::Uxtab16, even, w, 8)
                 });
                 *o = self.narrow_word_16(None, x, y, spread);
             }
@@ -1848,8 +1867,7 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             };
             self.vec_map_words1(x, |this, w| {
                 let even = this.ext_raw(ext, w);
-                let odd = this.shift_raw(ShiftOp::Ror, w, 8);
-                this.ext_add_raw(add, even, odd)
+                this.ext_add_ror_raw(add, even, w, 8)
             })
         } else if signed {
             let ones = self.gen_u32(0x0001_0001);
@@ -1925,8 +1943,7 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             let p1 = this.dsp_mul_raw(DspMul3Op::Smultt, x, y);
             let t0 = this.qalu_raw(QAluOp::Qdadd, round, p0);
             let t1 = this.qalu_raw(QAluOp::Qdadd, round, p1);
-            let lo = this.shift_raw(ShiftOp::Lsr, t0, 16);
-            this.pkhbt_raw(lo, t1)
+            this.pkh_raw(PkhOp::Pkhtb, t1, t0, 16)
         })
     }
 
