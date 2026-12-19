@@ -169,8 +169,8 @@ macro_rules! declare_function_signatures {
 wasmtime_environ::foreach_builtin_function!(declare_function_signatures);
 
 /// Defines `FuncEnvironment` methods translating a binary floating-point
-/// operator to the CLIF instruction, or to a builtin for `f64` on an ISA
-/// without double-precision instructions.
+/// operator to the CLIF instruction, or to a builtin for `f64` (and one per
+/// lane for `f64x2`) on an ISA without double-precision instructions.
 macro_rules! translate_f64_binops {
     ($($name:ident => $clif:ident, $builtin:ident;)*) => {
         $(
@@ -180,7 +180,13 @@ macro_rules! translate_f64_binops {
                 x: ir::Value,
                 y: ir::Value,
             ) -> ir::Value {
-                if self.is_soft_f64(builder, x) {
+                if self.is_soft_f64x2(builder, x) {
+                    self.f64x2_lanes(builder, F64X2, |this, builder, i| {
+                        let x = builder.ins().extractlane(x, i);
+                        let y = builder.ins().extractlane(y, i);
+                        this.$name(builder, x, y)
+                    })
+                } else if self.is_soft_f64(builder, x) {
                     self.call_f64_builtin(builder, BuiltinFunctions::$builtin, &[x, y])
                 } else {
                     builder.ins().$clif(x, y)
@@ -6528,8 +6534,8 @@ impl FuncEnvironment<'_> {
             let call = self.call_builtin(builder, fma, &[vmctx, a, b, c]);
             *builder.func.dfg.inst_results(call).first().unwrap()
         } else {
-            let mul = builder.ins().fmul(a, b);
-            builder.ins().fadd(mul, c)
+            let mul = self.translate_fmul(builder, a, b);
+            self.translate_fadd(builder, mul, c)
         }
     }
 
@@ -6583,6 +6589,30 @@ impl FuncEnvironment<'_> {
         !self.isa.has_native_f64() && builder.func.dfg.value_type(value) == F64
     }
 
+    /// Whether `value` is an `f64x2` whose lanes must go through the `f64`
+    /// builtins, as for `is_soft_f64`.
+    fn is_soft_f64x2(&self, builder: &FunctionBuilder, value: ir::Value) -> bool {
+        !self.isa.has_native_f64() && builder.func.dfg.value_type(value) == F64X2
+    }
+
+    /// The vector of type `ty` whose lanes 0 and 1 are `lane(i)` and whose
+    /// other lanes are zero: the per-lane form of the `f64x2` operators on an
+    /// ISA without double-precision instructions.
+    fn f64x2_lanes(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        ty: ir::Type,
+        mut lane: impl FnMut(&mut Self, &mut FunctionBuilder, u8) -> ir::Value,
+    ) -> ir::Value {
+        let zero = builder.func.dfg.constants.insert(V128Imm([0; 16]).into());
+        let mut result = builder.ins().vconst(ty, zero);
+        for i in 0..2 {
+            let value = lane(self, builder, i);
+            result = builder.ins().insertlane(result, value, i);
+        }
+        result
+    }
+
     /// Calls the builtin `f` with the vmctx and `args`, returning its result.
     fn call_f64_builtin(
         &mut self,
@@ -6620,7 +6650,12 @@ impl FuncEnvironment<'_> {
     }
 
     pub fn translate_sqrt(&mut self, builder: &mut FunctionBuilder, x: ir::Value) -> ir::Value {
-        if self.is_soft_f64(builder, x) {
+        if self.is_soft_f64x2(builder, x) {
+            self.f64x2_lanes(builder, F64X2, |this, builder, i| {
+                let x = builder.ins().extractlane(x, i);
+                this.translate_sqrt(builder, x)
+            })
+        } else if self.is_soft_f64(builder, x) {
             self.call_f64_builtin(builder, BuiltinFunctions::f64_sqrt, &[x])
         } else {
             builder.ins().sqrt(x)
@@ -6650,6 +6685,91 @@ impl FuncEnvironment<'_> {
             let val = builder.ins().fcmp(cc, x, y);
             builder.ins().uextend(I32, val)
         }
+    }
+
+    /// Translates a vector floating-point comparison to a mask of all-ones
+    /// and all-zeros lanes.
+    pub fn translate_vector_fcmp(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        cc: FloatCC,
+        x: ir::Value,
+        y: ir::Value,
+    ) -> ir::Value {
+        if self.is_soft_f64x2(builder, x) {
+            self.f64x2_lanes(builder, I64X2, |this, builder, i| {
+                let x = builder.ins().extractlane(x, i);
+                let y = builder.ins().extractlane(y, i);
+                let bit = this.translate_fcmp(builder, cc, x, y);
+                let bit = builder.ins().uextend(I64, bit);
+                builder.ins().ineg(bit)
+            })
+        } else {
+            builder.ins().fcmp(cc, x, y)
+        }
+    }
+
+    /// `f64x2.convert_low_i32x4_s` and `_u`.
+    pub fn translate_f64x2_convert_low_i32x4(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        signed: bool,
+        x: ir::Value,
+    ) -> ir::Value {
+        if !self.isa.has_native_f64() {
+            self.f64x2_lanes(builder, F64X2, |this, builder, i| {
+                let x = builder.ins().extractlane(x, i);
+                this.translate_fcvt_from_int(builder, F64, signed, x)
+            })
+        } else if signed {
+            let x = builder.ins().swiden_low(x);
+            builder.ins().fcvt_from_sint(F64X2, x)
+        } else {
+            let x = builder.ins().uwiden_low(x);
+            builder.ins().fcvt_from_uint(F64X2, x)
+        }
+    }
+
+    /// `f64x2.promote_low_f32x4`.
+    pub fn translate_fvpromote_low(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        x: ir::Value,
+    ) -> ir::Value {
+        if self.isa.has_native_f64() {
+            builder.ins().fvpromote_low(x)
+        } else {
+            self.f64x2_lanes(builder, F64X2, |this, builder, i| {
+                let x = builder.ins().extractlane(x, i);
+                this.translate_fpromote(builder, x)
+            })
+        }
+    }
+
+    /// `f32x4.demote_f64x2_zero`.
+    pub fn translate_fvdemote(&mut self, builder: &mut FunctionBuilder, x: ir::Value) -> ir::Value {
+        if self.isa.has_native_f64() {
+            builder.ins().fvdemote(x)
+        } else {
+            self.f64x2_lanes(builder, F32X4, |this, builder, i| {
+                let x = builder.ins().extractlane(x, i);
+                this.translate_fdemote(builder, x)
+            })
+        }
+    }
+
+    /// `i32x4.trunc_sat_f64x2_s_zero` and `_u_zero` on an ISA without
+    /// double-precision instructions.
+    pub fn translate_soft_i32x4_trunc_sat_f64x2_zero(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        signed: bool,
+        x: ir::Value,
+    ) -> ir::Value {
+        self.f64x2_lanes(builder, I32X4, |this, builder, i| {
+            let x = builder.ins().extractlane(x, i);
+            this.translate_fcvt_to_int_sat(builder, I32, signed, x)
+        })
     }
 
     pub fn translate_fpromote(&mut self, builder: &mut FunctionBuilder, x: ir::Value) -> ir::Value {
