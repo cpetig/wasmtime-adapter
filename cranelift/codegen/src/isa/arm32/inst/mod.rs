@@ -320,9 +320,24 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             use_if_virtual(collector, rm);
             def_if_virtual(collector, rd);
         }
-        Inst::FpuRR { rd, rm, .. } => {
+        Inst::FpuRR { rd, rm, .. }
+        | Inst::FpuRRPair { rd, rm, .. }
+        | Inst::VcvtPair { rd, rm, .. }
+        | Inst::FpuMovHiLo { rd, rm } => {
             use_if_virtual(collector, rm);
             def_if_virtual(collector, rd);
+        }
+        Inst::FpuRRRPair { rd, rn, rm, .. } => {
+            use_if_virtual(collector, rn);
+            use_if_virtual(collector, rm);
+            def_if_virtual(collector, rd);
+        }
+        Inst::FpuInsHi { rd, ri, rn } => {
+            // Only the high half of `rd` is written, so `rd` is tied to the
+            // input `ri`.
+            collector.reg_use(ri);
+            collector.reg_use(rn);
+            collector.reg_reuse_def(rd, 0);
         }
         Inst::FpuLoad { rd, mem, .. } => {
             mem.get_operands(collector);
@@ -1094,6 +1109,32 @@ impl Inst {
                 r(*rn),
                 r(*rm)
             ),
+            Inst::FpuRRRPair { op, rd, rn, rm } => alloc::format!(
+                "{}.f32x2 {}, {}, {}",
+                op.name(),
+                r(rd.to_reg()),
+                r(*rn),
+                r(*rm)
+            ),
+            Inst::FpuRRPair { op, rd, rm } => {
+                alloc::format!("{}.f32x2 {}, {}", op.name(), r(rd.to_reg()), r(*rm))
+            }
+            Inst::VcvtPair {
+                to_int,
+                signed,
+                rd,
+                rm,
+            } => {
+                let int = if *signed { "s32" } else { "u32" };
+                let (to, from) = if *to_int { (int, "f32") } else { ("f32", int) };
+                alloc::format!("vcvt.{to}.{from}x2 {}, {}", r(rd.to_reg()), r(*rm))
+            }
+            Inst::FpuMovHiLo { rd, rm } => {
+                alloc::format!("vmov.f32 {}[0], {}[1]", r(rd.to_reg()), r(*rm))
+            }
+            Inst::FpuInsHi { rd, ri: _, rn } => {
+                alloc::format!("vmov.f32 {}[1], {}[0]", r(rd.to_reg()), r(*rn))
+            }
             Inst::FpuRR { op, size, rd, rm } => alloc::format!(
                 "{}.{} {}, {}",
                 op.name(),

@@ -1,0 +1,147 @@
+test run
+target armv7 has_idiv
+target armv7 thumb_mode has_idiv
+target armv7 thumb_mode has_idiv has_fp64=false
+
+; f32x4 operations, also on a single-precision-only FPU. Every lane gets a
+; different value, so that mixed-up lanes show.
+
+function %fadd(f32x4, f32x4) -> f32x4 {
+block0(v0: f32x4, v1: f32x4):
+    v2 = fadd v0, v1
+    return v2
+}
+; run: %fadd([0x1.0 0x2.0 0x3.0 0x4.0], [0x10.0 0x20.0 0x30.0 0x40.0]) == [0x11.0 0x22.0 0x33.0 0x44.0]
+
+function %fsub(f32x4, f32x4) -> f32x4 {
+block0(v0: f32x4, v1: f32x4):
+    v2 = fsub v0, v1
+    return v2
+}
+; run: %fsub([0x1.0 0x2.0 0x3.0 0x4.0], [0x10.0 0x20.0 0x30.0 0x40.0]) == [-0xf.0 -0x1e.0 -0x2d.0 -0x3c.0]
+
+function %fmul(f32x4, f32x4) -> f32x4 {
+block0(v0: f32x4, v1: f32x4):
+    v2 = fmul v0, v1
+    return v2
+}
+; run: %fmul([0x1.0 0x2.0 0x3.0 0x4.0], [0x10.0 0x20.0 0x30.0 0x40.0]) == [0x10.0 0x40.0 0x90.0 0x100.0]
+
+function %fdiv(f32x4, f32x4) -> f32x4 {
+block0(v0: f32x4, v1: f32x4):
+    v2 = fdiv v0, v1
+    return v2
+}
+; run: %fdiv([0x10.0 0x20.0 0x30.0 0x40.0], [0x1.0 0x2.0 0x4.0 0x8.0]) == [0x10.0 0x10.0 0xc.0 0x8.0]
+
+; The result in place of the first operand.
+function %fadd_self(f32x4) -> f32x4 {
+block0(v0: f32x4):
+    v1 = fadd v0, v0
+    return v1
+}
+; run: %fadd_self([0x1.0 0x2.0 0x3.0 0x4.0]) == [0x2.0 0x4.0 0x6.0 0x8.0]
+
+function %fneg(f32x4) -> f32x4 {
+block0(v0: f32x4):
+    v1 = fneg v0
+    return v1
+}
+; run: %fneg([0x1.0 -0x2.0 0x0.0 -0x0.0]) == [-0x1.0 0x2.0 -0x0.0 0x0.0]
+
+function %fabs(f32x4) -> f32x4 {
+block0(v0: f32x4):
+    v1 = fabs v0
+    return v1
+}
+; run: %fabs([0x1.0 -0x2.0 -0x0.0 -Inf]) == [0x1.0 0x2.0 0x0.0 +Inf]
+
+function %sqrt(f32x4) -> f32x4 {
+block0(v0: f32x4):
+    v1 = sqrt v0
+    return v1
+}
+; run: %sqrt([0x1.0 0x4.0 0x9.0 0x10.0]) == [0x1.0 0x2.0 0x3.0 0x4.0]
+
+function %fmin(f32x4, f32x4) -> f32x4 {
+block0(v0: f32x4, v1: f32x4):
+    v2 = fmin v0, v1
+    return v2
+}
+; run: %fmin([0x1.0 0x5.0 -0x0.0 0x0.0], [0x2.0 0x3.0 0x0.0 -0x0.0]) == [0x1.0 0x3.0 -0x0.0 -0x0.0]
+; run: %fmin([NaN 0x1.0 0x2.0 0x3.0], [0x1.0 NaN 0x1.0 0x4.0]) == [NaN NaN 0x1.0 0x3.0]
+
+function %fmax(f32x4, f32x4) -> f32x4 {
+block0(v0: f32x4, v1: f32x4):
+    v2 = fmax v0, v1
+    return v2
+}
+; run: %fmax([0x1.0 0x5.0 -0x0.0 0x0.0], [0x2.0 0x3.0 0x0.0 -0x0.0]) == [0x2.0 0x5.0 0x0.0 0x0.0]
+; run: %fmax([NaN 0x1.0 0x2.0 0x3.0], [0x1.0 NaN 0x1.0 0x4.0]) == [NaN NaN 0x2.0 0x4.0]
+
+function %fcmp_lt(f32x4, f32x4) -> i32x4 {
+block0(v0: f32x4, v1: f32x4):
+    v2 = fcmp lt v0, v1
+    return v2
+}
+; run: %fcmp_lt([0x1.0 0x2.0 NaN 0x4.0], [0x2.0 0x2.0 0x1.0 0x3.0]) == [-1 0 0 0]
+
+function %fcmp_ne(f32x4, f32x4) -> i32x4 {
+block0(v0: f32x4, v1: f32x4):
+    v2 = fcmp ne v0, v1
+    return v2
+}
+; run: %fcmp_ne([0x1.0 0x2.0 NaN 0x4.0], [0x2.0 0x2.0 0x1.0 0x3.0]) == [-1 0 -1 -1]
+
+function %fcmp_one(f32x4, f32x4) -> i32x4 {
+block0(v0: f32x4, v1: f32x4):
+    v2 = fcmp one v0, v1
+    return v2
+}
+; run: %fcmp_one([0x1.0 0x2.0 NaN 0x4.0], [0x2.0 0x2.0 0x1.0 0x3.0]) == [-1 0 0 -1]
+
+function %fcmp_ueq(f32x4, f32x4) -> i32x4 {
+block0(v0: f32x4, v1: f32x4):
+    v2 = fcmp ueq v0, v1
+    return v2
+}
+; run: %fcmp_ueq([0x1.0 0x2.0 NaN 0x4.0], [0x2.0 0x2.0 0x1.0 0x3.0]) == [0 -1 -1 0]
+
+function %fcvt_from_sint(i32x4) -> f32x4 {
+block0(v0: i32x4):
+    v1 = fcvt_from_sint.f32x4 v0
+    return v1
+}
+; run: %fcvt_from_sint([1 -2 3 -4]) == [0x1.0 -0x2.0 0x3.0 -0x4.0]
+
+function %fcvt_from_uint(i32x4) -> f32x4 {
+block0(v0: i32x4):
+    v1 = fcvt_from_uint.f32x4 v0
+    return v1
+}
+; run: %fcvt_from_uint([1 2 0xffffffff 4]) == [0x1.0 0x2.0 0x1.0p32 0x4.0]
+
+function %fcvt_to_sint_sat(f32x4) -> i32x4 {
+block0(v0: f32x4):
+    v1 = fcvt_to_sint_sat.i32x4 v0
+    return v1
+}
+; run: %fcvt_to_sint_sat([0x1.8 -0x2.8 NaN 0x1.0p40]) == [1 -2 0 0x7fffffff]
+
+function %fcvt_to_uint_sat(f32x4) -> i32x4 {
+block0(v0: f32x4):
+    v1 = fcvt_to_uint_sat.i32x4 v0
+    return v1
+}
+; run: %fcvt_to_uint_sat([0x1.8 -0x2.8 NaN 0x1.0p40]) == [1 0 0 0xffffffff]
+
+; Lanes kept across a call, which clobbers the caller-saved D registers.
+function %fadd_across_call(f32x4, f32x4) -> f32x4 {
+    fn0 = %fsub(f32x4, f32x4) -> f32x4
+block0(v0: f32x4, v1: f32x4):
+    v2 = fadd v0, v1
+    v3 = call fn0(v0, v1)
+    v4 = fmul v2, v3
+    return v4
+}
+; run: %fadd_across_call([0x3.0 0x4.0 0x5.0 0x6.0], [0x1.0 0x2.0 0x3.0 0x4.0]) == [0x8.0 0xc.0 0x10.0 0x14.0]
