@@ -18,6 +18,7 @@ use object::{
     BinaryFormat, RelocationEncoding, RelocationFlags, RelocationKind, SectionFlags, SectionKind,
     SymbolFlags, SymbolKind, SymbolScope, elf, macho,
 };
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::fmt::Write as _;
@@ -74,7 +75,17 @@ impl ObjectBuilder {
         let architecture = match isa.triple().architecture {
             target_lexicon::Architecture::X86_32(_) => object::Architecture::I386,
             target_lexicon::Architecture::X86_64 => object::Architecture::X86_64,
-            target_lexicon::Architecture::Arm(_) => object::Architecture::Arm,
+            target_lexicon::Architecture::Arm(_) => {
+                if binary_format == object::BinaryFormat::Elf {
+                    // Linkers refuse to mix objects of different EABI versions.
+                    file_flags = object::FileFlags::Elf {
+                        os_abi: object::elf::ELFOSABI_NONE,
+                        abi_version: 0,
+                        e_flags: object::elf::EF_ARM_EABI_VER5,
+                    };
+                }
+                object::Architecture::Arm
+            }
             target_lexicon::Architecture::Aarch64(_) => object::Architecture::Aarch64,
             target_lexicon::Architecture::Riscv64(_) => {
                 if binary_format != object::BinaryFormat::Elf {
@@ -468,11 +479,9 @@ impl Module for ObjectModule {
         let relocs = buffer
             .relocs()
             .iter()
-            .map(|reloc| {
-                self.process_reloc(&ModuleReloc::from_mach_reloc(&reloc, &ctx.func, func_id))
-            })
+            .map(|reloc| ModuleReloc::from_mach_reloc(&reloc, &ctx.func, func_id))
             .collect::<Vec<_>>();
-        self.define_function_inner(func_id, alignment, buffer.data(), relocs)?;
+        self.define_function_bytes(func_id, alignment, buffer.data(), &relocs)?;
         #[cfg(feature = "unwind")]
         if let (Some(builder), Some(info)) = (self.unwind.as_mut(), unwind_info) {
             let symbol = self.functions[func_id].unwrap().0;
@@ -488,11 +497,17 @@ impl Module for ObjectModule {
         bytes: &[u8],
         relocs: &[ModuleReloc],
     ) -> ModuleResult<()> {
-        let relocs = relocs
-            .iter()
-            .map(|reloc| self.process_reloc(reloc))
-            .collect();
-        self.define_function_inner(func_id, alignment, bytes, relocs)
+        let mut bytes = Cow::Borrowed(bytes);
+        let mut records = Vec::with_capacity(relocs.len());
+        for reloc in relocs {
+            match reloc.kind {
+                Reloc::Arm32Call | Reloc::Arm32PCRelAddr => {
+                    self.process_arm32_reloc(reloc, bytes.to_mut(), &mut records)
+                }
+                _ => records.push(self.process_reloc(reloc)),
+            }
+        }
+        self.define_function_inner(func_id, alignment, &bytes, records)
     }
 
     fn define_data(&mut self, data_id: DataId, data: &DataDescription) -> ModuleResult<()> {
@@ -852,6 +867,76 @@ impl ObjectModule {
         }
     }
 
+    /// Translate a relocation of A32 code.
+    ///
+    /// Unlike the relocations handled by `process_reloc`, these may need more
+    /// than one ELF relocation, and their addends are stored in the immediates
+    /// of the relocated instructions in `code` (32-bit Arm uses `SHT_REL`
+    /// sections, which have no addend field).
+    fn process_arm32_reloc(
+        &self,
+        record: &ModuleReloc,
+        code: &mut [u8],
+        records: &mut Vec<ObjectRelocRecord>,
+    ) {
+        assert_eq!(
+            self.object.format(),
+            object::BinaryFormat::Elf,
+            "{:?} is only supported for ELF",
+            record.kind
+        );
+        // The condition and opcode bits of the (first) relocated instruction.
+        let opcode = code[record.offset as usize + 3];
+        // Replace the bits `mask` of the instruction at `offset` and relocate
+        // it with `r_type`.
+        let mut relocate = |offset: CodeOffset, mask: u32, imm: u32, r_type| {
+            let at = offset as usize;
+            let bytes = &mut code[at..at + 4];
+            let inst = u32::from_le_bytes(bytes.try_into().unwrap());
+            bytes.copy_from_slice(&((inst & !mask) | (imm & mask)).to_le_bytes());
+            records.push(ObjectRelocRecord {
+                offset,
+                name: record.name.clone(),
+                flags: RelocationFlags::Elf { r_type },
+                addend: 0,
+            });
+        };
+        match record.kind {
+            Reloc::Arm32Call => {
+                // The branch offset is relative to the instruction's address
+                // plus 8 and counted in words.
+                let addend = i32::try_from(record.addend - 8).unwrap();
+                assert!(
+                    addend % 4 == 0 && (-(1 << 25)..1 << 25).contains(&addend),
+                    "branch addend out of range"
+                );
+                // Linkers may turn an `R_ARM_CALL` into a `blx` to reach Thumb
+                // code, so it is only valid for an unconditional `bl`. Tail
+                // calls and conditional branches are `R_ARM_JUMP24`.
+                let r_type = if opcode == 0xeb {
+                    elf::R_ARM_CALL
+                } else {
+                    elf::R_ARM_JUMP24
+                };
+                relocate(record.offset, 0x00ff_ffff, (addend >> 2) as u32, r_type);
+            }
+            Reloc::Arm32PCRelAddr => {
+                // `movw rd, #lo; movt rd, #hi; add rd, rd, pc`, where `pc` is
+                // the address of the `movw` plus 16. The linker computes the
+                // offset from the relocated instruction itself, and
+                // sign-extends the 16-bit addends of both halves.
+                for (offset, r_type) in [(0, elf::R_ARM_MOVW_PREL_NC), (4, elf::R_ARM_MOVT_PREL)] {
+                    let addend = record.addend - 16 + i64::from(offset);
+                    let imm16 = i16::try_from(addend).expect("address addend out of range");
+                    let imm16 = u32::from(imm16 as u16);
+                    let imm = ((imm16 >> 12) << 16) | (imm16 & 0xfff);
+                    relocate(record.offset + offset, 0x000f_0fff, imm, r_type);
+                }
+            }
+            kind => unreachable!("{kind:?} is not an A32 relocation"),
+        }
+    }
+
     fn process_reloc(&self, record: &ModuleReloc) -> ObjectRelocRecord {
         let flags = match record.kind {
             Reloc::Abs4 => RelocationFlags::Generic {
@@ -910,11 +995,13 @@ impl ObjectModule {
                     r_type: object::elf::R_ARM_THM_PC22,
                 }
             }
-            Reloc::Arm32PCRelAddr | Reloc::Arm32ThumbPCRelAddr => {
-                unimplemented!(
-                    "{:?} relocations are only resolved by in-memory linkers",
-                    record.kind
-                )
+            Reloc::Arm32Call | Reloc::Arm32PCRelAddr => {
+                unreachable!("{:?} is handled by `process_arm32_reloc`", record.kind)
+            }
+            // TODO: like `Arm32PCRelAddr`, but this also needs bit 0 of Thumb
+            // function symbols (see `Arm32ThumbCall`).
+            Reloc::Arm32ThumbPCRelAddr => {
+                unimplemented!("Arm32ThumbPCRelAddr is only resolved by in-memory linkers")
             }
             Reloc::ElfX86_64TlsGd => {
                 assert_eq!(

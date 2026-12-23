@@ -664,3 +664,109 @@ mod eh_frame {
         );
     }
 }
+
+/// Compile `func` for A32 and return the `.text` bytes and its relocations as
+/// `(offset, type)`.
+fn arm32_text(
+    build: impl FnOnce(&mut ObjectModule, &mut FunctionBuilder),
+) -> (Vec<u8>, Vec<(u64, u32)>) {
+    use object::{Object as _, ObjectSection as _, RelocationFlags};
+
+    let isa = cranelift_codegen::isa::lookup_by_name("armv7-unknown-linux-gnueabihf")
+        .unwrap()
+        .finish(settings::Flags::new(settings::builder()))
+        .unwrap();
+    let mut module =
+        ObjectModule::new(ObjectBuilder::new(isa, "foo", default_libcall_names()).unwrap());
+    let mut sig = Signature::new(CallConv::Tail);
+    sig.returns.push(AbiParam::new(types::I32));
+    let func_id = module
+        .declare_function("caller", Linkage::Export, &sig)
+        .unwrap();
+    let mut ctx = Context::new();
+    ctx.func = Function::with_name_signature(UserFuncName::user(0, func_id.as_u32()), sig);
+    let mut func_ctx = FunctionBuilderContext::new();
+    let mut bcx = FunctionBuilder::new(&mut ctx.func, &mut func_ctx);
+    let block = bcx.create_block();
+    bcx.switch_to_block(block);
+    build(&mut module, &mut bcx);
+    bcx.seal_all_blocks();
+    bcx.finalize(module.target_config());
+    module.define_function(func_id, &mut ctx).unwrap();
+
+    let bytes = module.finish().emit().unwrap();
+    let file = object::File::parse(&*bytes).unwrap();
+    let text = file.section_by_name(".text").unwrap();
+    let relocs = text
+        .relocations()
+        .map(|(offset, reloc)| match reloc.flags() {
+            RelocationFlags::Elf { r_type } => (offset, r_type.0),
+            flags => panic!("unexpected relocation {flags:?}"),
+        })
+        .collect();
+    (text.data().unwrap().to_vec(), relocs)
+}
+
+fn arm32_callee(module: &mut ObjectModule, bcx: &mut FunctionBuilder) -> FuncRef {
+    let mut sig = Signature::new(CallConv::Tail);
+    sig.returns.push(AbiParam::new(types::I32));
+    let callee = module
+        .declare_function("callee", Linkage::Import, &sig)
+        .unwrap();
+    let callee = module.declare_func_in_func(callee, bcx.func);
+    // Use the relocations for symbols of the same image.
+    bcx.func.dfg.ext_funcs[callee].colocated = true;
+    callee
+}
+
+fn arm32_inst(text: &[u8], offset: u64) -> u32 {
+    let offset = offset as usize;
+    u32::from_le_bytes(text[offset..offset + 4].try_into().unwrap())
+}
+
+#[test]
+fn arm32_call_relocs() {
+    let (text, relocs) = arm32_text(|module, bcx| {
+        let callee = arm32_callee(module, bcx);
+        let call = bcx.ins().call(callee, &[]);
+        let result = bcx.inst_results(call)[0];
+        bcx.ins().return_(&[result]);
+    });
+    let [(offset, r_type)] = relocs[..] else {
+        panic!("expected one relocation: {relocs:?}");
+    };
+    assert_eq!(r_type, object::elf::R_ARM_CALL.0);
+    // `bl` with an addend of -8.
+    assert_eq!(arm32_inst(&text, offset), 0xebff_fffe);
+
+    let (text, relocs) = arm32_text(|module, bcx| {
+        let callee = arm32_callee(module, bcx);
+        bcx.ins().return_call(callee, &[]);
+    });
+    let [(offset, r_type)] = relocs[..] else {
+        panic!("expected one relocation: {relocs:?}");
+    };
+    assert_eq!(r_type, object::elf::R_ARM_JUMP24.0);
+    // `b` with an addend of -8.
+    assert_eq!(arm32_inst(&text, offset), 0xeaff_fffe);
+}
+
+#[test]
+fn arm32_func_addr_relocs() {
+    let (text, relocs) = arm32_text(|module, bcx| {
+        let callee = arm32_callee(module, bcx);
+        let addr = bcx.ins().func_addr(types::I32, callee);
+        bcx.ins().return_(&[addr]);
+    });
+    let [(movw, movw_type), (movt, movt_type)] = relocs[..] else {
+        panic!("expected two relocations: {relocs:?}");
+    };
+    assert_eq!(movw_type, object::elf::R_ARM_MOVW_PREL_NC.0);
+    assert_eq!(movt_type, object::elf::R_ARM_MOVT_PREL.0);
+    assert_eq!(movt, movw + 4);
+    // `movw r0, #0xfff0` (-16) and `movt r0, #0xfff4` (-12): the offsets of the
+    // two instructions from the `pc` that the `add` after them reads.
+    assert_eq!(arm32_inst(&text, movw), 0xe30f_0ff0);
+    assert_eq!(arm32_inst(&text, movt), 0xe34f_0ff4);
+    assert_eq!(arm32_inst(&text, movt + 4), 0xe080_000f);
+}
