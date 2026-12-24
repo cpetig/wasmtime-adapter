@@ -471,8 +471,18 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
         }
         Inst::StackLimitJump { .. } => {}
         Inst::LabelAddress { dst, .. } => collector.reg_def(dst),
-        Inst::LoadExtName { rd, .. } | Inst::LoadExtNameNear { rd, .. } => {
+        Inst::LoadExtName { rd, .. }
+        | Inst::LoadExtNameNear { rd, .. }
+        | Inst::LoadExtNameGot { rd, .. } => {
             collector.reg_def(rd);
+        }
+        Inst::ElfTlsGetAddr { rd, .. } => {
+            // r0 is both the argument and the result of `__tls_get_addr`.
+            collector.reg_fixed_def(rd, xreg(0));
+            let mut clobbers =
+                Arm32MachineDeps::get_regs_clobbered_by_call(isa::CallConv::SystemV, false);
+            clobbers.remove(preg(0));
+            collector.reg_clobbers(clobbers);
         }
         Inst::CallInd { info, .. } => {
             let CallInfo {
@@ -599,7 +609,9 @@ impl MachInst for Inst {
 
     fn call_type(&self) -> CallType {
         match self {
-            Inst::Call { .. } | Inst::CallInd { .. } => CallType::Regular,
+            Inst::Call { .. } | Inst::CallInd { .. } | Inst::ElfTlsGetAddr { .. } => {
+                CallType::Regular
+            }
             Inst::ReturnCall { .. } | Inst::ReturnCallInd { .. } => CallType::TailCall,
             _ => CallType::None,
         }
@@ -1238,6 +1250,12 @@ impl Inst {
             }
             Inst::LoadExtNameNear { rd, name } => {
                 alloc::format!("load_ext_name_near {}, {:?}", r(rd.to_reg()), name)
+            }
+            Inst::LoadExtNameGot { rd, name } => {
+                alloc::format!("load_ext_name_got {}, {:?}", r(rd.to_reg()), name)
+            }
+            Inst::ElfTlsGetAddr { rd, name } => {
+                alloc::format!("elf_tls_get_addr {}, {:?}", r(rd.to_reg()), name)
             }
             Inst::Jump { dest } => alloc::format!("b {}", dest.to_string()),
             Inst::BrTable { index, targets, .. } => {

@@ -1,0 +1,106 @@
+test compile precise-output
+set is_pic
+target armv7
+
+;; Position-independent code loads the addresses of symbols from the GOT.
+function %symbol() -> i32 {
+gv0 = symbol u1:0
+
+block0:
+    v0 = symbol_value.i32 gv0
+    return v0
+}
+
+; VCode:
+; block0:
+;   load_ext_name_got r0, User(userextname0)
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ldr r0, [pc]
+;   b #0xc
+;   andeq r0, r0, r0 ; reloc_external Arm32GotPCRel u1:0 -12
+;   add r0, r0, pc
+;   ldr r0, [r0]
+;   bx lr
+
+;; The GOT entry does not include the offset.
+function %symbol_offset() -> i32 {
+gv0 = symbol colocated u1:0+0x12344
+
+block0:
+    v0 = symbol_value.i32 gv0
+    return v0
+}
+
+; VCode:
+; block0:
+;   load_ext_name_got r0, User(userextname0)
+;   movw r2, #9028; movt r2, #1
+;   add r0, r0, r2
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ldr r0, [pc]
+;   b #0xc
+;   andeq r0, r0, r0 ; reloc_external Arm32GotPCRel u1:0 -12
+;   add r0, r0, pc
+;   ldr r0, [r0]
+;   movw r2, #0x2344
+;   movt r2, #1
+;   add r0, r0, r2
+;   bx lr
+
+function %func_addr() -> i32 {
+fn0 = %g(i32) -> i32
+
+block0:
+    v0 = func_addr.i32 fn0
+    return v0
+}
+
+; VCode:
+; block0:
+;   load_ext_name_got r0, TestCase(%g)
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ldr r0, [pc]
+;   b #0xc
+;   andeq r0, r0, r0 ; reloc_external Arm32GotPCRel %g -12
+;   add r0, r0, pc
+;   ldr r0, [r0]
+;   bx lr
+
+function %call(i32) -> i32 {
+fn0 = %g(i32) -> i32
+
+block0(v0: i32):
+    v1 = call fn0(v0)
+    return v1
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+; block0:
+;   load_ext_name_got r3, TestCase(%g)
+;   blx r3
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {fp, lr}
+;   mov fp, sp
+; block1: ; offset 0x8
+;   ldr r3, [pc]
+;   b #0x14
+;   andeq r0, r0, r0 ; reloc_external Arm32GotPCRel %g -12
+;   add r3, r3, pc
+;   ldr r3, [r3]
+;   blx r3
+;   pop {fp, pc}
+
