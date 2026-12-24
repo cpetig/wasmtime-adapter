@@ -1,7 +1,7 @@
 //! This module defines arm32 (AArch32 / A32) machine instruction types.
 
 use crate::binemit::{Addend, CodeOffset, Reloc};
-use crate::ir::types::{F32, F64, I8, I16, I32, I64, I128};
+use crate::ir::types::{F16, F32, F64, F128, I8, I16, I32, I64, I128};
 use crate::ir::{Type, types};
 use crate::isa::arm32::abi::Arm32MachineDeps;
 use crate::isa::{self, FunctionAlignment};
@@ -675,9 +675,12 @@ impl MachInst for Inst {
             I32 => Ok((&[RegClass::Int], &[I32])),
             // 64-bit values are held in a pair of 32-bit integer registers.
             I64 => Ok((&[RegClass::Int, RegClass::Int], &[I32, I32])),
-            // 128-bit integers are held in four of them.
-            I128 => Ok((&[RegClass::Int; 4], &[I32; 4])),
+            // 128-bit integers are held in four of them, and so is an `f128`, for
+            // which there are no instructions.
+            I128 | F128 => Ok((&[RegClass::Int; 4], &[I32; 4])),
             // Floats live in VFP registers (an f32 in the low half of a D reg).
+            // An f16 is in the low half of an f32, with undefined upper bits.
+            F16 => Ok((&[RegClass::Float], &[F32])),
             F32 => Ok((&[RegClass::Float], &[F32])),
             F64 => Ok((&[RegClass::Float], &[F64])),
             // 128-bit vectors are held in two D registers (low and high 64
@@ -688,7 +691,7 @@ impl MachInst for Inst {
                 Ok((&[RegClass::Float, RegClass::Float], &[F64, F64]))
             }
             _ => Err(CodegenError::Unsupported(alloc::format!(
-                "Unsupported type on arm32 (only i8/i16/i32/i64/i128/f32/f64 and 128-bit vectors are implemented so far): {ty}"
+                "Unsupported type on arm32 (only integers, floats and 128-bit vectors are implemented so far): {ty}"
             ))),
         }
     }

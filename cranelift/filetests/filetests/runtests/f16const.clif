@@ -13,6 +13,8 @@ target riscv64 has_zfhmin has_zfa
 target riscv64 has_zfhmin has_zfh has_zfa
 target riscv64 has_zfhmin has_zvfh has_zfa
 target s390x
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 
 ;; These values are special for RISC-V since it has a dedicated

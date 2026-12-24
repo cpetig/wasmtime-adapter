@@ -7,6 +7,8 @@ test run
 set enable_llvm_abi_extensions
 target x86_64
 target x86_64 has_avx
+target armv7
+target armv7 thumb_mode
 
 function %band_f16(i16, i16) -> i16 {
 block0(v0: i16, v1: i16):
