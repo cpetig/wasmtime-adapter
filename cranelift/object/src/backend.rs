@@ -502,7 +502,9 @@ impl Module for ObjectModule {
         for reloc in relocs {
             match reloc.kind {
                 Reloc::Arm32Call
+                | Reloc::Arm32ThumbCall
                 | Reloc::Arm32PCRelAddr
+                | Reloc::Arm32ThumbPCRelAddr
                 | Reloc::Arm32GotPCRel
                 | Reloc::Arm32TlsGd32 => {
                     self.process_arm32_reloc(reloc, bytes.to_mut(), &mut records)
@@ -687,6 +689,7 @@ impl ObjectModule {
             self.object.section_id(StandardSection::Text)
         };
         let offset = self.object.add_symbol_data(symbol, section, bytes, align);
+        self.mark_arm32_code(symbol, section, offset);
 
         if !relocs.is_empty() {
             self.relocs.push(SymbolRelocs {
@@ -697,6 +700,35 @@ impl ObjectModule {
         }
 
         Ok(())
+    }
+
+    /// Tell linkers and disassemblers which instruction set a function of a
+    /// 32-bit Arm ELF file uses.
+    fn mark_arm32_code(&mut self, symbol: SymbolId, section: SectionId, offset: u64) {
+        if self.object.format() != object::BinaryFormat::Elf
+            || self.object.architecture() != object::Architecture::Arm
+        {
+            return;
+        }
+        let thumb = self.isa.function_addresses_have_thumb_bit();
+        if thumb {
+            self.object.symbol_mut(symbol).value |= 1;
+        }
+        // A "mapping symbol" at the start of the code.
+        self.object.add_symbol(Symbol {
+            name: if thumb {
+                b"$t".to_vec()
+            } else {
+                b"$a".to_vec()
+            },
+            value: offset,
+            size: 0,
+            kind: SymbolKind::Label,
+            scope: SymbolScope::Compilation,
+            weak: false,
+            section: SymbolSection::Section(section),
+            flags: SymbolFlags::None,
+        });
     }
 
     /// Finalize all relocations and output an object.
@@ -888,15 +920,24 @@ impl ObjectModule {
             "{:?} is only supported for ELF",
             record.kind
         );
-        // The condition and opcode bits of the (first) relocated instruction.
-        let opcode = code[record.offset as usize + 3];
+        // A 32-bit Thumb instruction is a pair of little-endian halfwords, the
+        // more significant one first.
+        let thumb = matches!(
+            record.kind,
+            Reloc::Arm32ThumbCall | Reloc::Arm32ThumbPCRelAddr
+        );
+        let swap = |inst: u32| if thumb { inst.rotate_left(16) } else { inst };
+        let start = record.offset as usize;
+        let first_inst = swap(u32::from_le_bytes(
+            code[start..start + 4].try_into().unwrap(),
+        ));
         // Replace the bits `mask` of the instruction at `offset` and relocate
         // it with `r_type`.
         let mut relocate = |offset: CodeOffset, mask: u32, imm: u32, r_type| {
             let at = offset as usize;
             let bytes = &mut code[at..at + 4];
-            let inst = u32::from_le_bytes(bytes.try_into().unwrap());
-            bytes.copy_from_slice(&((inst & !mask) | (imm & mask)).to_le_bytes());
+            let inst = swap(u32::from_le_bytes(bytes.try_into().unwrap()));
+            bytes.copy_from_slice(&swap((inst & !mask) | (imm & mask)).to_le_bytes());
             records.push(ObjectRelocRecord {
                 offset,
                 name: record.name.clone(),
@@ -916,12 +957,58 @@ impl ObjectModule {
                 // Linkers may turn an `R_ARM_CALL` into a `blx` to reach Thumb
                 // code, so it is only valid for an unconditional `bl`. Tail
                 // calls and conditional branches are `R_ARM_JUMP24`.
-                let r_type = if opcode == 0xeb {
+                let r_type = if first_inst >> 24 == 0xeb {
                     elf::R_ARM_CALL
                 } else {
                     elf::R_ARM_JUMP24
                 };
                 relocate(record.offset, 0x00ff_ffff, (addend >> 2) as u32, r_type);
+            }
+            Reloc::Arm32ThumbCall => {
+                // Like `Arm32Call`, but relative to the instruction's address
+                // plus 4 and counted in halfwords.
+                let addend = i32::try_from(record.addend - 4).unwrap();
+                assert!(
+                    addend % 2 == 0 && (-(1 << 24)..1 << 24).contains(&addend),
+                    "branch addend out of range"
+                );
+                // `bl` and `b.w` differ in bit 14.
+                let r_type = if first_inst & (1 << 14) != 0 {
+                    elf::R_ARM_THM_PC22 // also called `R_ARM_THM_CALL`
+                } else {
+                    elf::R_ARM_THM_JUMP24
+                };
+                // The offset is `S:I1:I2:imm10:imm11:0`, where the instruction
+                // has `J1 = !(I1 ^ S)` and `J2 = !(I2 ^ S)`.
+                let offset = addend as u32;
+                let bit = |n: u32| (offset >> n) & 1;
+                let sign = bit(24);
+                let (j1, j2) = (bit(23) ^ sign ^ 1, bit(22) ^ sign ^ 1);
+                let imm = (sign << 26)
+                    | (((offset >> 12) & 0x3ff) << 16)
+                    | (j1 << 13)
+                    | (j2 << 11)
+                    | ((offset >> 1) & 0x7ff);
+                relocate(record.offset, 0x07ff_2fff, imm, r_type);
+            }
+            Reloc::Arm32ThumbPCRelAddr => {
+                // Like `Arm32PCRelAddr`, but the `add` is at the same distance
+                // and reads its address plus 4. The linker sets bit 0 of the
+                // result if the symbol is a Thumb function.
+                for (offset, r_type) in [
+                    (0, elf::R_ARM_THM_MOVW_PREL_NC),
+                    (4, elf::R_ARM_THM_MOVT_PREL),
+                ] {
+                    let addend = record.addend - 12 + i64::from(offset);
+                    let imm16 = i16::try_from(addend).expect("address addend out of range");
+                    let imm16 = u32::from(imm16 as u16);
+                    // `imm4:i:imm3:imm8`
+                    let imm = ((imm16 >> 12) << 16)
+                        | (((imm16 >> 11) & 1) << 26)
+                        | (((imm16 >> 8) & 7) << 12)
+                        | (imm16 & 0xff);
+                    relocate(record.offset + offset, 0x040f_70ff, imm, r_type);
+                }
             }
             Reloc::Arm32PCRelAddr => {
                 // `movw rd, #lo; movt rd, #hi; add rd, rd, pc`, where `pc` is
@@ -995,29 +1082,13 @@ impl ObjectModule {
                 size: 26,
             },
             // `R_ARM_THM_CALL` is called `R_ARM_THM_PC22` in the `object` crate.
-            // TODO: a Thumb function symbol must have bit 0 of its `st_value`
-            // set for the linker to treat the call as Thumb to Thumb; this
-            // backend does not do that yet.
-            Reloc::Arm32ThumbCall => {
-                assert_eq!(
-                    self.object.format(),
-                    object::BinaryFormat::Elf,
-                    "Arm32ThumbCall is only supported for ELF"
-                );
-                RelocationFlags::Elf {
-                    r_type: object::elf::R_ARM_THM_PC22,
-                }
-            }
             Reloc::Arm32Call
+            | Reloc::Arm32ThumbCall
             | Reloc::Arm32PCRelAddr
+            | Reloc::Arm32ThumbPCRelAddr
             | Reloc::Arm32GotPCRel
             | Reloc::Arm32TlsGd32 => {
                 unreachable!("{:?} is handled by `process_arm32_reloc`", record.kind)
-            }
-            // TODO: like `Arm32PCRelAddr`, but this also needs bit 0 of Thumb
-            // function symbols (see `Arm32ThumbCall`).
-            Reloc::Arm32ThumbPCRelAddr => {
-                unimplemented!("Arm32ThumbPCRelAddr is only resolved by in-memory linkers")
             }
             Reloc::ElfX86_64TlsGd => {
                 assert_eq!(

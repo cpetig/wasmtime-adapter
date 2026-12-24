@@ -665,19 +665,23 @@ mod eh_frame {
     }
 }
 
-/// Compile `func` for A32 and return the `.text` bytes and its relocations as
+const ARMV7: &str = "armv7-unknown-linux-gnueabihf";
+const THUMBV7: &str = "thumbv7neon-unknown-linux-gnueabihf";
+
+/// Compile `func` for a 32-bit Arm target and return the `.text` bytes and its relocations as
 /// `(offset, type)`.
 fn arm32_text(
+    triple: &str,
     flags: &[(&str, &str)],
     build: impl FnOnce(&mut ObjectModule, &mut FunctionBuilder),
 ) -> (Vec<u8>, Vec<(u64, u32)>) {
-    use object::{Object as _, ObjectSection as _, RelocationFlags};
+    use object::{Object as _, ObjectSection as _, ObjectSymbol as _, RelocationFlags};
 
     let mut flag_builder = settings::builder();
     for (name, value) in flags {
         settings::Configurable::set(&mut flag_builder, name, value).unwrap();
     }
-    let isa = cranelift_codegen::isa::lookup_by_name("armv7-unknown-linux-gnueabihf")
+    let isa = cranelift_codegen::isa::lookup_by_name(triple)
         .unwrap()
         .finish(settings::Flags::new(flag_builder))
         .unwrap();
@@ -701,6 +705,14 @@ fn arm32_text(
 
     let bytes = module.finish().emit().unwrap();
     let file = object::File::parse(&*bytes).unwrap();
+    // The address of a Thumb function has bit 0 set, and mapping symbols tell
+    // the instruction set.
+    let thumb = triple == THUMBV7;
+    let caller = file.symbol_by_name("caller").unwrap();
+    assert_eq!(caller.address(), u64::from(thumb));
+    assert_eq!(file.symbol_by_name("$t").is_some(), thumb);
+    assert_eq!(file.symbol_by_name("$a").is_some(), !thumb);
+
     let text = file.section_by_name(".text").unwrap();
     let relocs = text
         .relocations()
@@ -731,7 +743,7 @@ fn arm32_inst(text: &[u8], offset: u64) -> u32 {
 
 #[test]
 fn arm32_call_relocs() {
-    let (text, relocs) = arm32_text(&[], |module, bcx| {
+    let (text, relocs) = arm32_text(ARMV7, &[], |module, bcx| {
         let callee = arm32_callee(module, bcx);
         let call = bcx.ins().call(callee, &[]);
         let result = bcx.inst_results(call)[0];
@@ -744,7 +756,7 @@ fn arm32_call_relocs() {
     // `bl` with an addend of -8.
     assert_eq!(arm32_inst(&text, offset), 0xebff_fffe);
 
-    let (text, relocs) = arm32_text(&[], |module, bcx| {
+    let (text, relocs) = arm32_text(ARMV7, &[], |module, bcx| {
         let callee = arm32_callee(module, bcx);
         bcx.ins().return_call(callee, &[]);
     });
@@ -758,7 +770,7 @@ fn arm32_call_relocs() {
 
 #[test]
 fn arm32_func_addr_relocs() {
-    let (text, relocs) = arm32_text(&[], |module, bcx| {
+    let (text, relocs) = arm32_text(ARMV7, &[], |module, bcx| {
         let callee = arm32_callee(module, bcx);
         let addr = bcx.ins().func_addr(types::I32, callee);
         bcx.ins().return_(&[addr]);
@@ -782,7 +794,7 @@ fn arm32_got_and_tls_relocs() {
         (false, ("is_pic", "true"), object::elf::R_ARM_GOT_PREL),
         (true, ("tls_model", "elf_gd"), object::elf::R_ARM_TLS_GD32),
     ] {
-        let (text, relocs) = arm32_text(&[flag], |module, bcx| {
+        let (text, relocs) = arm32_text(ARMV7, &[flag], |module, bcx| {
             let data = module
                 .declare_data("data", Linkage::Import, true, tls)
                 .unwrap();
@@ -801,4 +813,51 @@ fn arm32_got_and_tls_relocs() {
         assert_eq!(arm32_inst(&text, offset) as i32, -12);
         assert_eq!(arm32_inst(&text, offset + 4) & 0xfff0_0fff, 0xe080_000f);
     }
+}
+
+#[test]
+fn arm32_thumb_call_relocs() {
+    let (text, relocs) = arm32_text(THUMBV7, &[], |module, bcx| {
+        let callee = arm32_callee(module, bcx);
+        let call = bcx.ins().call(callee, &[]);
+        let result = bcx.inst_results(call)[0];
+        bcx.ins().return_(&[result]);
+    });
+    let [(offset, r_type)] = relocs[..] else {
+        panic!("expected one relocation: {relocs:?}");
+    };
+    assert_eq!(r_type, object::elf::R_ARM_THM_PC22.0);
+    // `bl` with an addend of -4: the halfwords 0xf7ff, 0xfffe.
+    assert_eq!(arm32_inst(&text, offset), 0xfffe_f7ff);
+
+    let (text, relocs) = arm32_text(THUMBV7, &[], |module, bcx| {
+        let callee = arm32_callee(module, bcx);
+        bcx.ins().return_call(callee, &[]);
+    });
+    let [(offset, r_type)] = relocs[..] else {
+        panic!("expected one relocation: {relocs:?}");
+    };
+    assert_eq!(r_type, object::elf::R_ARM_THM_JUMP24.0);
+    // `b.w` with an addend of -4: the halfwords 0xf7ff, 0xbffe.
+    assert_eq!(arm32_inst(&text, offset), 0xbffe_f7ff);
+}
+
+#[test]
+fn arm32_thumb_func_addr_relocs() {
+    let (text, relocs) = arm32_text(THUMBV7, &[], |module, bcx| {
+        let callee = arm32_callee(module, bcx);
+        let addr = bcx.ins().func_addr(types::I32, callee);
+        bcx.ins().return_(&[addr]);
+    });
+    let [(movw, movw_type), (movt, movt_type)] = relocs[..] else {
+        panic!("expected two relocations: {relocs:?}");
+    };
+    assert_eq!(movw_type, object::elf::R_ARM_THM_MOVW_PREL_NC.0);
+    assert_eq!(movt_type, object::elf::R_ARM_THM_MOVT_PREL.0);
+    assert_eq!(movt, movw + 4);
+    // `movw r0, #0xfff4` (-12) and `movt r0, #0xfff8` (-8): the offsets of the
+    // two instructions from the `pc` that the `add r0, pc` after them reads.
+    assert_eq!(arm32_inst(&text, movw), 0x70f4_f64f);
+    assert_eq!(arm32_inst(&text, movt), 0x70f8_f6cf);
+    assert_eq!(arm32_inst(&text, movt + 4) & 0xffff, 0x4478);
 }
