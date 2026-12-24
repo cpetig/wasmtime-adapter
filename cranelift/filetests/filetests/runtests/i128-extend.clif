@@ -10,6 +10,8 @@ target riscv64 has_zbkb
 target riscv64 has_c has_zcb
 set enable_multi_ret_implicit_sret
 target s390x
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %i128_uextend_i64(i64) -> i128 {
 block0(v0: i64):

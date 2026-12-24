@@ -12,6 +12,8 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %add_i128(i128, i128) -> i128 {
 block0(v0: i128,v1: i128):

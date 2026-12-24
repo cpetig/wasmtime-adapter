@@ -670,6 +670,10 @@
 (decl cond_invert (Cond) Cond)
 (extern constructor cond_invert cond_invert)
 
+;; Integers held in more than one register: i64 and i128.
+(decl ty_wide_int (Type) Type)
+(extern extractor ty_wide_int ty_wide_int)
+
 ;; Emit a compare of a value against zero and return the condition that holds
 ;; when the value is non-zero. An `icmp` feeding the value is fused into the
 ;; compare itself.
@@ -688,10 +692,15 @@
   (let ((regs ValueRegs (put_in_regs v))
         (_ Reg (alu_rrr_flags (ALUOp.Orr) (vr_lo regs) (vr_hi regs))))
     (Cond.Ne)))
+(rule (is_nonzero_cmp v @ (value_type $I128))
+  (let ((regs ValueRegs (put_in_regs v))
+        (any ValueRegs (logical_i64 (ALUOp.Orr) (i128_lo regs) (i128_hi regs)))
+        (_ Reg (alu_rrr_flags (ALUOp.Orr) (vr_lo any) (vr_hi any))))
+    (Cond.Ne)))
 (rule 1 (is_nonzero_cmp (icmp _ cc a @ (value_type (fits_in_32 _)) b))
   (emit_icmp_cmp cc a b))
-(rule 2 (is_nonzero_cmp (icmp _ cc a @ (value_type $I64) b))
-  (lower_icmp_i64 cc (put_in_regs a) (put_in_regs b)))
+(rule 2 (is_nonzero_cmp (icmp _ cc a @ (value_type (ty_wide_int _)) b))
+  (lower_icmp_wide cc (put_in_regs a) (put_in_regs b)))
 
 ;;;; Stack and frame addresses ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -1533,13 +1542,155 @@
 (rule (minmax_i64 cc x y)
   (let ((a ValueRegs (put_in_regs x))
         (b ValueRegs (put_in_regs y))
-        (cond Cond (lower_icmp_i64 cc a b)))
-    (value_regs (csel cond (vr_lo a) (vr_lo b))
-                (csel cond (vr_hi a) (vr_hi b)))))
+        (cond Cond (lower_icmp_wide cc a b)))
+    (csel_i64 cond a b)))
+
+(decl minmax_i128 (IntCC Value Value) ValueRegs)
+(rule (minmax_i128 cc x y)
+  (let ((a ValueRegs (put_in_regs x))
+        (b ValueRegs (put_in_regs y))
+        (cond Cond (lower_icmp_wide cc a b)))
+    (csel_i128 cond a b)))
 
 ;; Constant shift/rotate of a 64-bit value; the funnel logic is in Rust.
 (decl gen_i64_shift_imm (ShiftOp ValueRegs u64) ValueRegs)
 (extern constructor gen_i64_shift_imm gen_i64_shift_imm)
+
+;;;; 128-bit helpers (values held in four registers, lowest word first) ;;;;;;;;
+
+;; The low and high 64 bits as a register pair, and the reverse.
+(decl i128_lo (ValueRegs) ValueRegs)
+(rule (i128_lo x) (value_regs (value_regs_get x 0) (value_regs_get x 1)))
+(decl i128_hi (ValueRegs) ValueRegs)
+(rule (i128_hi x) (value_regs (value_regs_get x 2) (value_regs_get x 3)))
+(decl i128_from_halves (ValueRegs ValueRegs) ValueRegs)
+(extern constructor i128_from_halves i128_from_halves)
+
+;; Zero- and sign-extend an integer of up to 64 bits to 64 bits.
+(decl put_in_regs_ext64 (bool Value) ValueRegs)
+(rule 1 (put_in_regs_ext64 _ x @ (value_type $I64)) (put_in_regs x))
+(rule (put_in_regs_ext64 false x @ (value_type (fits_in_32 ty)))
+  (value_regs (extend_narrow ty false (put_in_reg x)) (gen_constant 0)))
+(rule (put_in_regs_ext64 true x @ (value_type (fits_in_32 ty)))
+  (let ((lo Reg (extend_narrow ty true (put_in_reg x))))
+    (value_regs lo (gen_shift_imm (ShiftOp.Asr) lo 31))))
+
+;; Carry chains: `op1` on the lowest word, then `op2` on the others.
+(decl i128_carry_chain (ALUOp ALUOp ValueRegs ValueRegs) ValueRegs)
+(rule (i128_carry_chain op1 op2 x y)
+  (let ((r0 Reg (alu_rrr_flags op1 (value_regs_get x 0) (value_regs_get y 0)))
+        (r1 Reg (alu_rrr_flags op2 (value_regs_get x 1) (value_regs_get y 1)))
+        (r2 Reg (alu_rrr_flags op2 (value_regs_get x 2) (value_regs_get y 2)))
+        (r3 Reg (alu_rrr op2 (value_regs_get x 3) (value_regs_get y 3))))
+    (i128_from_halves (value_regs r0 r1) (value_regs r2 r3))))
+(decl add_i128 (ValueRegs ValueRegs) ValueRegs)
+(rule (add_i128 x y) (i128_carry_chain (ALUOp.Add) (ALUOp.Adc) x y))
+(decl sub_i128 (ValueRegs ValueRegs) ValueRegs)
+(rule (sub_i128 x y) (i128_carry_chain (ALUOp.Sub) (ALUOp.Sbc) x y))
+
+(decl logical_i128 (ALUOp ValueRegs ValueRegs) ValueRegs)
+(rule (logical_i128 op x y)
+  (i128_from_halves (logical_i64 op (i128_lo x) (i128_lo y))
+                    (logical_i64 op (i128_hi x) (i128_hi y))))
+
+;; The low 128 bits of the product: the high halves only contribute to the high
+;; half of the result.
+(decl mul_i128 (ValueRegs ValueRegs) ValueRegs)
+(rule (mul_i128 x y)
+  (let ((lo ValueRegs (mul_i64 (i128_lo x) (i128_lo y)))
+        (h0 ValueRegs (umulhi_i64 (i128_lo x) (i128_lo y)))
+        (h1 ValueRegs (mul_i64 (i128_lo x) (i128_hi y)))
+        (h2 ValueRegs (mul_i64 (i128_hi x) (i128_lo y))))
+    (i128_from_halves lo (add_i64 (add_i64 h0 h1) h2))))
+
+;; Select between two 64- or 128-bit values.
+(decl csel_i64 (Cond ValueRegs ValueRegs) ValueRegs)
+(rule (csel_i64 cond x y)
+  (value_regs (csel cond (vr_lo x) (vr_lo y))
+              (csel cond (vr_hi x) (vr_hi y))))
+(decl csel_i128 (Cond ValueRegs ValueRegs) ValueRegs)
+(rule (csel_i128 cond x y)
+  (i128_from_halves (csel_i64 cond (i128_lo x) (i128_lo y))
+                    (csel_i64 cond (i128_hi x) (i128_hi y))))
+
+;; Compare such that `Ne` holds if bit 6 of the amount is set, i.e. if a shift
+;; moves (at least) a whole 64-bit half.
+(decl cmp_shift_ge_64 (Reg) Cond)
+(rule (cmp_shift_ge_64 amt)
+  (let ((_ Unit (emit_side_effect (SideEffectNoResult.Inst (MInst.CmpRImm (CmpOp.Tst) amt 64)))))
+    (Cond.Ne)))
+
+;; Shifts and rotates by a register amount (of which the low 7 bits count),
+;; made of 64-bit shifts, which use the low 6 bits. The bits that move from one
+;; half to the other are shifted by `64 - n`, which is out of range for `n = 0`:
+;; shift by 1 and then by `63 - n`, which is `~n` in the low 6 bits.
+(decl i64_carry_left (ValueRegs Reg) ValueRegs)
+(rule (i64_carry_left lo not_n)
+  (i64_ushr_reg (gen_i64_shift_imm (ShiftOp.Lsr) lo 1) not_n))
+(decl i64_carry_right (ValueRegs Reg) ValueRegs)
+(rule (i64_carry_right hi not_n)
+  (i64_shl_reg (gen_i64_shift_imm (ShiftOp.Lsl) hi 1) not_n))
+
+(decl i128_shl_reg (ValueRegs Reg) ValueRegs)
+(rule (i128_shl_reg x n)
+  (let ((lo ValueRegs (i64_shl_reg (i128_lo x) n))
+        (hi ValueRegs (logical_i64 (ALUOp.Orr)
+                        (i64_shl_reg (i128_hi x) n)
+                        (i64_carry_left (i128_lo x) (mvn_reg n))))
+        (zero Reg (gen_constant 0))
+        (cond Cond (cmp_shift_ge_64 n)))
+    (i128_from_halves (csel_i64 cond (value_regs zero zero) lo)
+                      (csel_i64 cond lo hi))))
+
+;; Right shifts, given the shifted high half and what to fill it with.
+(decl i128_shr_reg (ValueRegs Reg ValueRegs Reg) ValueRegs)
+(rule (i128_shr_reg x n hi fill)
+  (let ((lo ValueRegs (logical_i64 (ALUOp.Orr)
+                        (i64_ushr_reg (i128_lo x) n)
+                        (i64_carry_right (i128_hi x) (mvn_reg n))))
+        (cond Cond (cmp_shift_ge_64 n)))
+    (i128_from_halves (csel_i64 cond hi lo)
+                      (csel_i64 cond (value_regs fill fill) hi))))
+(decl i128_ushr_reg (ValueRegs Reg) ValueRegs)
+(rule (i128_ushr_reg x n)
+  (i128_shr_reg x n (i64_ushr_reg (i128_hi x) n) (gen_constant 0)))
+(decl i128_sshr_reg (ValueRegs Reg) ValueRegs)
+(rule (i128_sshr_reg x n)
+  (i128_shr_reg x n (i64_sshr_reg (i128_hi x) n)
+                (gen_shift_imm (ShiftOp.Asr) (value_regs_get x 3) 31)))
+
+;; Rotate by 64 first if needed, by swapping the halves.
+(decl i128_rotr_reg (ValueRegs Reg) ValueRegs)
+(rule (i128_rotr_reg x n)
+  (let ((cond Cond (cmp_shift_ge_64 n))
+        (lo ValueRegs (csel_i64 cond (i128_hi x) (i128_lo x)))
+        (hi ValueRegs (csel_i64 cond (i128_lo x) (i128_hi x)))
+        (not_n Reg (mvn_reg n)))
+    (i128_from_halves
+      (logical_i64 (ALUOp.Orr) (i64_ushr_reg lo n) (i64_carry_right hi not_n))
+      (logical_i64 (ALUOp.Orr) (i64_ushr_reg hi n) (i64_carry_right lo not_n)))))
+
+;; Constant shift/rotate, in Rust.
+(decl gen_i128_shift_imm (ShiftOp ValueRegs u64) ValueRegs)
+(extern constructor gen_i128_shift_imm gen_i128_shift_imm)
+
+;; The bit count `first` if the 64-bit value `x` is non-zero, else 64 plus the
+;; count `second` in the other half. All counts fit in the lowest word.
+(decl count_i128 (ValueRegs ValueRegs ValueRegs) ValueRegs)
+(rule (count_i128 x first second)
+  (let ((second64 Reg (alu_rr_imm (ALUOp.Add) (vr_lo second) 64))
+        (zero Reg (gen_constant 0))
+        (_ Reg (alu_rrr_flags (ALUOp.Orr) (vr_lo x) (vr_hi x)))
+        (n Reg (csel (Cond.Ne) (vr_lo first) second64)))
+    (i128_from_halves (value_regs n zero) (value_regs zero zero))))
+
+;; Reverse the bits or bytes of a value: those of each word, in reverse order.
+(decl reverse_i64 (BitOp ValueRegs) ValueRegs)
+(rule (reverse_i64 op x)
+  (value_regs (bit_rr op (vr_hi x)) (bit_rr op (vr_lo x))))
+(decl reverse_i128 (BitOp ValueRegs) ValueRegs)
+(rule (reverse_i128 op x)
+  (i128_from_halves (reverse_i64 op (i128_hi x)) (reverse_i64 op (i128_lo x))))
 
 ;;;; Loads and stores ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -1684,8 +1835,8 @@
 
 ;; Emit the compare sequence for a 64-bit `icmp` and return the ARM condition
 ;; that then tests it (the compare itself is emitted as a side effect).
-(decl lower_icmp_i64 (IntCC ValueRegs ValueRegs) Cond)
-(extern constructor lower_icmp_i64 lower_icmp_i64)
+(decl lower_icmp_wide (IntCC ValueRegs ValueRegs) Cond)
+(extern constructor lower_icmp_wide lower_icmp_wide)
 
 ;; Materialize a boolean 0/1 from the current flags and a condition
 ;; (`mov rd, #0; mov<cond> rd, #1`).

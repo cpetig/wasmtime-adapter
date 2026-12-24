@@ -7,6 +7,8 @@ target aarch64
 target x86_64
 set enable_multi_ret_implicit_sret
 target s390x
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %a(i16, i128) -> i128 system_v {
 block0(v0: i16, v1: i128):

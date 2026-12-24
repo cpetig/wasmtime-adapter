@@ -6,6 +6,9 @@ target s390x
 target x86_64
 target riscv64
 target riscv64 has_c has_zcb
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %ireduce_128_64(i128) -> i64 {
 block0(v0: i128):

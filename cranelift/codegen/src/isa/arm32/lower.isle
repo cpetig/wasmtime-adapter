@@ -32,7 +32,7 @@
 ;; `iconcat(lo, hi)` builds the pair; `isplit` takes it apart.
 (rule 4 (lower (iconcat $I64 lo hi))
   (value_regs (put_in_reg lo) (put_in_reg hi)))
-(rule 4 (lower (isplit $I64 x))
+(rule 4 (lower (isplit _ x @ (value_type $I64)))
   (let ((regs ValueRegs (put_in_regs x)))
     (output_pair (value_reg (vr_lo regs)) (value_reg (vr_hi regs)))))
 
@@ -94,11 +94,11 @@
 (rule 4 (lower (popcnt $I64 x))
   (popcnt_i64 (put_in_regs x)))
 
-;; 64-bit bit reverse: reverse each half and swap them.
+;; 64-bit bit and byte reverse.
 (rule 4 (lower (bitrev $I64 x))
-  (let ((regs ValueRegs (put_in_regs x)))
-    (value_regs (bit_rr (BitOp.Rbit) (value_regs_get regs 1))
-                (bit_rr (BitOp.Rbit) (value_regs_get regs 0)))))
+  (reverse_i64 (BitOp.Rbit) (put_in_regs x)))
+(rule 4 (lower (bswap $I64 x))
+  (reverse_i64 (BitOp.Rev) (put_in_regs x)))
 
 ;; 64-bit `min`/`max`.
 (rule 4 (lower (smax $I64 x y)) (minmax_i64 (IntCC.SignedGreaterThan) x y))
@@ -138,6 +138,111 @@
   (let ((regs ValueRegs (put_in_regs val))
         (_ InstOutput (arm_store (vr_lo regs) (amode addr offset) (StoreKind.Word))))
     (arm_store (vr_hi regs) (amode_hi addr offset) (StoreKind.Word))))
+
+;;;; 128-bit integer operations (four registers) ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule 4 (lower (iadd $I128 x y))
+  (add_i128 (put_in_regs x) (put_in_regs y)))
+(rule 4 (lower (isub $I128 x y))
+  (sub_i128 (put_in_regs x) (put_in_regs y)))
+(rule 4 (lower (ineg $I128 x))
+  (let ((zero Reg (gen_constant 0))
+        (zero64 ValueRegs (value_regs zero zero)))
+    (sub_i128 (i128_from_halves zero64 zero64) (put_in_regs x))))
+(rule 4 (lower (imul $I128 x y))
+  (mul_i128 (put_in_regs x) (put_in_regs y)))
+
+(rule 4 (lower (band $I128 x y))
+  (logical_i128 (ALUOp.And) (put_in_regs x) (put_in_regs y)))
+(rule 4 (lower (bor $I128 x y))
+  (logical_i128 (ALUOp.Orr) (put_in_regs x) (put_in_regs y)))
+(rule 4 (lower (bxor $I128 x y))
+  (logical_i128 (ALUOp.Eor) (put_in_regs x) (put_in_regs y)))
+(rule 4 (lower (bnot $I128 x))
+  (let ((regs ValueRegs (put_in_regs x)))
+    (i128_from_halves (not_i64 (i128_lo regs)) (not_i64 (i128_hi regs)))))
+
+(rule 4 (lower (iconcat $I128 lo hi))
+  (i128_from_halves (put_in_regs lo) (put_in_regs hi)))
+(rule 4 (lower (isplit _ x @ (value_type $I128)))
+  (let ((regs ValueRegs (put_in_regs x)))
+    (output_pair (i128_lo regs) (i128_hi regs))))
+
+(rule 4 (lower (uextend $I128 x))
+  (let ((zero Reg (gen_constant 0)))
+    (i128_from_halves (put_in_regs_ext64 false x) (value_regs zero zero))))
+(rule 4 (lower (sextend $I128 x))
+  (let ((lo ValueRegs (put_in_regs_ext64 true x))
+        (sign Reg (gen_shift_imm (ShiftOp.Asr) (vr_hi lo) 31)))
+    (i128_from_halves lo (value_regs sign sign))))
+(rule 4 (lower (ireduce (fits_in_32 _) x @ (value_type $I128)))
+  (value_regs_get (put_in_regs x) 0))
+(rule 5 (lower (ireduce $I64 x @ (value_type $I128)))
+  (i128_lo (put_in_regs x)))
+
+(rule 4 (lower (ishl $I128 x (u64_from_iconst n)))
+  (gen_i128_shift_imm (ShiftOp.Lsl) (put_in_regs x) n))
+(rule 4 (lower (ushr $I128 x (u64_from_iconst n)))
+  (gen_i128_shift_imm (ShiftOp.Lsr) (put_in_regs x) n))
+(rule 4 (lower (sshr $I128 x (u64_from_iconst n)))
+  (gen_i128_shift_imm (ShiftOp.Asr) (put_in_regs x) n))
+(rule 4 (lower (rotr $I128 x (u64_from_iconst n)))
+  (gen_i128_shift_imm (ShiftOp.Ror) (put_in_regs x) n))
+(rule 4 (lower (rotl $I128 x (u64_from_iconst n)))
+  (gen_i128_shift_imm (ShiftOp.Ror) (put_in_regs x) (u64_neg n)))
+(rule 3 (lower (ishl $I128 x y))
+  (i128_shl_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (ushr $I128 x y))
+  (i128_ushr_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (sshr $I128 x y))
+  (i128_sshr_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (rotr $I128 x y))
+  (i128_rotr_reg (put_in_regs x) (shift_amount y)))
+(rule 3 (lower (rotl $I128 x y))
+  (i128_rotr_reg (put_in_regs x) (rsb_imm (shift_amount y) 0)))
+
+(rule 4 (lower (clz $I128 x))
+  (let ((regs ValueRegs (put_in_regs x)))
+    (count_i128 (i128_hi regs) (clz_i64 (i128_hi regs)) (clz_i64 (i128_lo regs)))))
+(rule 4 (lower (ctz $I128 x))
+  (let ((regs ValueRegs (put_in_regs x)))
+    (count_i128 (i128_lo regs) (ctz_i64 (i128_lo regs)) (ctz_i64 (i128_hi regs)))))
+(rule 4 (lower (popcnt $I128 x))
+  (let ((regs ValueRegs (put_in_regs x))
+        (zero Reg (gen_constant 0))
+        (n Reg (add_reg (vr_lo (popcnt_i64 (i128_lo regs)))
+                        (vr_lo (popcnt_i64 (i128_hi regs))))))
+    (i128_from_halves (value_regs n zero) (value_regs zero zero))))
+(rule 4 (lower (bitrev $I128 x))
+  (reverse_i128 (BitOp.Rbit) (put_in_regs x)))
+(rule 4 (lower (bswap $I128 x))
+  (reverse_i128 (BitOp.Rev) (put_in_regs x)))
+
+(rule 4 (lower (smax $I128 x y)) (minmax_i128 (IntCC.SignedGreaterThan) x y))
+(rule 4 (lower (smin $I128 x y)) (minmax_i128 (IntCC.SignedLessThan) x y))
+(rule 4 (lower (umax $I128 x y)) (minmax_i128 (IntCC.UnsignedGreaterThan) x y))
+(rule 4 (lower (umin $I128 x y)) (minmax_i128 (IntCC.UnsignedLessThan) x y))
+
+(rule 4 (lower (load $I128 flags addr offset))
+  (i128_from_halves
+    (value_regs (arm_load (amode_plus addr offset 0) (LoadKind.Word))
+                (arm_load (amode_plus addr offset 4) (LoadKind.Word)))
+    (value_regs (arm_load (amode_plus addr offset 8) (LoadKind.Word))
+                (arm_load (amode_plus addr offset 12) (LoadKind.Word)))))
+(rule 4 (lower (store flags val @ (value_type $I128) addr offset))
+  (let ((regs ValueRegs (put_in_regs val))
+        (_ InstOutput (arm_store (value_regs_get regs 0) (amode_plus addr offset 0) (StoreKind.Word)))
+        (_ InstOutput (arm_store (value_regs_get regs 1) (amode_plus addr offset 4) (StoreKind.Word)))
+        (_ InstOutput (arm_store (value_regs_get regs 2) (amode_plus addr offset 8) (StoreKind.Word))))
+    (arm_store (value_regs_get regs 3) (amode_plus addr offset 12) (StoreKind.Word))))
+
+;; Vectors are held in two floating-point registers.
+(rule 4 (lower (bitcast $I128 _ x @ (value_type (ty_vec128 _))))
+  (let ((regs ValueRegs (put_in_regs x)))
+    (i128_from_halves (mov_from_fpu64 (vr_lo regs)) (mov_from_fpu64 (vr_hi regs)))))
+(rule 6 (lower (bitcast (ty_vec128 _) _ x @ (value_type $I128)))
+  (let ((regs ValueRegs (put_in_regs x)))
+    (value_regs (mov_to_fpu64 (i128_lo regs)) (mov_to_fpu64 (i128_hi regs)))))
 
 ;;;; `iadd` / `isub` / `ineg` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -974,9 +1079,9 @@
 (rule (lower (icmp _ cc a @ (value_type (fits_in_32 _)) b))
   (csetv (emit_icmp_cmp cc a b)))
 
-;; 64-bit comparison producing a 0/1 boolean.
-(rule 4 (lower (icmp _ cc a @ (value_type $I64) b))
-  (csetv (lower_icmp_i64 cc (put_in_regs a) (put_in_regs b))))
+;; 64- and 128-bit comparison producing a 0/1 boolean.
+(rule 4 (lower (icmp _ cc a @ (value_type (ty_wide_int _)) b))
+  (csetv (lower_icmp_wide cc (put_in_regs a) (put_in_regs b))))
 
 ;; `bmask`: all ones when the input is non-zero, else zero (the 0/1
 ;; boolean, negated).
@@ -985,6 +1090,10 @@
 (rule (lower (bmask (fits_in_32 _) x)) (bmask32 x))
 (rule 4 (lower (bmask $I64 x))
   (let ((m Reg (bmask32 x))) (value_regs m m)))
+(rule 4 (lower (bmask $I128 x))
+  (let ((m Reg (bmask32 x))
+        (half ValueRegs (value_regs m m)))
+    (i128_from_halves half half)))
 
 ;;;; `select` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -1010,8 +1119,12 @@
   (let ((av ValueRegs (put_in_regs a))
         (bv ValueRegs (put_in_regs b))
         (cond Cond (is_nonzero_cmp c)))
-    (value_regs (csel cond (vr_lo av) (vr_lo bv))
-                (csel cond (vr_hi av) (vr_hi bv)))))
+    (csel_i64 cond av bv)))
+(rule 4 (lower (select $I128 c a b))
+  (let ((av ValueRegs (put_in_regs a))
+        (bv ValueRegs (put_in_regs b))
+        (cond Cond (is_nonzero_cmp c)))
+    (csel_i128 cond av bv)))
 
 ;;;; Shifts: `ishl` / `ushr` / `sshr` / `rotr` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -1228,10 +1341,10 @@
 (rule 1 (lower_branch (brif (icmp _ cc a @ (value_type (fits_in_32 _)) b) _ _) (two_targets taken not_taken))
   (emit_side_effect (cond_br (emit_icmp_cmp cc a b) taken not_taken)))
 
-;; Fuse a 64-bit `icmp` feeding a `brif`.
-(rule 2 (lower_branch (brif (icmp _ cc a @ (value_type $I64) b) _ _) (two_targets taken not_taken))
+;; Fuse a 64- or 128-bit `icmp` feeding a `brif`.
+(rule 2 (lower_branch (brif (icmp _ cc a @ (value_type (ty_wide_int _)) b) _ _) (two_targets taken not_taken))
   (emit_side_effect
-    (cond_br (lower_icmp_i64 cc (put_in_regs a) (put_in_regs b)) taken not_taken)))
+    (cond_br (lower_icmp_wide cc (put_in_regs a) (put_in_regs b)) taken not_taken)))
 
 ;; `one`/`ueq` feeding a `brif`: materialize the two-condition boolean, then
 ;; branch on whether it is non-zero (priority 2 beats the generic fused rule,

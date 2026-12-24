@@ -47,11 +47,13 @@ impl ABIMachineSpec for Arm32MachineDeps {
         add_ret_area_ptr: bool,
         mut args: ArgsAccumulator,
     ) -> CodegenResult<(u32, Option<usize>)> {
-        // Integer arguments/returns go in r0-r3 (r0-r1 for returns), the rest on
+        // Integer arguments/returns go in r0-r3 (r0-r1 for most returns), the rest on
         // the stack. This is a simplified AAPCS.
-        let (x_start, x_end, d_end) = match args_or_rets {
-            ArgsOrRets::Args => (0u8, 3u8, 7u8),
-            ArgsOrRets::Rets => (0u8, 1u8, 1u8),
+        let (x_start, x_end, d_end): (u8, u8, u8) = match args_or_rets {
+            ArgsOrRets::Args => (0, 3, 7),
+            // LLVM returns an i128 in r0-r3.
+            ArgsOrRets::Rets if matches!(params, [ret] if ret.value_type == I128) => (0, 3, 1),
+            ArgsOrRets::Rets => (0, 1, 1),
         };
         let mut next_x_reg = x_start;
         // Float arguments follow AAPCS-VFP, through staging registers (see
@@ -90,6 +92,15 @@ impl ABIMachineSpec for Arm32MachineDeps {
                 next_x_reg = align_to(u32::from(next_x_reg), 2) as u8;
                 if next_x_reg + 1 > x_end {
                     next_x_reg = x_end + 1;
+                    next_stack = align_to(next_stack, 8);
+                }
+            }
+
+            // LLVM passes an i128 as four words, of which only the first is
+            // aligned: the value can be split between r2, r3 and the stack.
+            if rcs.len() == 4 {
+                next_x_reg = align_to(u32::from(next_x_reg), 2) as u8;
+                if next_x_reg > x_end {
                     next_stack = align_to(next_stack, 8);
                 }
             }
@@ -570,7 +581,8 @@ impl ABIMachineSpec for Arm32MachineDeps {
         outgoing_args_size: u32,
     ) -> FrameLayout {
         let is_callee_saved = |reg: &Writable<RealReg>| match call_conv {
-            isa::CallConv::PreserveAll => true,
+            // `lr` is saved together with `fp`.
+            isa::CallConv::PreserveAll => reg.to_reg() != link_reg().to_real_reg().unwrap(),
             _ => DEFAULT_CALLEE_SAVES.contains(reg.to_reg().into()),
         };
         let mut regs: Vec<Writable<RealReg>> =
@@ -606,10 +618,10 @@ impl ABIMachineSpec for Arm32MachineDeps {
     }
 
     fn retval_temp_reg(_call_conv_of_callee: isa::CallConv) -> Writable<Reg> {
-        // r2 is caller-saved and never used to return a value. r12 (ip) would
-        // not do: storing the temporary to a distant spill slot computes the
-        // slot's address in r12.
-        writable_xreg(2)
+        // The call has overwritten lr, which never holds a return value. r12
+        // (ip) would not do: storing the temporary to a distant spill slot
+        // computes the slot's address in r12.
+        writable_link_reg()
     }
 
     fn exception_payload_regs(call_conv: isa::CallConv) -> &'static [Reg] {
@@ -753,6 +765,7 @@ const DEFAULT_CLOBBERS: PRegSet = PRegSet::empty()
     .with(preg(2))
     .with(preg(3))
     .with(preg(12))
+    .with(preg(14))
     .with(pdreg(0))
     .with(pdreg(1))
     .with(pdreg(2))
@@ -762,8 +775,8 @@ const DEFAULT_CLOBBERS: PRegSet = PRegSet::empty()
     .with(pdreg(6))
     .with(pdreg(7));
 
-/// All registers a `try_call` may clobber: everything but `fp`, `sp`, `lr` and
-/// `pc` (the unwinder restores `sp`, `fp` and `pc` only).
+/// All registers a `try_call` may clobber: everything but `fp`, `sp` and `pc`
+/// (the unwinder restores `sp`, `fp` and `pc` only).
 const ALL_CLOBBERS: PRegSet = PRegSet::empty()
     .with(preg(0))
     .with(preg(1))
@@ -777,6 +790,7 @@ const ALL_CLOBBERS: PRegSet = PRegSet::empty()
     .with(preg(9))
     .with(preg(10))
     .with(preg(12))
+    .with(preg(14))
     .with(pdreg(0))
     .with(pdreg(1))
     .with(pdreg(2))

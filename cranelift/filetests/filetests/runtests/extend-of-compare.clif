@@ -6,6 +6,9 @@ target aarch64
 target riscv64
 target pulley64
 target pulley64be
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ;; A comparison's result is 0 or 1, so extending it must produce exactly 0 or 1
 ;; in the wider type -- a backend that skips the extend because its comparison

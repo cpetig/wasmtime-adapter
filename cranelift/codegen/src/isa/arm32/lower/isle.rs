@@ -30,6 +30,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use cranelift_assembler_arm32 as asm;
 use regalloc2::PReg;
+use smallvec::SmallVec;
 
 type BoxedSliceArgPair = Box<[ArgPair]>;
 type BoxedSliceRetPair = Box<[RetPair]>;
@@ -1234,6 +1235,59 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         }
     }
 
+    fn ty_wide_int(&mut self, ty: Type) -> Option<Type> {
+        matches!(ty, I64 | I128).then_some(ty)
+    }
+
+    fn i128_from_halves(&mut self, lo: ValueRegs, hi: ValueRegs) -> ValueRegs {
+        let (lo, hi) = (lo.regs(), hi.regs());
+        ValueRegs::from_slice(&[lo[0], lo[1], hi[0], hi[1]])
+    }
+
+    /// Shift/rotate a 128-bit value by a constant amount: move whole words, then
+    /// combine each word with the neighbor that its missing bits come from.
+    fn gen_i128_shift_imm(&mut self, op: &ShiftOp, x: ValueRegs, amount: u64) -> ValueRegs {
+        let x = x.regs();
+        let words = (amount & 127) as usize / 32;
+        let n = (amount & 31) as u8;
+        // The word shifted in where there is none left in `x`.
+        let fill = match op {
+            _ if amount & 127 == 0 => return ValueRegs::from_slice(x),
+            ShiftOp::Ror => None,
+            ShiftOp::Asr => Some(self.shift_raw(ShiftOp::Asr, x[3], 31)),
+            ShiftOp::Lsl | ShiftOp::Lsr => Some(self.gen_constant(0)),
+        };
+        let mut result = [x[0]; 4];
+        for (i, result) in result.iter_mut().enumerate() {
+            // The word at index `i` after moving by `words + extra` words, or
+            // `None` if it is only made of shifted-in bits.
+            let word = |extra: usize| {
+                let distance = words + extra;
+                match op {
+                    ShiftOp::Lsl => i.checked_sub(distance).map(|i| x[i]),
+                    ShiftOp::Lsr | ShiftOp::Asr => x.get(i + distance).copied(),
+                    ShiftOp::Ror => Some(x[(i + distance) % 4]),
+                }
+            };
+            *result = match (word(0), word(1)) {
+                (None, _) => fill.unwrap(),
+                (Some(near), _) if n == 0 => near,
+                // The outermost word.
+                (Some(near), None) => self.shift_raw(*op, near, n),
+                (Some(near), Some(far)) => {
+                    let (toward, away) = match op {
+                        ShiftOp::Lsl => (ShiftOp::Lsl, ShiftOp::Lsr),
+                        _ => (ShiftOp::Lsr, ShiftOp::Lsl),
+                    };
+                    let near = self.shift_raw(toward, near, n);
+                    let far = self.shift_raw(away, far, 32 - n);
+                    self.orr_raw(near, far)
+                }
+            };
+        }
+        ValueRegs::from_slice(&result)
+    }
+
     /// Shift/rotate by a constant, applying Cranelift's modulo-width semantics.
     /// A masked amount of zero becomes a plain register move.
     fn gen_shift_imm(&mut self, op: &ShiftOp, rm: Reg, amount: u64) -> Reg {
@@ -1484,7 +1538,7 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
                     let (a0, a1) = self.vec_half_words(a, h as u8);
                     let (b0, b1) = self.vec_half_words(b, h as u8);
                     let cond =
-                        self.lower_icmp_i64(&cc, ValueRegs::two(a0, a1), ValueRegs::two(b0, b1));
+                        self.lower_icmp_wide(&cc, ValueRegs::two(a0, a1), ValueRegs::two(b0, b1));
                     let mask = self.csel_reg(cond, ones, zero);
                     *half = self.mov_to_d(mask, mask);
                 }
@@ -1705,7 +1759,8 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
             for (h, half) in halves.iter_mut().enumerate() {
                 let (a0, a1) = self.vec_half_words(a, h as u8);
                 let (b0, b1) = self.vec_half_words(b, h as u8);
-                let cond = self.lower_icmp_i64(&cc, ValueRegs::two(a0, a1), ValueRegs::two(b0, b1));
+                let cond =
+                    self.lower_icmp_wide(&cc, ValueRegs::two(a0, a1), ValueRegs::two(b0, b1));
                 let lo = self.csel_reg(cond, a0, b0);
                 let hi = self.csel_reg(cond, a1, b1);
                 *half = self.mov_to_d(lo, hi);
@@ -2129,47 +2184,51 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         ValueRegs::two(lo, hi)
     }
 
-    /// Emit the compare sequence for a 64-bit `icmp` and return the ARM
+    /// Emit the compare sequence for a 64- or 128-bit `icmp` and return the ARM
     /// condition code that tests its result.
     ///
-    /// A 64-bit `subs`/`sbcs` sets N, V and C correctly for the full value but
-    /// its Z flag only reflects the high word, so it's only usable for the
-    /// conditions that don't depend on Z (lt/ge/lo/hs). The gt/le/hi/ls forms
-    /// are obtained by swapping the operands, and eq/ne use a separate
-    /// `eor`/`eor`/`orrs` reduction.
-    fn lower_icmp_i64(&mut self, cc: &IntCC, a: ValueRegs, b: ValueRegs) -> Cond {
-        let (alo, ahi) = (a.regs()[0], a.regs()[1]);
-        let (blo, bhi) = (b.regs()[0], b.regs()[1]);
-        match cc {
-            IntCC::Equal | IntCC::NotEqual => {
-                let tlo = self.alu_raw(ALUOp::Eor, false, alo, blo);
-                let thi = self.alu_raw(ALUOp::Eor, false, ahi, bhi);
-                // `orrs` sets Z iff both halves are equal, i.e. a == b.
-                let _ = self.alu_raw(ALUOp::Orr, true, tlo, thi);
-                if matches!(cc, IntCC::Equal) {
-                    Cond::Eq
-                } else {
-                    Cond::Ne
-                }
+    /// A multi-word `subs`/`sbcs` sets N, V and C correctly for the full value
+    /// but its Z flag only reflects the highest word, so it's only usable for
+    /// the conditions that don't depend on Z (lt/ge/lo/hs). The gt/le/hi/ls
+    /// forms are obtained by swapping the operands, and eq/ne use a separate
+    /// `eor`/`orrs` reduction.
+    fn lower_icmp_wide(&mut self, cc: &IntCC, a: ValueRegs, b: ValueRegs) -> Cond {
+        if matches!(cc, IntCC::Equal | IntCC::NotEqual) {
+            let mut diffs = SmallVec::<[Reg; 4]>::new();
+            for (&a, &b) in a.regs().iter().zip(b.regs()) {
+                diffs.push(self.alu_raw(ALUOp::Eor, false, a, b));
             }
-            _ => {
-                // (lo1, hi1) - (lo2, hi2), then test `cond`.
-                let (lo1, hi1, lo2, hi2, cond) = match cc {
-                    IntCC::SignedLessThan => (alo, ahi, blo, bhi, Cond::Lt),
-                    IntCC::SignedGreaterThanOrEqual => (alo, ahi, blo, bhi, Cond::Ge),
-                    IntCC::SignedGreaterThan => (blo, bhi, alo, ahi, Cond::Lt),
-                    IntCC::SignedLessThanOrEqual => (blo, bhi, alo, ahi, Cond::Ge),
-                    IntCC::UnsignedLessThan => (alo, ahi, blo, bhi, Cond::Lo),
-                    IntCC::UnsignedGreaterThanOrEqual => (alo, ahi, blo, bhi, Cond::Hs),
-                    IntCC::UnsignedGreaterThan => (blo, bhi, alo, ahi, Cond::Lo),
-                    IntCC::UnsignedLessThanOrEqual => (blo, bhi, alo, ahi, Cond::Hs),
-                    _ => unreachable!(),
-                };
-                let _ = self.alu_raw(ALUOp::Sub, true, lo1, lo2); // subs
-                let _ = self.alu_raw(ALUOp::Sbc, true, hi1, hi2); // sbcs
-                cond
+            let (last, rest) = diffs[1..].split_last().unwrap();
+            let mut diff = diffs[0];
+            for &d in rest {
+                diff = self.alu_raw(ALUOp::Orr, false, diff, d);
             }
+            // `orrs` sets Z iff all words are equal, i.e. a == b.
+            let _ = self.alu_raw(ALUOp::Orr, true, diff, *last);
+            return if matches!(cc, IntCC::Equal) {
+                Cond::Eq
+            } else {
+                Cond::Ne
+            };
         }
+        // x - y, then test `cond`.
+        let (x, y, cond) = match cc {
+            IntCC::SignedLessThan => (a, b, Cond::Lt),
+            IntCC::SignedGreaterThanOrEqual => (a, b, Cond::Ge),
+            IntCC::SignedGreaterThan => (b, a, Cond::Lt),
+            IntCC::SignedLessThanOrEqual => (b, a, Cond::Ge),
+            IntCC::UnsignedLessThan => (a, b, Cond::Lo),
+            IntCC::UnsignedGreaterThanOrEqual => (a, b, Cond::Hs),
+            IntCC::UnsignedGreaterThan => (b, a, Cond::Lo),
+            IntCC::UnsignedLessThanOrEqual => (b, a, Cond::Hs),
+            IntCC::Equal | IntCC::NotEqual => unreachable!(),
+        };
+        let mut op = ALUOp::Sub;
+        for (&x, &y) in x.regs().iter().zip(y.regs()) {
+            let _ = self.alu_raw(op, true, x, y);
+            op = ALUOp::Sbc;
+        }
+        cond
     }
 
     /// Map a `FloatCC` to the ARM condition testing the flags left by a `vcmp`

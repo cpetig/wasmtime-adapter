@@ -6,7 +6,7 @@ use regalloc2::{PReg, VReg};
 use super::{RealReg, Reg, VirtualReg, Writable};
 use core::fmt::Debug;
 
-const VALUE_REGS_PARTS: usize = 2;
+const VALUE_REGS_PARTS: usize = if cfg!(feature = "arm32") { 4 } else { 2 };
 
 /// Location at which a `Value` is stored in register(s): the value is located
 /// in one or more registers, depending on its width. A value may be stored in
@@ -113,20 +113,35 @@ impl<R: Clone + Copy + Debug + PartialEq + Eq + InvalidSentinel> ValueRegs<R> {
 impl<R: Clone + Copy + Debug + PartialEq + Eq + InvalidSentinel> ValueRegs<R> {
     /// Create a Value-in-R location for a value stored in one register.
     pub fn one(reg: R) -> Self {
-        ValueRegs {
-            parts: [reg, R::invalid_sentinel()],
-        }
+        let mut regs = Self::invalid();
+        regs.parts[0] = reg;
+        regs
     }
     /// Create a Value-in-R location for a value stored in two registers.
     pub fn two(r1: R, r2: R) -> Self {
-        ValueRegs { parts: [r1, r2] }
+        let mut regs = Self::invalid();
+        regs.parts[0] = r1;
+        regs.parts[1] = r2;
+        regs
+    }
+    /// Create a Value-in-R location for a value stored in the given registers.
+    ///
+    /// Panics if there are more registers than any enabled target needs.
+    #[inline]
+    pub fn from_slice(regs: &[R]) -> Self {
+        let mut parts = [R::invalid_sentinel(); VALUE_REGS_PARTS];
+        parts[..regs.len()].copy_from_slice(regs);
+        ValueRegs { parts }
     }
 
     /// Return the number of registers used.
     pub fn len(self) -> usize {
         // If rustc/LLVM is smart enough, this might even be vectorized...
-        (self.parts[0] != R::invalid_sentinel()) as usize
-            + (self.parts[1] != R::invalid_sentinel()) as usize
+        let mut len = 0;
+        for part in self.parts {
+            len += (part != R::invalid_sentinel()) as usize;
+        }
+        len
     }
 
     /// Map individual registers via a map function.
@@ -136,7 +151,7 @@ impl<R: Clone + Copy + Debug + PartialEq + Eq + InvalidSentinel> ValueRegs<R> {
         F: Fn(R) -> NewR,
     {
         ValueRegs {
-            parts: [f(self.parts[0]), f(self.parts[1])],
+            parts: self.parts.map(f),
         }
     }
 }

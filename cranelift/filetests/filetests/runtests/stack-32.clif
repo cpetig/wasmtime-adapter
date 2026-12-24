@@ -4,6 +4,9 @@ test run
 set enable_probestack=false
 target pulley32
 target pulley32be
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %stack_simple(i64) -> i64 {
     ss0 = explicit_slot 8
