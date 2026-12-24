@@ -39,9 +39,8 @@ block0(v0: i32):
 ;   bhs #0x20
 ;   udf #0 ; trap: stk_ovf
 ; block1: ; offset 0x20
-;   ldr r0, [pc]
-;   b #0x2c
-;   andeq r0, r0, r0 ; reloc_external Abs4 %foo 0
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %foo 0
+;   movt r0, #0
 ;   blx r0
 ;   pop {fp, pc}
 
@@ -88,9 +87,8 @@ block0(v0: i32):
 ;   movw ip, #0x1388
 ;   sub sp, sp, ip
 ; block1: ; offset 0x2c
-;   ldr r0, [pc]
-;   b #0x38
-;   andeq r0, r0, r0 ; reloc_external Abs4 %foo 0
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %foo 0
+;   movt r0, #0
 ;   blx r0
 ;   movw ip, #0x1388
 ;   add sp, sp, ip
@@ -131,9 +129,8 @@ block0(v0: i32):
 ;   push {fp, lr}
 ;   mov fp, sp
 ; block1: ; offset 0x1c
-;   ldr r0, [pc]
-;   b #0x28
-;   andeq r0, r0, r0 ; reloc_external Abs4 %foo 0
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %foo 0
+;   movt r0, #0
 ;   blx r0
 ;   pop {fp, pc}
 
@@ -178,9 +175,8 @@ block0(v0: i32):
 ;   movw ip, #0x1388
 ;   sub sp, sp, ip
 ; block1: ; offset 0x28
-;   ldr r0, [pc]
-;   b #0x34
-;   andeq r0, r0, r0 ; reloc_external Abs4 %foo 0
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %foo 0
+;   movt r0, #0
 ;   blx r0
 ;   movw ip, #0x1388
 ;   add sp, sp, ip

@@ -39,11 +39,8 @@ block0(v0: i32):
 ;   bhs.w #0x1a
 ;   udf #0 ; trap: stk_ovf
 ; block1: ; offset 0x1a
-;   nop
-;   ldr.w r0, [pc, #4]
-;   b.w #0x28
-;   movs r0, r0 ; reloc_external Abs4 %foo 0
-;   movs r0, r0
+;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %foo 0
+;   movt r0, #0
 ;   blx r0
 ;   pop.w {fp, pc}
 
@@ -90,11 +87,8 @@ block0(v0: i32):
 ;   movw ip, #0x1388
 ;   sub.w sp, sp, ip
 ; block1: ; offset 0x26
-;   nop
-;   ldr.w r0, [pc, #4]
-;   b.w #0x34
-;   movs r0, r0 ; reloc_external Abs4 %foo 0
-;   movs r0, r0
+;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %foo 0
+;   movt r0, #0
 ;   blx r0
 ;   movw ip, #0x1388
 ;   add.w sp, sp, ip
@@ -136,11 +130,8 @@ block0(v0: i32):
 ;   push.w {fp, lr}
 ;   mov fp, sp
 ; block1: ; offset 0x1a
-;   nop
-;   ldr.w r0, [pc, #4]
-;   b.w #0x28
-;   movs r0, r0 ; reloc_external Abs4 %foo 0
-;   movs r0, r0
+;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %foo 0
+;   movt r0, #0
 ;   blx r0
 ;   pop.w {fp, pc}
 
@@ -186,11 +177,8 @@ block0(v0: i32):
 ;   movw ip, #0x1388
 ;   sub.w sp, sp, ip
 ; block1: ; offset 0x26
-;   nop
-;   ldr.w r0, [pc, #4]
-;   b.w #0x34
-;   movs r0, r0 ; reloc_external Abs4 %foo 0
-;   movs r0, r0
+;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %foo 0
+;   movt r0, #0
 ;   blx r0
 ;   movw ip, #0x1388
 ;   add.w sp, sp, ip

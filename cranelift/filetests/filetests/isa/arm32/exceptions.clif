@@ -115,15 +115,14 @@ function %f1(i32) -> i32 {
 ;   vpush {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   sub sp, sp, #4
 ; block1: ; offset 0x10
-;   ldr r1, [pc]
-;   b #0x1c
-;   andeq r0, r0, r0 ; reloc_external Abs4 %g 0
+;   movw r1, #0 ; reloc_external Arm32AbsAddr %g 0
+;   movt r1, #0
 ;   blx r1
-; block2: ; offset 0x20
+; block2: ; offset 0x1c
 ;   add sp, sp, #4
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   pop {r4, r5, r6, r7, r8, sb, sl, fp, pc}
-; block3: ; offset 0x2c
+; block3: ; offset 0x28
 ;   add r0, r0, r1
 ;   add sp, sp, #4
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}

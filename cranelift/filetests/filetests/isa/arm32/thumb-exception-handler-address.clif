@@ -59,28 +59,25 @@ function %f0() -> i32 {
 ;   vpush {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   sub sp, #0xc
 ; block1: ; offset 0xe
-;   movw r2, #0x29
+;   movw r2, #0x23
 ;   movt r2, #0
 ;   add r2, pc
 ;   str r2, [sp]
 ; block2: ; offset 0x1a
-;   nop
-;   ldr.w r1, [pc, #4]
-;   b.w #0x28
-;   movs r0, r0 ; reloc_external Abs4 %g 0
-;   movs r0, r0
+;   movw r1, #0 ; reloc_external Arm32ThumbAbsAddr %g 0
+;   movt r1, #0
 ;   blx r1
-; block3: ; offset 0x2a
+; block3: ; offset 0x24
 ;   ldr r0, [sp]
 ;   add sp, #0xc
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   pop.w {r4, r5, r6, r7, r8, sb, sl, fp, pc}
-; block4: ; offset 0x36
+; block4: ; offset 0x30
 ;   ldr r0, [sp]
 ;   add sp, #0xc
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   pop.w {r4, r5, r6, r7, r8, sb, sl, fp, pc}
-; block5: ; offset 0x42
+; block5: ; offset 0x3c
 ;   mov r0, r1
 ;   add sp, #0xc
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}

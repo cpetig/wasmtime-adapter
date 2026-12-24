@@ -861,3 +861,52 @@ fn arm32_thumb_func_addr_relocs() {
     assert_eq!(arm32_inst(&text, movt), 0x70f8_f6cf);
     assert_eq!(arm32_inst(&text, movt + 4) & 0xffff, 0x4478);
 }
+
+#[test]
+fn arm32_abs_addr_relocs() {
+    use cranelift_codegen::ir::GlobalValueData;
+    use object::elf;
+
+    // The address of `data` plus `offset`.
+    let data_addr = |triple, offset: i64| {
+        arm32_text(triple, &[("is_pic", "false")], |module, bcx| {
+            let data = module
+                .declare_data("data", Linkage::Import, true, false)
+                .unwrap();
+            let data = module.declare_data_in_func(data, bcx.func);
+            match &mut bcx.func.global_values[data] {
+                GlobalValueData::Symbol { offset: imm, .. } => *imm = offset.into(),
+                other => panic!("unexpected global value {other:?}"),
+            }
+            let addr = bcx.ins().symbol_value(types::I32, data);
+            bcx.ins().return_(&[addr]);
+        })
+    };
+
+    // `movw r0, #0x1234; movt r0, #0x1234`: both hold the whole addend.
+    for (triple, types, insts) in [
+        (
+            ARMV7,
+            [elf::R_ARM_MOVW_ABS_NC, elf::R_ARM_MOVT_ABS],
+            [0xe301_0234, 0xe341_0234],
+        ),
+        (
+            THUMBV7,
+            [elf::R_ARM_THM_MOVW_ABS_NC, elf::R_ARM_THM_MOVT_ABS],
+            [0x2034_f241, 0x2034_f2c1],
+        ),
+    ] {
+        let (text, relocs) = data_addr(triple, 0x1234);
+        let [(movw, movw_type), (movt, movt_type)] = relocs[..] else {
+            panic!("expected two relocations: {relocs:?}");
+        };
+        assert_eq!([movw_type, movt_type], types.map(|r_type| r_type.0));
+        assert_eq!(movt, movw + 4);
+        assert_eq!([movw, movt].map(|offset| arm32_inst(&text, offset)), insts);
+
+        // An addend of more than 16 bits needs a literal.
+        let (_, relocs) = data_addr(triple, 0x12340);
+        assert_eq!(relocs.len(), 1);
+        assert_eq!(relocs[0].1, elf::R_ARM_ABS32.0);
+    }
+}

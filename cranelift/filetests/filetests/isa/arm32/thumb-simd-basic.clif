@@ -272,11 +272,8 @@ block0(v0: i8x16, v1: f32, v2: i8x16):
 ;   push.w {fp, lr}
 ;   mov fp, sp
 ; block1: ; offset 0x6
-;   nop
-;   ldr.w r0, [pc, #4]
-;   b.w #0x14
-;   movs r0, r0 ; reloc_external Abs4 %callee 0
-;   movs r0, r0
+;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %callee 0
+;   movt r0, #0
 ;   vmov.f32 s10, s2
 ;   vmov.f32 s11, s3
 ;   vmov.f32 s2, s8
@@ -291,7 +288,6 @@ block0(v0: i8x16, v1: f32, v2: i8x16):
 ;   vmov.f32 s7, s11
 ;   blx r0
 ;   pop.w {fp, pc}
-
 
 function %extract_u8(i8x16) -> i32 {
 block0(v0: i8x16):

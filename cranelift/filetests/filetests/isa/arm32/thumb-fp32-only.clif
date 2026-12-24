@@ -32,19 +32,13 @@ block0(v0: f64, v1: f64):
 ; block1: ; offset 0xa
 ;   vmov.f32 s18, s0
 ;   vmov.f32 s19, s1
-;   nop
-;   ldr.w r0, [pc, #4]
-;   b.w #0x20
-;   movs r0, r0 ; reloc_external Abs4 %ext 0
-;   movs r0, r0
+;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %ext 0
+;   movt r0, #0
 ;   vmov.f32 s0, s2
 ;   vmov.f32 s1, s3
 ;   blx r0
-;   nop
-;   ldr.w r0, [pc, #4]
-;   b.w #0x38
-;   movs r0, r0 ; reloc_external Abs4 %ext 0
-;   movs r0, r0
+;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %ext 0
+;   movt r0, #0
 ;   vmov.f32 s0, s18
 ;   vmov.f32 s1, s19
 ;   blx r0

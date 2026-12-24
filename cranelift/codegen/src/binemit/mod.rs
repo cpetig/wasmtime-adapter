@@ -59,6 +59,13 @@ pub enum Reloc {
     /// movt; add rd, pc` (10 bytes, `pc` being the `add`'s address plus 4).
     /// The resulting address has bit 0 set so it can be used with `bx`/`blx`.
     Arm32ThumbPCRelAddr,
+    /// Arm32 absolute address of a symbol, materialized by the A32 sequence
+    /// `movw rd, #lo; movt rd, #hi` (8 bytes). The addend must fit in 16 bits
+    /// (signed), a limit of the ELF relocations.
+    Arm32AbsAddr,
+    /// Like [`Reloc::Arm32AbsAddr`] but for the Thumb-2 encodings. Bit 0 of
+    /// the address is set if the symbol is a Thumb function.
+    Arm32ThumbAbsAddr,
     /// Arm32 data word holding the offset, from the word itself, of the GOT
     /// entry with the address of the symbol. The addend accounts for the
     /// distance to the `pc` that the code adds to the word.
@@ -230,6 +237,8 @@ impl Reloc {
             // The `movw; movt; add` sequences.
             Self::Arm32PCRelAddr => 12,
             Self::Arm32ThumbPCRelAddr => 10,
+            // The `movw; movt` sequences.
+            Self::Arm32AbsAddr | Self::Arm32ThumbAbsAddr => 8,
             // The `brasl` that the marker is attached to.
             Self::S390xTlsGdCall => 6,
             // `RiscvCallPlt` patches the `auipc` and `jalr` pair of a call.
@@ -256,6 +265,8 @@ impl fmt::Display for Reloc {
             Self::Arm32Call | Self::Arm32ThumbCall | Self::Arm64Call => write!(f, "Call"),
             Self::Arm32PCRelAddr => write!(f, "Arm32PCRelAddr"),
             Self::Arm32ThumbPCRelAddr => write!(f, "Arm32ThumbPCRelAddr"),
+            Self::Arm32AbsAddr => write!(f, "Arm32AbsAddr"),
+            Self::Arm32ThumbAbsAddr => write!(f, "Arm32ThumbAbsAddr"),
             Self::Arm32GotPCRel => write!(f, "Arm32GotPCRel"),
             Self::Arm32TlsGd32 => write!(f, "Arm32TlsGd32"),
             Self::RiscvCallPlt => write!(f, "RiscvCallPlt"),

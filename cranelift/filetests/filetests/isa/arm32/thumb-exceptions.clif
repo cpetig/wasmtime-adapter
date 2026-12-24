@@ -115,17 +115,14 @@ function %f1(i32) -> i32 {
 ;   vpush {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   sub sp, #4
 ; block1: ; offset 0xe
-;   nop
-;   ldr.w r1, [pc, #4]
-;   b.w #0x1c
-;   movs r0, r0 ; reloc_external Abs4 %g 0
-;   movs r0, r0
+;   movw r1, #0 ; reloc_external Arm32ThumbAbsAddr %g 0
+;   movt r1, #0
 ;   blx r1
-; block2: ; offset 0x1e
+; block2: ; offset 0x18
 ;   add sp, #4
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   pop.w {r4, r5, r6, r7, r8, sb, sl, fp, pc}
-; block3: ; offset 0x28
+; block3: ; offset 0x22
 ;   add r0, r1
 ;   add sp, #4
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
