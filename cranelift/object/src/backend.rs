@@ -565,7 +565,7 @@ impl Module for ObjectModule {
                 StandardSection::Tls
             } else if decl.writable {
                 StandardSection::Data
-            } else if relocs.is_empty() {
+            } else if relocs.is_empty() || self.is_static_arm32() {
                 StandardSection::ReadOnlyData
             } else {
                 StandardSection::ReadOnlyDataWithRel
@@ -660,6 +660,17 @@ impl Module for ObjectModule {
 }
 
 impl ObjectModule {
+    /// Whether this is 32-bit Arm code for a fixed address. The linker resolves
+    /// all of its relocations, so that constants with addresses in them are
+    /// read-only data like others. This matters for firmware, where writable
+    /// sections take up RAM.
+    fn is_static_arm32(&self) -> bool {
+        matches!(
+            self.isa.triple().architecture,
+            target_lexicon::Architecture::Arm(_)
+        ) && !self.isa.flags().is_pic()
+    }
+
     fn define_function_inner(
         &mut self,
         func_id: FuncId,
