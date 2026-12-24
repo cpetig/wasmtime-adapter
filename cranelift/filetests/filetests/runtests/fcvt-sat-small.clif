@@ -4,6 +4,9 @@ target aarch64
 target s390x
 target x86_64
 target x86_64 has_avx
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %fcvt_to_sint_sat_i8(f32) -> i8 {
 block0(v0: f32):
