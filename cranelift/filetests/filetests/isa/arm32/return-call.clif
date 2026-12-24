@@ -58,9 +58,8 @@ block0(v0: i32):
 ;   push {fp, lr}
 ;   mov fp, sp
 ; block1: ; offset 0x8
-;   ldr r2, [pc]
-;   b #0x14
-;   andeq r0, r0, r0 ; reloc_external Abs4 %callee 0
+;   movw r2, #0 ; reloc_external Arm32AbsAddr %callee 0
+;   movt r2, #0
 ;   mov ip, r2
 ;   pop {fp, lr}
 ;   bx ip
@@ -151,30 +150,26 @@ block0(v0: i32):
 ;   sub sp, sp, #4
 ; block1: ; offset 0x24
 ;   mov r4, r0
-;   ldr r0, [pc]
-;   b #0x34
-;   andeq r0, r0, r0 ; reloc_external Abs4 %h 0
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %h 0
+;   movt r0, #0
 ;   blx r0
 ;   mov r5, r0
-;   ldr r0, [pc]
-;   b #0x48
-;   andeq r0, r0, r0 ; reloc_external Abs4 %h 0
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %h 0
+;   movt r0, #0
 ;   blx r0
 ;   mov r8, r0
 ;   mov r1, r4
 ;   mov r4, r5
 ;   mov r5, r1
 ;   add r6, r5, r4
-;   ldr r0, [pc]
-;   b #0x6c
-;   andeq r0, r0, r0 ; reloc_external Abs4 %h 0
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %h 0
+;   movt r0, #0
 ;   blx r0
 ;   mov r1, r8
 ;   add r2, r6, r1
 ;   add r1, r2, r0
-;   ldr r7, [pc]
-;   b #0x88
-;   andeq r0, r0, r0 ; reloc_external Abs4 %g 0
+;   movw r7, #0 ; reloc_external Arm32AbsAddr %g 0
+;   movt r7, #0
 ;   str r6, [sp, #0x20]
 ;   str r0, [sp, #0x24]
 ;   str r2, [sp, #0x28]
@@ -256,23 +251,20 @@ block0(v0: i32, v7: i32):
 ; block1: ; offset 0x24
 ;   mov r4, r0
 ;   mov r7, r1
-;   ldr r0, [pc]
-;   b #0x38
-;   andeq r0, r0, r0 ; reloc_external Abs4 %h 0
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %h 0
+;   movt r0, #0
 ;   blx r0
 ;   mov r5, r0
-;   ldr r0, [pc]
-;   b #0x4c
-;   andeq r0, r0, r0 ; reloc_external Abs4 %h 0
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %h 0
+;   movt r0, #0
 ;   blx r0
 ;   mov r8, r0
 ;   mov r1, r4
 ;   mov r4, r5
 ;   mov r5, r1
 ;   add r6, r5, r4
-;   ldr r0, [pc]
-;   b #0x70
-;   andeq r0, r0, r0 ; reloc_external Abs4 %h 0
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %h 0
+;   movt r0, #0
 ;   blx r0
 ;   mov r1, r8
 ;   add r2, r6, r1

@@ -59,26 +59,25 @@ function %f0() -> i32 {
 ;   vpush {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   sub sp, sp, #0xc
 ; block1: ; offset 0x10
-;   movw r2, #0x30
+;   movw r2, #0x2c
 ;   movt r2, #0
 ;   add r2, r2, pc
 ;   str r2, [sp]
 ; block2: ; offset 0x20
-;   ldr r1, [pc]
-;   b #0x2c
-;   andeq r0, r0, r0 ; reloc_external Abs4 %g 0
+;   movw r1, #0 ; reloc_external Arm32AbsAddr %g 0
+;   movt r1, #0
 ;   blx r1
-; block3: ; offset 0x30
+; block3: ; offset 0x2c
 ;   ldr r0, [sp]
 ;   add sp, sp, #0xc
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   pop {r4, r5, r6, r7, r8, sb, sl, fp, pc}
-; block4: ; offset 0x40
+; block4: ; offset 0x3c
 ;   ldr r0, [sp]
 ;   add sp, sp, #0xc
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
 ;   pop {r4, r5, r6, r7, r8, sb, sl, fp, pc}
-; block5: ; offset 0x50
+; block5: ; offset 0x4c
 ;   mov r0, r1
 ;   add sp, sp, #0xc
 ;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}

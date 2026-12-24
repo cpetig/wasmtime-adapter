@@ -1831,11 +1831,21 @@ impl MachInstEmit for Inst {
             }
             Inst::LoadExtName { rd, name, offset } => {
                 let rd = machreg_to_gpr(rd.to_reg());
-                emit_load_literal(sink, mode, rd);
-                // The literal: the symbol's absolute address plus `offset`,
-                // supplied by the linker via an `Abs4` (32-bit absolute) reloc.
-                sink.add_reloc(Reloc::Abs4, name.as_ref(), *offset);
-                put_u32(sink, 0);
+                if i16::try_from(*offset).is_ok() {
+                    let reloc = match mode.isa() {
+                        asm::Isa::A32 => Reloc::Arm32AbsAddr,
+                        asm::Isa::T32 => Reloc::Arm32ThumbAbsAddr,
+                    };
+                    sink.add_reloc(reloc, name.as_ref(), *offset);
+                    put(sink, mode, asm::mov::Movw { rd, imm16: 0 });
+                    put(sink, mode, asm::mov::Movt { rd, imm16: 0 });
+                } else {
+                    // The relocations of `movw` and `movt` have no room for the
+                    // offset, those of a literal have.
+                    emit_load_literal(sink, mode, rd);
+                    sink.add_reloc(Reloc::Abs4, name.as_ref(), *offset);
+                    put_u32(sink, 0);
+                }
             }
 
             Inst::LoadExtNameNear { rd, name } => {

@@ -555,18 +555,27 @@ impl CompiledBlob {
                     }
                 }
 
-                Reloc::Arm32PCRelAddr | Reloc::Arm32ThumbPCRelAddr => {
-                    // `movw; movt; add rd, [rd,] pc` with the offset of the
-                    // target from the `add`'s `pc` in the two immediates.
+                Reloc::Arm32PCRelAddr
+                | Reloc::Arm32ThumbPCRelAddr
+                | Reloc::Arm32AbsAddr
+                | Reloc::Arm32ThumbAbsAddr => {
                     let what = relocation_target_addr(name, addend);
-                    let thumb = kind == Reloc::Arm32ThumbPCRelAddr;
-                    let pc = at.expose_provenance() + if thumb { 8 + 4 } else { 8 + 8 };
-                    let mut offset = what.wrapping_sub(pc) as u32;
-                    if thumb {
+                    let thumb =
+                        matches!(kind, Reloc::Arm32ThumbPCRelAddr | Reloc::Arm32ThumbAbsAddr);
+                    let value = match kind {
+                        // `movw; movt; add rd, [rd,] pc` with the offset of the
+                        // target from the `add`'s `pc` in the two immediates.
+                        Reloc::Arm32PCRelAddr => {
+                            what.wrapping_sub(at.expose_provenance() + 8 + 8) as u32
+                        }
                         // Thumb function addresses have bit 0 set.
-                        offset |= 1;
-                    }
-                    for (i, imm16) in [offset & 0xffff, offset >> 16].into_iter().enumerate() {
+                        Reloc::Arm32ThumbPCRelAddr => {
+                            what.wrapping_sub(at.expose_provenance() + 8 + 4) as u32 | 1
+                        }
+                        // `movw; movt` with the address itself.
+                        _ => what as u32,
+                    };
+                    for (i, imm16) in [value & 0xffff, value >> 16].into_iter().enumerate() {
                         unsafe {
                             if thumb {
                                 let p = at.byte_add(i * 4).cast::<u16>();

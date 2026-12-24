@@ -505,6 +505,8 @@ impl Module for ObjectModule {
                 | Reloc::Arm32ThumbCall
                 | Reloc::Arm32PCRelAddr
                 | Reloc::Arm32ThumbPCRelAddr
+                | Reloc::Arm32AbsAddr
+                | Reloc::Arm32ThumbAbsAddr
                 | Reloc::Arm32GotPCRel
                 | Reloc::Arm32TlsGd32 => {
                     self.process_arm32_reloc(reloc, bytes.to_mut(), &mut records)
@@ -935,7 +937,7 @@ impl ObjectModule {
         // more significant one first.
         let thumb = matches!(
             record.kind,
-            Reloc::Arm32ThumbCall | Reloc::Arm32ThumbPCRelAddr
+            Reloc::Arm32ThumbCall | Reloc::Arm32ThumbPCRelAddr | Reloc::Arm32ThumbAbsAddr
         );
         let swap = |inst: u32| if thumb { inst.rotate_left(16) } else { inst };
         let start = record.offset as usize;
@@ -956,6 +958,21 @@ impl ObjectModule {
                 addend: 0,
             });
         };
+        // The immediates of `movw` and `movt`; linkers sign-extend the addend.
+        let addend16 = |addend: i64| {
+            let imm16 = i16::try_from(addend).expect("address addend out of range");
+            u32::from(imm16 as u16)
+        };
+        let a32_imm16 = |imm16: u32| ((imm16 >> 12) << 16) | (imm16 & 0xfff);
+        // `imm4:i:imm3:imm8`
+        let t32_imm16 = |imm16: u32| {
+            ((imm16 >> 12) << 16)
+                | (((imm16 >> 11) & 1) << 26)
+                | (((imm16 >> 8) & 7) << 12)
+                | (imm16 & 0xff)
+        };
+        const A32_IMM16: u32 = 0x000f_0fff;
+        const T32_IMM16: u32 = 0x040f_70ff;
         match record.kind {
             Reloc::Arm32Call => {
                 // The branch offset is relative to the instruction's address
@@ -1010,15 +1027,8 @@ impl ObjectModule {
                     (0, elf::R_ARM_THM_MOVW_PREL_NC),
                     (4, elf::R_ARM_THM_MOVT_PREL),
                 ] {
-                    let addend = record.addend - 12 + i64::from(offset);
-                    let imm16 = i16::try_from(addend).expect("address addend out of range");
-                    let imm16 = u32::from(imm16 as u16);
-                    // `imm4:i:imm3:imm8`
-                    let imm = ((imm16 >> 12) << 16)
-                        | (((imm16 >> 11) & 1) << 26)
-                        | (((imm16 >> 8) & 7) << 12)
-                        | (imm16 & 0xff);
-                    relocate(record.offset + offset, 0x040f_70ff, imm, r_type);
+                    let imm = t32_imm16(addend16(record.addend - 12 + i64::from(offset)));
+                    relocate(record.offset + offset, T32_IMM16, imm, r_type);
                 }
             }
             Reloc::Arm32PCRelAddr => {
@@ -1027,12 +1037,19 @@ impl ObjectModule {
                 // offset from the relocated instruction itself, and
                 // sign-extends the 16-bit addends of both halves.
                 for (offset, r_type) in [(0, elf::R_ARM_MOVW_PREL_NC), (4, elf::R_ARM_MOVT_PREL)] {
-                    let addend = record.addend - 16 + i64::from(offset);
-                    let imm16 = i16::try_from(addend).expect("address addend out of range");
-                    let imm16 = u32::from(imm16 as u16);
-                    let imm = ((imm16 >> 12) << 16) | (imm16 & 0xfff);
-                    relocate(record.offset + offset, 0x000f_0fff, imm, r_type);
+                    let imm = a32_imm16(addend16(record.addend - 16 + i64::from(offset)));
+                    relocate(record.offset + offset, A32_IMM16, imm, r_type);
                 }
+            }
+            Reloc::Arm32AbsAddr => {
+                let imm = a32_imm16(addend16(record.addend));
+                relocate(record.offset, A32_IMM16, imm, elf::R_ARM_MOVW_ABS_NC);
+                relocate(record.offset + 4, A32_IMM16, imm, elf::R_ARM_MOVT_ABS);
+            }
+            Reloc::Arm32ThumbAbsAddr => {
+                let imm = t32_imm16(addend16(record.addend));
+                relocate(record.offset, T32_IMM16, imm, elf::R_ARM_THM_MOVW_ABS_NC);
+                relocate(record.offset + 4, T32_IMM16, imm, elf::R_ARM_THM_MOVT_ABS);
             }
             // Data words between the instructions.
             Reloc::Arm32GotPCRel | Reloc::Arm32TlsGd32 => {
@@ -1097,6 +1114,8 @@ impl ObjectModule {
             | Reloc::Arm32ThumbCall
             | Reloc::Arm32PCRelAddr
             | Reloc::Arm32ThumbPCRelAddr
+            | Reloc::Arm32AbsAddr
+            | Reloc::Arm32ThumbAbsAddr
             | Reloc::Arm32GotPCRel
             | Reloc::Arm32TlsGd32 => {
                 unreachable!("{:?} is handled by `process_arm32_reloc`", record.kind)

@@ -272,9 +272,8 @@ block0(v0: i8x16, v1: f32, v2: i8x16):
 ;   push {fp, lr}
 ;   mov fp, sp
 ; block1: ; offset 0x8
-;   ldr r0, [pc]
-;   b #0x14
-;   andeq r0, r0, r0 ; reloc_external Abs4 %callee 0
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %callee 0
+;   movt r0, #0
 ;   vmov.f64 d5, d1
 ;   vmov.f64 d1, d4
 ;   vmov.f64 d4, d5
@@ -283,7 +282,6 @@ block0(v0: i8x16, v1: f32, v2: i8x16):
 ;   vmov.f64 d3, d5
 ;   blx r0
 ;   pop {fp, pc}
-
 
 function %extract_u8(i8x16) -> i32 {
 block0(v0: i8x16):
