@@ -1,0 +1,202 @@
+test compile precise-output
+target armv7 thumb_mode
+
+;; Accesses to stack slots are relative to `sp`, without computing the address.
+function %word(i32) -> i32 {
+    ss0 = explicit_slot 16
+block0(v0: i32):
+    v1 = stack_addr.i32 ss0
+    store.i32 v0, v1+8
+    v2 = stack_addr.i32 ss0+4
+    v3 = load.i32 v2+4
+    return v3
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #16
+; block0:
+;   str r0, [slot, #8]
+;   ldr r0, [slot, #8]
+;   add sp, sp, #16
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub sp, #0x10
+; block1: ; offset 0x8
+;   str r0, [sp, #8]
+;   ldr r0, [sp, #8]
+;   add sp, #0x10
+;   pop.w {fp, pc}
+
+function %pair(i64) -> i64 {
+    ss0 = explicit_slot 4
+    ss1 = explicit_slot 16
+block0(v0: i64):
+    v1 = stack_addr.i32 ss1+8
+    store.i64 v0, v1
+    v2 = load.i64 v1
+    return v2
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #24
+; block0:
+;   str r0, [slot, #12]
+;   str r1, [slot, #16]
+;   ldr r0, [slot, #12]
+;   ldr r1, [slot, #16]
+;   add sp, sp, #24
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub sp, #0x18
+; block1: ; offset 0x8
+;   str r0, [sp, #0xc]
+;   str r1, [sp, #0x10]
+;   ldr r0, [sp, #0xc]
+;   ldr r1, [sp, #0x10]
+;   add sp, #0x18
+;   pop.w {fp, pc}
+
+function %narrow(i32) -> i32 {
+    ss0 = explicit_slot 16
+block0(v0: i32):
+    v1 = stack_addr.i32 ss0
+    istore8.i32 v0, v1+1
+    istore16.i32 v0, v1+2
+    v2 = sload8.i32 v1+1
+    v3 = uload16.i32 v1+2
+    v4 = iadd v2, v3
+    return v4
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #16
+; block0:
+;   strb r0, [slot, #1]
+;   strh r0, [slot, #2]
+;   ldrsb r0, [slot, #1]
+;   ldrh r1, [slot, #2]
+;   add r0, r0, r1
+;   add sp, sp, #16
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub sp, #0x10
+; block1: ; offset 0x8
+;   strb.w r0, [sp, #1]
+;   strh.w r0, [sp, #2]
+;   ldrsb.w r0, [sp, #1]
+;   ldrh.w r1, [sp, #2]
+;   add r0, r1
+;   add sp, #0x10
+;   pop.w {fp, pc}
+
+;; The address also escapes, so it is computed for that use only.
+function %escapes(i32) -> i32 {
+    ss0 = explicit_slot 16
+block0(v0: i32):
+    v1 = stack_addr.i32 ss0
+    store.i32 v0, v1
+    return v1
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #16
+; block0:
+;   mov r1, r0
+;   addr r0, [slot, #0]
+;   str r1, [slot, #0]
+;   add sp, sp, #16
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub sp, #0x10
+; block1: ; offset 0x8
+;   mov r1, r0
+;   mov r0, sp
+;   str r1, [sp]
+;   add sp, #0x10
+;   pop.w {fp, pc}
+
+;; Offsets beyond the range of the instructions.
+function %far(i32, f64) -> i32, f64 {
+    ss0 = explicit_slot 8192
+block0(v0: i32, v1: f64):
+    v2 = stack_addr.i32 ss0
+    store.i32 v0, v2+5000
+    store.f64 v1, v2+6000
+    v3 = load.i32 v2+5000
+    v4 = load.f64 v2+6000
+    return v3, v4
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #8192
+; block0:
+;   addr r3, [slot, #0]
+;   str r0, [r3, #5000]
+;   vmov r0, r1, d0
+;   str r0, [r3, #6000]
+;   str r1, [r3, #6004]
+;   ldr r1, [r3, #5000]
+;   ldr r2, [r3, #6000]
+;   ldr r0, [r3, #6004]
+;   vmov d0, r2, r0
+;   mov r0, r1
+;   add sp, sp, #8192
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub.w sp, sp, #0x2000
+; block1: ; offset 0xa
+;   mov r3, sp
+;   movw ip, #0x1388
+;   add ip, r3
+;   str.w r0, [ip]
+;   vmov r0, r1, d0
+;   movw ip, #0x1770
+;   add ip, r3
+;   str.w r0, [ip]
+;   movw ip, #0x1774
+;   add ip, r3
+;   str.w r1, [ip]
+;   movw ip, #0x1388
+;   add ip, r3
+;   ldr.w r1, [ip]
+;   movw ip, #0x1770
+;   add ip, r3
+;   ldr.w r2, [ip]
+;   movw ip, #0x1774
+;   add ip, r3
+;   ldr.w r0, [ip]
+;   vmov d0, r2, r0
+;   mov r0, r1
+;   add.w sp, sp, #0x2000
+;   pop.w {fp, pc}
+

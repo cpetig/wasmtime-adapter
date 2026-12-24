@@ -1197,6 +1197,14 @@
 (decl amode_plus (Value Offset32 i32) AMode)
 (rule (amode_plus base offset delta)
   (AMode.RegOffset base (offset32_plus offset delta)))
+(rule 1 (amode_plus (stack_addr _ slot slot_offset) offset delta)
+  (if-let mem (stack_slot_amode slot slot_offset (offset32_plus offset delta)))
+  mem)
+
+;; Addressing mode for `offset` bytes after `slot_offset` in a stack slot, if
+;; that is within the range of the load and store instructions.
+(decl pure partial stack_slot_amode (StackSlot Offset32 i32) AMode)
+(extern constructor stack_slot_amode stack_slot_amode)
 
 ;; Vector loads and stores go through four word accesses: `vldr` (like
 ;; `vld1`, which the M profile lacks) faults on unaligned addresses, which
@@ -1754,16 +1762,14 @@
 (rule (arm_store val mem kind)
   (side_effect (SideEffectNoResult.Inst (MInst.Store val mem kind))))
 
-;; Build an addressing mode from an address value plus a constant offset.
+;; Build an addressing mode from an address value plus a constant offset. The
+;; address of a stack slot needs no register: it is an offset from `sp`.
 (decl amode (Value Offset32) AMode)
-(rule (amode base offset) (AMode.RegOffset base (offset32_to_i32 offset)))
+(rule (amode base offset) (amode_plus base offset 0))
 
 ;; Addressing mode for the high word of a 64-bit access (offset + 4).
 (decl amode_hi (Value Offset32) AMode)
-(rule (amode_hi base offset) (AMode.RegOffset base (offset32_plus4 offset)))
-
-(decl pure offset32_plus4 (Offset32) i32)
-(extern constructor offset32_plus4 offset32_plus4)
+(rule (amode_hi base offset) (amode_plus base offset 4))
 
 ;;;; Comparisons and branches ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

@@ -1188,9 +1188,21 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         u64::from(val)
     }
 
-    /// The offset of the high word of a 64-bit memory access.
-    fn offset32_plus4(&mut self, offset: Offset32) -> i32 {
-        i32::from(offset) + 4
+    /// The address `offset` bytes after `slot_offset` in a stack slot.
+    fn stack_slot_amode(
+        &mut self,
+        slot: StackSlot,
+        slot_offset: Offset32,
+        offset: i32,
+    ) -> Option<AMode> {
+        let base = self.lower_ctx.abi().sized_stackslot_offsets()[slot];
+        let offset = i64::from(base) + i64::from(slot_offset) + i64::from(offset);
+        // The offset from `sp` also includes the outgoing arguments, whose size
+        // is not known yet. If they push it out of range, the instruction is
+        // still correct but needs a scratch register.
+        (0..4096)
+            .contains(&offset)
+            .then_some(AMode::SlotOffset { offset })
     }
 
     /// Shift/rotate a 64-bit `(lo, hi)` pair by a constant amount, emitting the
