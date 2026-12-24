@@ -55,7 +55,7 @@ pub fn writable_dreg(enc: u8) -> Writable<Reg> {
 }
 
 /// Get a writable reference to GPR `enc`.
-#[inline]
+#[cfg(test)]
 pub fn writable_xreg(enc: u8) -> Writable<Reg> {
     Writable::from_reg(xreg(enc))
 }

@@ -5,6 +5,8 @@ target aarch64
 target x86_64
 set enable_multi_ret_implicit_sret
 target s390x
+target armv7
+target armv7 thumb_mode
 
 function %iabs_i128(i128) -> i128 {
 block0(v0: i128):

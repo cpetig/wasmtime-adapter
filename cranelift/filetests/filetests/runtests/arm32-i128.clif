@@ -1,0 +1,104 @@
+;; i128 cases that the shared tests only have with 64-bit addresses, or not at
+;; all.
+test run
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
+
+function %store_load(i128) -> i128 {
+    ss0 = explicit_slot 40
+
+block0(v0: i128):
+    v1 = stack_addr.i32 ss0
+    store v0, v1+20
+    v2 = load.i128 v1+20
+    return v2
+}
+; run: %store_load(0x00112233_44556677_8899aabb_ccddeeff) == 0x00112233_44556677_8899aabb_ccddeeff
+
+;; The lowest word is stored first.
+function %store_load_halves(i128) -> i64, i64 {
+    ss0 = explicit_slot 16
+
+block0(v0: i128):
+    v1 = stack_addr.i32 ss0
+    store v0, v1
+    v2 = load.i64 v1
+    v3 = load.i64 v1+8
+    return v2, v3
+}
+; run: %store_load_halves(0x00112233_44556677_8899aabb_ccddeeff) == [0x8899aabb_ccddeeff, 0x00112233_44556677]
+
+;; Arguments split between registers and the stack.
+function %callee(i32, i128, i32, i128, i64) -> i128 {
+block0(v0: i32, v1: i128, v2: i32, v3: i128, v4: i64):
+    v5 = isub v1, v3
+    v6 = uextend.i128 v0
+    v7 = uextend.i128 v2
+    v8 = sextend.i128 v4
+    v9 = iadd v5, v6
+    v10 = iadd v9, v7
+    v11 = iadd v10, v8
+    return v11
+}
+function %split_args(i128, i128) -> i128 {
+    fn0 = %callee(i32, i128, i32, i128, i64) -> i128
+
+block0(v0: i128, v1: i128):
+    v2 = iconst.i32 1
+    v3 = iconst.i32 2
+    v4 = iconst.i64 -3
+    v5 = call fn0(v2, v0, v3, v1, v4)
+    return v5
+}
+; run: %split_args(0x10000000_00000000_00000000_00000000, 1) == 0x0fffffff_ffffffff_ffffffff_ffffffff
+; run: %split_args(5, 0x1_00000000_00000000_00000005) == 0xffffffff_00000000_00000000_00000000
+
+;; Shifts and rotates by a constant, across word boundaries.
+function %shl_imm(i128) -> i128, i128, i128 {
+block0(v0: i128):
+    v11 = iconst.i32 4
+    v1 = ishl v0, v11
+    v12 = iconst.i32 32
+    v2 = ishl v0, v12
+    v13 = iconst.i32 100
+    v3 = ishl v0, v13
+    return v1, v2, v3
+}
+; run: %shl_imm(0x00112233_44556677_8899aabb_ccddeeff) == [0x01122334_45566778_899aabbc_cddeeff0, 0x44556677_8899aabb_ccddeeff_00000000, 0xcddeeff0_00000000_00000000_00000000]
+
+function %ushr_imm(i128) -> i128, i128, i128 {
+block0(v0: i128):
+    v11 = iconst.i32 4
+    v1 = ushr v0, v11
+    v12 = iconst.i32 64
+    v2 = ushr v0, v12
+    v13 = iconst.i32 100
+    v3 = ushr v0, v13
+    return v1, v2, v3
+}
+; run: %ushr_imm(0x80112233_44556677_8899aabb_ccddeeff) == [0x08011223_34455667_78899aab_bccddeef, 0x80112233_44556677, 0x8011223]
+
+function %sshr_imm(i128) -> i128, i128, i128 {
+block0(v0: i128):
+    v11 = iconst.i32 4
+    v1 = sshr v0, v11
+    v12 = iconst.i32 64
+    v2 = sshr v0, v12
+    v13 = iconst.i32 100
+    v3 = sshr v0, v13
+    return v1, v2, v3
+}
+; run: %sshr_imm(0x80112233_44556677_8899aabb_ccddeeff) == [0xf8011223_34455667_78899aab_bccddeef, 0xffffffff_ffffffff_80112233_44556677, 0xffffffff_ffffffff_ffffffff_f8011223]
+
+function %rot_imm(i128) -> i128, i128, i128 {
+block0(v0: i128):
+    v11 = iconst.i32 4
+    v1 = rotr v0, v11
+    v12 = iconst.i32 96
+    v2 = rotr v0, v12
+    v13 = iconst.i32 44
+    v3 = rotl v0, v13
+    return v1, v2, v3
+}
+; run: %rot_imm(0x00112233_44556677_8899aabb_ccddeeff) == [0xf0011223_34455667_78899aab_bccddeef, 0x44556677_8899aabb_ccddeeff_00112233, 0x56677889_9aabbccd_deeff001_12233445]

@@ -9,6 +9,9 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %a(i16, i8) -> i16 {
 block0(v0: i16, v1: i8):

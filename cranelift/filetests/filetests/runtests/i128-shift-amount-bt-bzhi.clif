@@ -12,6 +12,9 @@ target s390x
 target riscv64
 target pulley64
 target pulley64be
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %bt(i64, i128) -> i8 {
 block0(v0: i64, v1: i128):

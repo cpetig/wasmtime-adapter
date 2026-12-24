@@ -6,6 +6,8 @@ target aarch64
 target riscv64
 set enable_multi_ret_implicit_sret
 target s390x
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %trapz(i64) -> i64 {
 block0(v0: i64):

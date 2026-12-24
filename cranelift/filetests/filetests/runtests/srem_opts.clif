@@ -23,6 +23,9 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 
 function %srem_i64(i64, i64) -> i64 {
