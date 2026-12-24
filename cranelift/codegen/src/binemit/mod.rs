@@ -59,6 +59,17 @@ pub enum Reloc {
     /// movt; add rd, pc` (10 bytes, `pc` being the `add`'s address plus 4).
     /// The resulting address has bit 0 set so it can be used with `bx`/`blx`.
     Arm32ThumbPCRelAddr,
+    /// Arm32 data word holding the offset, from the word itself, of the GOT
+    /// entry with the address of the symbol. The addend accounts for the
+    /// distance to the `pc` that the code adds to the word.
+    ///
+    /// This is the `R_ARM_GOT_PREL` relocation of the ELF ABI for Arm.
+    Arm32GotPCRel,
+    /// Like [`Reloc::Arm32GotPCRel`] but for the GOT entries with the module
+    /// and offset of a thread-local symbol, the argument of `__tls_get_addr`.
+    ///
+    /// This is the `R_ARM_TLS_GD32` relocation of the ELF ABI for Arm.
+    Arm32TlsGd32,
     /// Arm64 call target. Encoded as bottom 26 bits of instruction. This
     /// value is sign-extended, multiplied by 4, and added to the PC of
     /// the call instruction to form the destination address.
@@ -188,6 +199,8 @@ impl Reloc {
             | Self::X86SecRel
             | Self::Arm32Call
             | Self::Arm32ThumbCall
+            | Self::Arm32GotPCRel
+            | Self::Arm32TlsGd32
             | Self::Arm64Call
             | Self::S390xPCRel32Dbl
             | Self::S390xPLTRel32Dbl
@@ -243,6 +256,8 @@ impl fmt::Display for Reloc {
             Self::Arm32Call | Self::Arm32ThumbCall | Self::Arm64Call => write!(f, "Call"),
             Self::Arm32PCRelAddr => write!(f, "Arm32PCRelAddr"),
             Self::Arm32ThumbPCRelAddr => write!(f, "Arm32ThumbPCRelAddr"),
+            Self::Arm32GotPCRel => write!(f, "Arm32GotPCRel"),
+            Self::Arm32TlsGd32 => write!(f, "Arm32TlsGd32"),
             Self::RiscvCallPlt => write!(f, "RiscvCallPlt"),
             Self::RiscvTlsGdHi20 => write!(f, "RiscvTlsGdHi20"),
             Self::RiscvGotHi20 => write!(f, "RiscvGotHi20"),

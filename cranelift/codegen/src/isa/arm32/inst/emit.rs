@@ -1,9 +1,11 @@
 //! arm32 (A32 and Thumb-2) ISA: binary code emission.
 
 use crate::binemit::Reloc;
-use crate::ir::AtomicRmwOp;
+use crate::ir::{AtomicRmwOp, ExternalName, LibCall};
+use crate::isa::CallConv;
 use crate::isa::arm32::inst::*;
 use crate::settings;
+use alloc::boxed::Box;
 use asm::dp::DpOp;
 use asm::{DReg, FReg, Gpr, SReg};
 use cranelift_assembler_arm32 as asm;
@@ -1829,41 +1831,7 @@ impl MachInstEmit for Inst {
             }
             Inst::LoadExtName { rd, name, offset } => {
                 let rd = machreg_to_gpr(rd.to_reg());
-                match mode.isa() {
-                    asm::Isa::A32 => {
-                        // `ldr rd, [pc]` reads `pc` as this instruction's
-                        // address + 8, i.e. the inline literal placed two
-                        // slots ahead.
-                        put(
-                            sink,
-                            mode,
-                            asm::mem::LdrImm {
-                                byte: false,
-                                rt: rd,
-                                rn: Gpr::PC,
-                                offset: 0,
-                            },
-                        );
-                        // `b .+8` branches over the literal (its `pc` is
-                        // already the instruction just past the `.word`, so
-                        // the offset is 0).
-                        put(sink, mode, asm::branch::B { offset: 0 });
-                    }
-                    asm::Isa::T32 => {
-                        // The base of a T32 `ldr` (literal) is `Align(pc, 4)`
-                        // with `pc` = this instruction's address + 4: make
-                        // the `ldr` 4-byte aligned (functions are) so the
-                        // literal two wide instructions ahead is at a
-                        // known offset.
-                        if sink.cur_offset() % 4 == 2 {
-                            asm::CodeSink::put2(&mut BufSink(sink), 0xbf00); // nop
-                        }
-                        // ldr.w rd, [pc, #4]: the literal is after the `b.w`.
-                        put(sink, mode, asm::mem::LdrLit { rt: rd, offset: 4 });
-                        // b.w .+8 over the literal (pc = address + 4).
-                        put(sink, mode, asm::branch::B { offset: 4 });
-                    }
-                }
+                emit_load_literal(sink, mode, rd);
                 // The literal: the symbol's absolute address plus `offset`,
                 // supplied by the linker via an `Abs4` (32-bit absolute) reloc.
                 sink.add_reloc(Reloc::Abs4, name.as_ref(), *offset);
@@ -1880,6 +1848,35 @@ impl MachInstEmit for Inst {
                 put(sink, mode, asm::mov::Movw { rd, imm16: 0 });
                 put(sink, mode, asm::mov::Movt { rd, imm16: 0 });
                 put(sink, mode, asm::dp::AddPc { rd });
+            }
+
+            Inst::LoadExtNameGot { rd, name } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                emit_pcrel_literal(sink, mode, rd, Reloc::Arm32GotPCRel, name);
+                put(
+                    sink,
+                    mode,
+                    asm::mem::LdrImm {
+                        byte: false,
+                        rt: rd,
+                        rn: rd,
+                        offset: 0,
+                    },
+                );
+            }
+
+            Inst::ElfTlsGetAddr { rd, name } => {
+                let rd = machreg_to_gpr(rd.to_reg());
+                debug_assert_eq!(rd, Gpr(0));
+                emit_pcrel_literal(sink, mode, rd, Reloc::Arm32TlsGd32, name);
+                Inst::Call {
+                    info: Box::new(CallInfo::empty(
+                        ExternalName::LibCall(LibCall::ElfTlsGetAddr),
+                        CallConv::SystemV,
+                    )),
+                    vfp: VfpArgs::default(),
+                }
+                .emit(sink, emit_info, state);
             }
 
             Inst::Jump { dest } => {
@@ -2067,6 +2064,8 @@ impl MachInstEmit for Inst {
                 | Inst::AtomicStore64 { .. }
                 | Inst::LoadExtName { .. }
                 | Inst::LoadExtNameNear { .. }
+                | Inst::LoadExtNameGot { .. }
+                | Inst::ElfTlsGetAddr { .. }
         );
         let end = sink.cur_offset();
         debug_assert!(
@@ -2078,6 +2077,67 @@ impl MachInstEmit for Inst {
     fn pretty_print_inst(&self, state: &mut Self::State) -> String {
         self.print_with_state(state)
     }
+}
+
+/// Emit a load of the inline literal that the caller emits right after this into
+/// `rd`, and a branch over it.
+fn emit_load_literal(sink: &mut MachBuffers<Inst>, mode: asm::Mode, rd: Gpr) {
+    match mode.isa() {
+        asm::Isa::A32 => {
+            // `ldr rd, [pc]` reads `pc` as this instruction's
+            // address + 8, i.e. the inline literal placed two
+            // slots ahead.
+            put(
+                sink,
+                mode,
+                asm::mem::LdrImm {
+                    byte: false,
+                    rt: rd,
+                    rn: Gpr::PC,
+                    offset: 0,
+                },
+            );
+            // `b .+8` branches over the literal (its `pc` is
+            // already the instruction just past the `.word`, so
+            // the offset is 0).
+            put(sink, mode, asm::branch::B { offset: 0 });
+        }
+        asm::Isa::T32 => {
+            // The base of a T32 `ldr` (literal) is `Align(pc, 4)`
+            // with `pc` = this instruction's address + 4: make
+            // the `ldr` 4-byte aligned (functions are) so the
+            // literal two wide instructions ahead is at a
+            // known offset.
+            if sink.cur_offset() % 4 == 2 {
+                asm::CodeSink::put2(&mut BufSink(sink), 0xbf00); // nop
+            }
+            // ldr.w rd, [pc, #4]: the literal is after the `b.w`.
+            put(sink, mode, asm::mem::LdrLit { rt: rd, offset: 4 });
+            // b.w .+8 over the literal (pc = address + 4).
+            put(sink, mode, asm::branch::B { offset: 4 });
+        }
+    }
+}
+
+/// Compute `pc + literal` into `rd`, where `reloc` makes the literal the offset
+/// of something belonging to `name` (a GOT entry).
+fn emit_pcrel_literal(
+    sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
+    rd: Gpr,
+    reloc: Reloc,
+    name: &ExternalName,
+) {
+    emit_load_literal(sink, mode, rd);
+    // The relocation is relative to the literal, while the `pc` read by the
+    // `add` after it is the address of the `add` plus 8 (A32) or 4 (T32).
+    let literal_to_pc = match mode.isa() {
+        asm::Isa::A32 => 4 + 8,
+        asm::Isa::T32 => 4 + 4,
+    };
+    sink.add_reloc(reloc, name, -literal_to_pc);
+    put_u32(sink, 0);
+    put(sink, mode, asm::dp::AddPc { rd });
 }
 
 /// The scratch register for materializing out-of-range address offsets. It is

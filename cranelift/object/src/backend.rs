@@ -501,7 +501,10 @@ impl Module for ObjectModule {
         let mut records = Vec::with_capacity(relocs.len());
         for reloc in relocs {
             match reloc.kind {
-                Reloc::Arm32Call | Reloc::Arm32PCRelAddr => {
+                Reloc::Arm32Call
+                | Reloc::Arm32PCRelAddr
+                | Reloc::Arm32GotPCRel
+                | Reloc::Arm32TlsGd32 => {
                     self.process_arm32_reloc(reloc, bytes.to_mut(), &mut records)
                 }
                 _ => records.push(self.process_reloc(reloc)),
@@ -867,7 +870,7 @@ impl ObjectModule {
         }
     }
 
-    /// Translate a relocation of A32 code.
+    /// Translate a relocation of Arm code.
     ///
     /// Unlike the relocations handled by `process_reloc`, these may need more
     /// than one ELF relocation, and their addends are stored in the immediates
@@ -933,7 +936,17 @@ impl ObjectModule {
                     relocate(record.offset + offset, 0x000f_0fff, imm, r_type);
                 }
             }
-            kind => unreachable!("{kind:?} is not an A32 relocation"),
+            // Data words between the instructions.
+            Reloc::Arm32GotPCRel | Reloc::Arm32TlsGd32 => {
+                let r_type = if record.kind == Reloc::Arm32GotPCRel {
+                    elf::R_ARM_GOT_PREL
+                } else {
+                    elf::R_ARM_TLS_GD32
+                };
+                let addend = i32::try_from(record.addend).unwrap();
+                relocate(record.offset, u32::MAX, addend as u32, r_type);
+            }
+            kind => unreachable!("{kind:?} is not an Arm relocation"),
         }
     }
 
@@ -995,7 +1008,10 @@ impl ObjectModule {
                     r_type: object::elf::R_ARM_THM_PC22,
                 }
             }
-            Reloc::Arm32Call | Reloc::Arm32PCRelAddr => {
+            Reloc::Arm32Call
+            | Reloc::Arm32PCRelAddr
+            | Reloc::Arm32GotPCRel
+            | Reloc::Arm32TlsGd32 => {
                 unreachable!("{:?} is handled by `process_arm32_reloc`", record.kind)
             }
             // TODO: like `Arm32PCRelAddr`, but this also needs bit 0 of Thumb

@@ -1084,6 +1084,10 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         })
     }
 
+    fn is_pic(&mut self) -> bool {
+        self.backend.flags.is_pic()
+    }
+
     fn vfp_args_for_sig_ref(&mut self, sig_ref: SigRef) -> VfpArgs {
         VfpArgs::from_params(&self.lower_ctx.dfg().signatures[sig_ref].params)
     }

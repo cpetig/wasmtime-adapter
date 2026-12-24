@@ -459,6 +459,18 @@
     (LoadExtNameNear (rd WritableReg)
                      (name BoxExternalName))
 
+    ;; Load the address of an external symbol into `rd` from its GOT entry. The
+    ;; offset of the entry from `pc` is an inline literal with an
+    ;; `Arm32GotPCRel` relocation.
+    (LoadExtNameGot (rd WritableReg)
+                    (name BoxExternalName))
+
+    ;; Get the address of a thread-local symbol by calling `__tls_get_addr` (the
+    ;; ELF general dynamic model). The offset of its argument, a pair of GOT
+    ;; entries, from `pc` is an inline literal with an `Arm32TlsGd32` relocation.
+    (ElfTlsGetAddr (rd WritableReg)
+                   (name BoxExternalName))
+
     ;; An unconditional branch to a label (`b`).
     (Jump (dest MachLabel))
 
@@ -1615,14 +1627,38 @@
 (decl vfp_args_for_sig_ref (SigRef) VfpArgs)
 (extern constructor vfp_args_for_sig_ref vfp_args_for_sig_ref)
 
-;; Load the absolute address of an external symbol (plus a byte offset) into a
-;; fresh register. Used for far/non-colocated calls and symbol addresses.
+;; Load the address of an external symbol (plus a byte offset) into a fresh
+;; register. Used for far/non-colocated calls and symbol addresses.
 ;; (`box_external_name` is applied implicitly by the `ExternalName ->
 ;; BoxExternalName` conversion in the prelude.)
 (decl load_ext_name (ExternalName i64) Reg)
 (rule (load_ext_name name offset)
+  (if-let false (is_pic))
   (let ((rd WritableReg (temp_writable_reg $I32))
         (_ Unit (emit (MInst.LoadExtName rd name offset))))
+    rd))
+;; Position-independent code has no absolute addresses: it goes through the GOT,
+;; whose entries hold the address of the symbol without the offset.
+(rule 1 (load_ext_name name 0)
+  (if-let true (is_pic))
+  (load_ext_name_got name))
+(rule (load_ext_name name offset)
+  (if-let true (is_pic))
+  (add_imm (load_ext_name_got name) (i64_cast_unsigned offset)))
+
+(decl pure is_pic () bool)
+(extern constructor is_pic is_pic)
+
+(decl load_ext_name_got (ExternalName) Reg)
+(rule (load_ext_name_got name)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.LoadExtNameGot rd name))))
+    rd))
+
+(decl elf_tls_get_addr (ExternalName) Reg)
+(rule (elf_tls_get_addr name)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.ElfTlsGetAddr rd name))))
     rd))
 
 ;; Like `load_ext_name` but position-independent, for colocated functions.

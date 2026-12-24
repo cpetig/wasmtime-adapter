@@ -668,13 +668,18 @@ mod eh_frame {
 /// Compile `func` for A32 and return the `.text` bytes and its relocations as
 /// `(offset, type)`.
 fn arm32_text(
+    flags: &[(&str, &str)],
     build: impl FnOnce(&mut ObjectModule, &mut FunctionBuilder),
 ) -> (Vec<u8>, Vec<(u64, u32)>) {
     use object::{Object as _, ObjectSection as _, RelocationFlags};
 
+    let mut flag_builder = settings::builder();
+    for (name, value) in flags {
+        settings::Configurable::set(&mut flag_builder, name, value).unwrap();
+    }
     let isa = cranelift_codegen::isa::lookup_by_name("armv7-unknown-linux-gnueabihf")
         .unwrap()
-        .finish(settings::Flags::new(settings::builder()))
+        .finish(settings::Flags::new(flag_builder))
         .unwrap();
     let mut module =
         ObjectModule::new(ObjectBuilder::new(isa, "foo", default_libcall_names()).unwrap());
@@ -726,7 +731,7 @@ fn arm32_inst(text: &[u8], offset: u64) -> u32 {
 
 #[test]
 fn arm32_call_relocs() {
-    let (text, relocs) = arm32_text(|module, bcx| {
+    let (text, relocs) = arm32_text(&[], |module, bcx| {
         let callee = arm32_callee(module, bcx);
         let call = bcx.ins().call(callee, &[]);
         let result = bcx.inst_results(call)[0];
@@ -739,7 +744,7 @@ fn arm32_call_relocs() {
     // `bl` with an addend of -8.
     assert_eq!(arm32_inst(&text, offset), 0xebff_fffe);
 
-    let (text, relocs) = arm32_text(|module, bcx| {
+    let (text, relocs) = arm32_text(&[], |module, bcx| {
         let callee = arm32_callee(module, bcx);
         bcx.ins().return_call(callee, &[]);
     });
@@ -753,7 +758,7 @@ fn arm32_call_relocs() {
 
 #[test]
 fn arm32_func_addr_relocs() {
-    let (text, relocs) = arm32_text(|module, bcx| {
+    let (text, relocs) = arm32_text(&[], |module, bcx| {
         let callee = arm32_callee(module, bcx);
         let addr = bcx.ins().func_addr(types::I32, callee);
         bcx.ins().return_(&[addr]);
@@ -769,4 +774,31 @@ fn arm32_func_addr_relocs() {
     assert_eq!(arm32_inst(&text, movw), 0xe30f_0ff0);
     assert_eq!(arm32_inst(&text, movt), 0xe34f_0ff4);
     assert_eq!(arm32_inst(&text, movt + 4), 0xe080_000f);
+}
+
+#[test]
+fn arm32_got_and_tls_relocs() {
+    for (tls, flag, expected) in [
+        (false, ("is_pic", "true"), object::elf::R_ARM_GOT_PREL),
+        (true, ("tls_model", "elf_gd"), object::elf::R_ARM_TLS_GD32),
+    ] {
+        let (text, relocs) = arm32_text(&[flag], |module, bcx| {
+            let data = module
+                .declare_data("data", Linkage::Import, true, tls)
+                .unwrap();
+            let data = module.declare_data_in_func(data, bcx.func);
+            let addr = if tls {
+                bcx.ins().tls_value(types::I32, data)
+            } else {
+                bcx.ins().symbol_value(types::I32, data)
+            };
+            bcx.ins().return_(&[addr]);
+        });
+        let (offset, r_type) = relocs[0];
+        assert_eq!(r_type, expected.0);
+        // The distance from the literal to the `pc` read by the `add rd, rd, pc`
+        // right after it.
+        assert_eq!(arm32_inst(&text, offset) as i32, -12);
+        assert_eq!(arm32_inst(&text, offset + 4) & 0xfff0_0fff, 0xe080_000f);
+    }
 }

@@ -1210,6 +1210,10 @@
 (rule (lower (symbol_value _ (symbol_value_data name _dist offset)))
   (load_ext_name name offset))
 
+;; Address of a thread-local symbol.
+(rule (lower (tls_value (tls_model (TlsModel.ElfGd)) (symbol_value_data name _ _)))
+  (elf_tls_get_addr name))
+
 ;;;; Branches ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (decl partial lower_branch (Inst MachLabelSlice) Unit)
