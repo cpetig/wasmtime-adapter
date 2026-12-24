@@ -884,6 +884,37 @@
   (if-let true (use_fp64))
   (vcvt_to_int false (FpuSize.F64) (put_in_reg x)))
 
+;; i8/i16 <-> float, by way of i32. A saturating conversion to i32 followed by a
+;; saturation of the signed result to the narrow type is correct for unsigned
+;; types, too.
+(rule 3 (lower (fcvt_from_sint ty @ (ty_scalar_float _) x @ (value_type (ty_8_or_16 ity))))
+  (if-let true (scalar_float_supported ty))
+  (vcvt_from_int true (scalar_fpu_size ty) (extend_narrow ity true (put_in_reg x))))
+(rule 3 (lower (fcvt_from_uint ty @ (ty_scalar_float _) x @ (value_type (ty_8_or_16 ity))))
+  (if-let true (scalar_float_supported ty))
+  (vcvt_from_int false (scalar_fpu_size ty) (extend_narrow ity false (put_in_reg x))))
+(rule 3 (lower (fcvt_to_sint_sat (ty_8_or_16 ity) x @ (value_type ty)))
+  (if-let true (scalar_float_supported ty))
+  (saturate (SatOp.Ssat) ity (vcvt_to_int true (scalar_fpu_size ty) (put_in_reg x))))
+(rule 3 (lower (fcvt_to_uint_sat (ty_8_or_16 ity) x @ (value_type ty)))
+  (if-let true (scalar_float_supported ty))
+  (saturate (SatOp.Usat) ity (vcvt_to_int true (scalar_fpu_size ty) (put_in_reg x))))
+
+;; Rounding (which needs ARMv8 to be an instruction) and fused multiply-add
+;; (which needs VFPv4) are library calls.
+(rule (lower (ceil $F32 x)) (libcall_1 (LibCall.CeilF32) (put_in_reg x)))
+(rule (lower (ceil $F64 x)) (libcall_1 (LibCall.CeilF64) (put_in_reg x)))
+(rule (lower (floor $F32 x)) (libcall_1 (LibCall.FloorF32) (put_in_reg x)))
+(rule (lower (floor $F64 x)) (libcall_1 (LibCall.FloorF64) (put_in_reg x)))
+(rule (lower (trunc $F32 x)) (libcall_1 (LibCall.TruncF32) (put_in_reg x)))
+(rule (lower (trunc $F64 x)) (libcall_1 (LibCall.TruncF64) (put_in_reg x)))
+(rule (lower (nearest $F32 x)) (libcall_1 (LibCall.NearestF32) (put_in_reg x)))
+(rule (lower (nearest $F64 x)) (libcall_1 (LibCall.NearestF64) (put_in_reg x)))
+(rule (lower (fma $F32 x y z))
+  (libcall_3 (LibCall.FmaF32) (put_in_reg x) (put_in_reg y) (put_in_reg z)))
+(rule (lower (fma $F64 x y z))
+  (libcall_3 (LibCall.FmaF64) (put_in_reg x) (put_in_reg y) (put_in_reg z)))
+
 ;; i64 -> float (correctly rounded; see `lower_fcvt_from_int64`).
 (rule (lower (fcvt_from_sint ty @ (ty_scalar_float _) x @ (value_type $I64)))
   (if-let true (fcvt_from_int64_supported ty))

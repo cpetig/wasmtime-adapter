@@ -9,9 +9,12 @@ use crate::ir::condcodes::{FloatCC, IntCC};
 use crate::ir::immediates::*;
 use crate::ir::types::*;
 use crate::ir::{
-    BlockCall, ExternalName, Inst, InstructionData, MemFlags, Opcode, TrapCode, Value, ValueList,
+    BlockCall, ExternalName, Inst, InstructionData, LibCall, MemFlags, Opcode, TrapCode, Value,
+    ValueList,
 };
+use crate::isa::CallConv;
 use crate::isa::arm32::Arm32Backend;
+use crate::isa::arm32::abi::Arm32MachineDeps;
 use crate::isa::arm32::inst::{
     ALUOp, AMode, BfxOp, BitOp, CmpOp, Cond, DspMul3Op, ExtAddOp, ExtOp, FpuOp2, FpuOp3, FpuSize,
     LoadKind, ParAluOp, PkhOp, QAluOp, ReturnCallInfo, SatOp, ShiftOp, StoreKind, VfpArgs,
@@ -1011,6 +1014,42 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
     }
 }
 
+impl Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
+    /// Call a library function that takes and returns values in single
+    /// registers.
+    fn emit_libcall(&mut self, libcall: LibCall, args: &[Reg]) -> Reg {
+        use generated_code::Context as _;
+
+        let flags = &self.backend.flags;
+        let call_conv =
+            CallConv::for_libcall(flags, CallConv::triple_default(&self.backend.triple));
+        let signature = libcall.signature(call_conv, I32);
+        let vfp = VfpArgs::from_params(&signature.params);
+        let outputs = self.lower_ctx.gen_call_output(&signature);
+        if !self.lower_ctx.sigs().have_abi_sig_for_signature(&signature) {
+            self.lower_ctx
+                .sigs_mut()
+                .make_abi_sig_from_ir_signature::<Arm32MachineDeps>(signature.clone(), flags)
+                .expect("the signatures of library calls are supported");
+        }
+        let sig = self.lower_ctx.sigs().abi_sig_for_signature(&signature);
+
+        let args: SmallVec<[ValueRegs; 4]> = args.iter().map(|&arg| ValueRegs::one(arg)).collect();
+        let uses = self.lower_ctx.gen_call_args(sig, &args);
+        let defs = self.lower_ctx.gen_call_rets(sig, &outputs);
+        let name = ExternalName::LibCall(libcall);
+        if flags.use_colocated_libcalls() {
+            let info = self.gen_call_info(sig, name, uses, defs, None, false);
+            self.lower_ctx.emit(MInst::Call { info, vfp });
+        } else {
+            let target = generated_code::constructor_load_ext_name(self, name, 0);
+            let info = self.gen_call_ind_info(sig, target, uses, defs, None);
+            self.lower_ctx.emit(MInst::CallInd { info, vfp });
+        }
+        outputs[0].only_reg().unwrap()
+    }
+}
+
 impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
     isle_lower_prelude_methods!();
 
@@ -1237,6 +1276,14 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
 
     fn ty_wide_int(&mut self, ty: Type) -> Option<Type> {
         matches!(ty, I64 | I128).then_some(ty)
+    }
+
+    fn libcall_1(&mut self, libcall: &LibCall, x: Reg) -> Reg {
+        self.emit_libcall(*libcall, &[x])
+    }
+
+    fn libcall_3(&mut self, libcall: &LibCall, x: Reg, y: Reg, z: Reg) -> Reg {
+        self.emit_libcall(*libcall, &[x, y, z])
     }
 
     fn i128_from_halves(&mut self, lo: ValueRegs, hi: ValueRegs) -> ValueRegs {

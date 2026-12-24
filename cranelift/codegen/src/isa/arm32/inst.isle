@@ -490,6 +490,19 @@
   )
 )
 
+(type LibCall extern
+  (enum
+    CeilF32
+    CeilF64
+    FloorF32
+    FloorF64
+    TruncF32
+    TruncF64
+    NearestF32
+    NearestF64
+    FmaF32
+    FmaF64))
+
 ;;;; Constant materialization ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; Materialize an integer constant into a register, choosing the shortest of
@@ -838,6 +851,28 @@
 ;; absolute and copysigned; every other `f64` operation fails to lower.
 (decl pure use_fp64 () bool)
 (extern constructor use_fp64 use_fp64)
+
+;; The operand size of instructions on an `f32` or `f64`, and whether arithmetic
+;; on that type can be lowered.
+(decl scalar_fpu_size (Type) FpuSize)
+(rule (scalar_fpu_size $F32) (FpuSize.F32))
+(rule (scalar_fpu_size $F64) (FpuSize.F64))
+(decl pure scalar_float_supported (Type) bool)
+(rule (scalar_float_supported $F32) true)
+(rule (scalar_float_supported $F64) (use_fp64))
+
+;; Saturate a signed 32-bit value to an i8 or i16.
+(decl saturate (SatOp Type Reg) Reg)
+(rule (saturate op ty rm)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Sat op rd (ty_bits ty) rm))))
+    rd))
+
+;; Calls of library functions with one or three float arguments.
+(decl libcall_1 (LibCall Reg) Reg)
+(extern constructor libcall_1 libcall_1)
+(decl libcall_3 (LibCall Reg Reg Reg) Reg)
+(extern constructor libcall_3 libcall_3)
 
 ;; True when a float-to-integer conversion from the second type to the first
 ;; can be lowered (see the Rust implementation).
