@@ -7,6 +7,8 @@ target aarch64 has_fp16
 target riscv64
 target riscv64 has_zfhmin
 target s390x
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %bitcast_i16_f16(i16) -> f16 fast {
 block0(v0: i16):

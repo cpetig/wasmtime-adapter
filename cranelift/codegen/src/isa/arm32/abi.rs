@@ -51,8 +51,10 @@ impl ABIMachineSpec for Arm32MachineDeps {
         // the stack. This is a simplified AAPCS.
         let (x_start, x_end, d_end): (u8, u8, u8) = match args_or_rets {
             ArgsOrRets::Args => (0, 3, 7),
-            // LLVM returns an i128 in r0-r3.
-            ArgsOrRets::Rets if matches!(params, [ret] if ret.value_type == I128) => (0, 3, 1),
+            // LLVM returns an i128 or f128 in r0-r3.
+            ArgsOrRets::Rets if matches!(params, [ret] if matches!(ret.value_type, I128 | F128)) => {
+                (0, 3, 1)
+            }
             ArgsOrRets::Rets => (0, 1, 1),
         };
         let mut next_x_reg = x_start;
@@ -97,8 +99,9 @@ impl ABIMachineSpec for Arm32MachineDeps {
             }
 
             // LLVM passes an i128 as four words, of which only the first is
-            // aligned: the value can be split between r2, r3 and the stack.
-            if rcs.len() == 4 {
+            // aligned: the value can be split between r2, r3 and the stack. The
+            // words of an f128 are not aligned at all.
+            if param.value_type == I128 {
                 next_x_reg = align_to(u32::from(next_x_reg), 2) as u8;
                 if next_x_reg > x_end {
                     next_stack = align_to(next_stack, 8);

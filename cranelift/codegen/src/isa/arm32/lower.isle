@@ -223,18 +223,9 @@
 (rule 4 (lower (umax $I128 x y)) (minmax_i128 (IntCC.UnsignedGreaterThan) x y))
 (rule 4 (lower (umin $I128 x y)) (minmax_i128 (IntCC.UnsignedLessThan) x y))
 
-(rule 4 (lower (load $I128 flags addr offset))
-  (i128_from_halves
-    (value_regs (arm_load (amode_plus addr offset 0) (LoadKind.Word))
-                (arm_load (amode_plus addr offset 4) (LoadKind.Word)))
-    (value_regs (arm_load (amode_plus addr offset 8) (LoadKind.Word))
-                (arm_load (amode_plus addr offset 12) (LoadKind.Word)))))
+(rule 4 (lower (load $I128 flags addr offset)) (load_i128 addr offset))
 (rule 4 (lower (store flags val @ (value_type $I128) addr offset))
-  (let ((regs ValueRegs (put_in_regs val))
-        (_ InstOutput (arm_store (value_regs_get regs 0) (amode_plus addr offset 0) (StoreKind.Word)))
-        (_ InstOutput (arm_store (value_regs_get regs 1) (amode_plus addr offset 4) (StoreKind.Word)))
-        (_ InstOutput (arm_store (value_regs_get regs 2) (amode_plus addr offset 8) (StoreKind.Word))))
-    (arm_store (value_regs_get regs 3) (amode_plus addr offset 12) (StoreKind.Word))))
+  (store_i128 (put_in_regs val) addr offset))
 
 ;; Vectors are held in two floating-point registers.
 (rule 4 (lower (bitcast $I128 _ x @ (value_type (ty_vec128 _))))
@@ -978,6 +969,45 @@
   (mov_from_fpu64 (put_in_reg x)))
 (rule (lower (bitcast $F64 _ x @ (value_type $I64)))
   (mov_to_fpu64 (put_in_regs x)))
+
+;;;; `f16` and `f128` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; There are no instructions for these types, so their values can only be moved
+;; around and bit-cast; producers use library calls for everything else. An
+;; `f16` is in the low half of a single-precision register, whose upper bits are
+;; undefined, and an `f128` in four integer registers like an `i128`.
+
+(rule (lower (f16const _ (u16_from_ieee16 n)))
+  (f32_const (u16_into_u64 n)))
+(rule 1 (lower (load $F16 flags addr offset))
+  (mov_to_fpu32 (arm_load (amode addr offset) (LoadKind.UHalf))))
+(rule 1 (lower (store flags val @ (value_type $F16) addr offset))
+  (arm_store (mov_from_fpu32 (put_in_reg val)) (amode addr offset) (StoreKind.Half)))
+(rule (lower (bitcast $I16 _ x @ (value_type $F16)))
+  (mov_from_fpu32 (put_in_reg x)))
+(rule (lower (bitcast $F16 _ x @ (value_type $I16)))
+  (mov_to_fpu32 (put_in_reg x)))
+(rule 2 (lower (select $F16 c a b))
+  (let ((ra Reg (put_in_reg a))
+        (rb Reg (put_in_reg b))
+        (cond Cond (is_nonzero_cmp c)))
+    (fpu_csel (FpuSize.F32) cond ra rb)))
+
+(rule (lower (f128const _ (u128_from_constant n)))
+  (let ((lo u64 (u128_low_bits n))
+        (hi u64 (u128_high_bits n)))
+    (i128_from_halves
+      (value_regs (gen_constant lo) (gen_constant (u64_high32 lo)))
+      (value_regs (gen_constant hi) (gen_constant (u64_high32 hi))))))
+(rule 1 (lower (load $F128 flags addr offset)) (load_i128 addr offset))
+(rule 1 (lower (store flags val @ (value_type $F128) addr offset))
+  (store_i128 (put_in_regs val) addr offset))
+(rule (lower (bitcast $I128 _ x @ (value_type $F128))) (put_in_regs x))
+(rule (lower (bitcast $F128 _ x @ (value_type $I128))) (put_in_regs x))
+(rule 4 (lower (select $F128 c a b))
+  (let ((av ValueRegs (put_in_regs a))
+        (bv ValueRegs (put_in_regs b))
+        (cond Cond (is_nonzero_cmp c)))
+    (csel_i128 cond av bv)))
 
 ;;;; Divides ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; `gen_sdiv`/`gen_udiv` emit the trap-on-zero check (and, for `sdiv`, the

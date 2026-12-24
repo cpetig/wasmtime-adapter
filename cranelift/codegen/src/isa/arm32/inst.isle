@@ -1601,6 +1601,21 @@
 (decl i128_from_halves (ValueRegs ValueRegs) ValueRegs)
 (extern constructor i128_from_halves i128_from_halves)
 
+;; Load and store the four words of an `i128` or `f128`.
+(decl load_i128 (Value Offset32) ValueRegs)
+(rule (load_i128 addr offset)
+  (i128_from_halves
+    (value_regs (arm_load (amode_plus addr offset 0) (LoadKind.Word))
+                (arm_load (amode_plus addr offset 4) (LoadKind.Word)))
+    (value_regs (arm_load (amode_plus addr offset 8) (LoadKind.Word))
+                (arm_load (amode_plus addr offset 12) (LoadKind.Word)))))
+(decl store_i128 (ValueRegs Value Offset32) InstOutput)
+(rule (store_i128 regs addr offset)
+  (let ((_ InstOutput (arm_store (value_regs_get regs 0) (amode_plus addr offset 0) (StoreKind.Word)))
+        (_ InstOutput (arm_store (value_regs_get regs 1) (amode_plus addr offset 4) (StoreKind.Word)))
+        (_ InstOutput (arm_store (value_regs_get regs 2) (amode_plus addr offset 8) (StoreKind.Word))))
+    (arm_store (value_regs_get regs 3) (amode_plus addr offset 12) (StoreKind.Word))))
+
 ;; Zero- and sign-extend an integer of up to 64 bits to 64 bits.
 (decl put_in_regs_ext64 (bool Value) ValueRegs)
 (rule 1 (put_in_regs_ext64 _ x @ (value_type $I64)) (put_in_regs x))

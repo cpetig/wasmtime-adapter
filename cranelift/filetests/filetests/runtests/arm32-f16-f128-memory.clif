@@ -1,0 +1,62 @@
+;; `f16-memory.clif` for 32-bit addresses, and the same for `f128`.
+test interpret
+test run
+set enable_llvm_abi_extensions
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
+
+function %f16_load(i16, i16) -> f16 {
+    ss0 = explicit_slot 8
+
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    store.i16 v0, v2+2
+    store.i16 v1, v2+4
+    v3 = load.f16 v2+2
+    return v3
+}
+; run: %f16_load(0x3c00, 0xffff) == 0x1.0
+; run: %f16_load(0x8000, 0xffff) == -0x0.0
+
+;; The store must not touch the neighbouring bytes.
+function %f16_store(f16, i32) -> i32, i16 {
+    ss0 = explicit_slot 8
+
+block0(v0: f16, v1: i32):
+    v2 = stack_addr.i32 ss0
+    store.i32 v1, v2
+    store.i32 v1, v2+4
+    store.f16 v0, v2+2
+    v3 = load.i32 v2
+    v4 = load.i16 v2+4
+    return v3, v4
+}
+; run: %f16_store(0x1.0, 0x11223344) == [0x3c003344, 0x3344]
+
+function %f128_roundtrip(f128) -> f128 {
+    ss0 = explicit_slot 24
+
+block0(v0: f128):
+    v1 = stack_addr.i32 ss0
+    store.f128 v0, v1+4
+    v2 = load.f128 v1+4
+    return v2
+}
+; run: %f128_roundtrip(0x1.23456789abcdef0123456789p5) == 0x1.23456789abcdef0123456789p5
+
+;; An `f128` split between registers and the stack.
+function %f128_args(i32, f128, f16, i32, f128) -> i128 {
+block0(v0: i32, v1: f128, v2: f16, v3: i32, v4: f128):
+    v5 = bitcast.i128 v1
+    v6 = bitcast.i128 v4
+    v7 = bxor v5, v6
+    v8 = bitcast.i16 v2
+    v9 = uextend.i128 v8
+    v10 = iadd v7, v9
+    v11 = uextend.i128 v0
+    v12 = uextend.i128 v3
+    v13 = iadd v10, v11
+    v14 = iadd v13, v12
+    return v14
+}
+; run: %f128_args(1, 0x1.0, 0x1.0, 2, 0x1.0) == 0x3c03
