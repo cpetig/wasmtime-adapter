@@ -113,7 +113,9 @@ encodable!(
     Movw,
     Movt,
     B,
+    BShort,
     BCond,
+    BCondShort,
     It,
     TableBranch,
     LdrLit,
@@ -1668,6 +1670,22 @@ fn t32_branches() {
             &format!("bne.w #{:#x}", 0x1004 + off),
         );
     }
+    for offset in [0, 2, -2, -4, 0x554, -0x556, 0x7fe, -0x800] {
+        ct(BShort { offset }, &format!("b #{:#x}", 0x1004 + offset));
+    }
+    for (cond, name) in [
+        (Cond::Eq, "beq"),
+        (Cond::Hs, "bhs"),
+        (Cond::Vc, "bvc"),
+        (Cond::Le, "ble"),
+    ] {
+        for offset in [0, 2, -2, 0x54, -0x56, 0xfe, -0x100] {
+            ct(
+                BCondShort { cond, offset },
+                &format!("{name} #{:#x}", 0x1004 + offset),
+            );
+        }
+    }
     ct(Bx { rm: Gpr::LR }, "bx lr");
     ct(Bx { rm: r(12) }, "bx ip");
     ct(AddPc { rd: r(12) }, "add ip, pc");
@@ -1709,6 +1727,24 @@ fn t32_bcond_range() {
         BCond {
             cond: Cond::Eq,
             offset: 1 << 20,
+        },
+        "",
+    );
+}
+
+#[test]
+#[should_panic(expected = "out of range")]
+fn t32_b_short_range() {
+    ct(BShort { offset: 1 << 11 }, "");
+}
+
+#[test]
+#[should_panic(expected = "out of range")]
+fn t32_bcond_short_range() {
+    ct(
+        BCondShort {
+            cond: Cond::Eq,
+            offset: 1 << 8,
         },
         "",
     );

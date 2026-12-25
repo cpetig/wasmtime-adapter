@@ -6,6 +6,7 @@ use crate::isa::CallConv;
 use crate::isa::arm32::inst::*;
 use crate::settings;
 use alloc::boxed::Box;
+use alloc::rc::Rc;
 use asm::dp::DpOp;
 use asm::{DReg, FReg, Gpr, SReg};
 use cranelift_assembler_arm32 as asm;
@@ -75,6 +76,8 @@ pub struct EmitState {
     /// first flag producer. Consumers do not clear it, since a producer can
     /// have several of them (the two halves of an `i64` select).
     flags_live: bool,
+    /// The sizes of the function's Thumb branches.
+    branches: BranchSizes,
 }
 
 impl MachInstEmitState<Inst> for EmitState {
@@ -89,12 +92,37 @@ impl MachInstEmitState<Inst> for EmitState {
             post_call_debug_tag_offset: None,
             vfp_args: VfpArgs::from_params(&abi.signature().params),
             flags_live: false,
+            branches: BranchSizes::default(),
         }
     }
 
     fn on_new_block(&mut self) {
         // Flag values never live across a block boundary.
         self.flags_live = false;
+    }
+
+    fn emit_again(&mut self, code: &MachBuffer<Inst>) -> bool {
+        if self.branches.short.is_some() {
+            return false;
+        }
+        let Some(short) = self.branches.shorten(code) else {
+            return false;
+        };
+        // Apart from the branch sizes, the state has to be as it was initially.
+        *self = EmitState {
+            stack_maps: StackMapEmitter::default(),
+            ctrl_plane: ControlPlane::default(),
+            frame_layout: core::mem::take(&mut self.frame_layout),
+            post_call_debug_tag_offset: None,
+            vfp_args: self.vfp_args,
+            flags_live: false,
+            branches: BranchSizes {
+                count: 0,
+                short: Some(short),
+                aligned: Vec::new(),
+            },
+        };
+        true
     }
 
     fn stack_map_emitter(&mut self) -> &mut StackMapEmitter<Inst> {
@@ -115,6 +143,144 @@ impl MachInstEmitState<Inst> for EmitState {
 
     fn post_call_debug_tag_offset_mut(&mut self) -> &mut Option<CodeOffset> {
         &mut self.post_call_debug_tag_offset
+    }
+}
+
+/// Identifies a Thumb branch of a function: its number in the order of
+/// emission, which is the same each time that the function is emitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BranchId(u32);
+
+impl BranchId {
+    /// A branch that always has the 32-bit encoding.
+    pub(crate) const FIXED: BranchId = BranchId(u32::MAX);
+}
+
+/// Chooses between the 16-bit and the 32-bit encodings of Thumb branches.
+///
+/// The distance of a forward branch isn't known when it is emitted. So a
+/// function is emitted with 32-bit branches first, and if some of them turn
+/// out to be in reach of the 16-bit encoding, it is emitted again with those
+/// shortened (see [`MachInstEmitState::emit_again`]).
+#[derive(Clone, Debug, Default)]
+struct BranchSizes {
+    /// The number of branches emitted so far.
+    count: u32,
+    /// Whether a branch is short, indexed by [`BranchId`]. `None` during the
+    /// first emission. Shared, as the emission state is cloned a lot when
+    /// printing the instructions.
+    short: Option<Rc<[bool]>>,
+    /// The offsets of code that is aligned to 4 bytes, by a 16-bit `nop` in
+    /// front of it if necessary.
+    aligned: Vec<CodeOffset>,
+}
+
+impl BranchSizes {
+    /// Functions larger than this are not emitted again. The limit is well
+    /// below the range of the 32-bit conditional branch, so there are no
+    /// islands, which would add a different number of branches each time.
+    const MAX_CODE_SIZE: CodeOffset = 1 << 18;
+
+    /// The label use of the next branch, and whether it is short.
+    fn next(&mut self, mode: asm::Mode, conditional: bool) -> (LabelUse, bool) {
+        if let asm::Isa::A32 = mode.isa() {
+            return (LabelUse::Branch26, false);
+        }
+        let id = BranchId(self.count);
+        self.count += 1;
+        let short = self.short.as_ref().is_some_and(|s| s[id.0 as usize]);
+        let kind = match (conditional, short) {
+            (false, false) => LabelUse::T32Branch24(id),
+            (false, true) => LabelUse::T32Branch11,
+            (true, false) => LabelUse::T32BranchCond20(id),
+            (true, true) => LabelUse::T32BranchCond8,
+        };
+        (kind, short)
+    }
+
+    /// Given the state and code of the first emission, find the branches that
+    /// can be short. Returns `None` if there are none.
+    fn shorten(&self, code: &MachBuffer<Inst>) -> Option<Rc<[bool]>> {
+        if self.count == 0 || code.cur_offset() > Self::MAX_CODE_SIZE {
+            return None;
+        }
+
+        struct Branch {
+            id: BranchId,
+            conditional: bool,
+            start: CodeOffset,
+            target: CodeOffset,
+            short: bool,
+        }
+        let mut branches: Vec<Branch> = code
+            .pending_label_uses()
+            .filter_map(|(start, target, kind)| {
+                let (id, conditional) = match kind {
+                    LabelUse::T32Branch24(id) => (id, false),
+                    LabelUse::T32BranchCond20(id) => (id, true),
+                    _ => return None,
+                };
+                (id != BranchId::FIXED).then_some(Branch {
+                    id,
+                    conditional,
+                    start,
+                    target: target?,
+                    short: false,
+                })
+            })
+            .collect();
+        debug_assert!(branches.is_sorted_by_key(|b| b.start));
+
+        // Each branch that becomes short brings the code around it closer
+        // together, so repeat until nothing changes.
+        let mut any = false;
+        loop {
+            // The number of short branches before each branch.
+            let mut before = Vec::with_capacity(branches.len() + 1);
+            let mut n = 0;
+            before.push(n);
+            for b in &branches {
+                n += u32::from(b.short);
+                before.push(n);
+            }
+            let new_offset = |offset: CodeOffset| {
+                let i = branches.partition_point(|b| b.start < offset);
+                i64::from(offset) - 2 * i64::from(before[i])
+            };
+            let reaches = |b: &Branch| {
+                let distance = new_offset(b.target) - (new_offset(b.start) + 4);
+                // Aligned code may need a `nop` in front of it that it didn't
+                // need before.
+                let aligned_before =
+                    |offset| self.aligned.partition_point(|&aligned| aligned < offset) as i64;
+                let slack = 2 * (aligned_before(b.target) - aligned_before(b.start));
+                i32::try_from(distance + slack).is_ok_and(|d| {
+                    if b.conditional {
+                        asm::branch::BCondShort::reaches(d)
+                    } else {
+                        asm::branch::BShort::reaches(d)
+                    }
+                })
+            };
+            let more: Vec<usize> = (0..branches.len())
+                .filter(|&i| !branches[i].short && reaches(&branches[i]))
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            any = true;
+            for i in more {
+                branches[i].short = true;
+            }
+        }
+
+        any.then(|| {
+            let mut short = vec![false; self.count as usize];
+            for b in branches {
+                short[b.id.0 as usize] = b.short;
+            }
+            short.into()
+        })
     }
 }
 
@@ -185,24 +351,54 @@ fn put_cond<I: asm::Encode>(
     put(sink, mode, inst(inline_cond));
 }
 
-/// The label use of an unconditional branch.
-fn branch_use(mode: asm::Mode) -> LabelUse {
-    match mode.isa() {
-        asm::Isa::A32 => LabelUse::Branch26,
-        asm::Isa::T32 => LabelUse::T32Branch24,
-    }
+/// Emit a branch to `target`, conditional if `cond` is given.
+fn put_branch(
+    sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
+    state: &mut EmitState,
+    cond: Option<Cond>,
+    target: MachLabel,
+) {
+    let (kind, short) = state.branches.next(mode, cond.is_some());
+    let cur = sink.cur_offset();
+    sink.use_label_at_offset(cur, target, kind);
+    sink.put_data(&branch_bytes(mode, short, cond));
 }
 
-/// The label use of a conditional branch.
-fn cond_branch_use(mode: asm::Mode) -> LabelUse {
-    match mode.isa() {
-        asm::Isa::A32 => LabelUse::Branch26,
-        asm::Isa::T32 => LabelUse::T32BranchCond20,
+/// Like [`put_branch`], for a branch at the end of a block, which the buffer
+/// may then remove, invert or redirect.
+fn put_block_branch(
+    sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
+    state: &mut EmitState,
+    cond: Option<Cond>,
+    target: MachLabel,
+) {
+    let (kind, short) = state.branches.next(mode, cond.is_some());
+    let bytes = branch_bytes(mode, short, cond);
+    let start = sink.cur_offset();
+    let end = start + bytes.len() as u32;
+    sink.use_label_at_offset(start, target, kind);
+    match cond {
+        Some(cond) => {
+            let inverted = branch_bytes(mode, short, Some(cond.invert()));
+            sink.add_cond_branch(start, end, target, &inverted);
+        }
+        None => sink.add_uncond_branch(start, end, target),
     }
+    sink.put_data(&bytes);
 }
 
-/// The size of a branch instruction (`B`, `B<cond>` or `BL`).
-const BRANCH_SIZE: u32 = 4;
+/// The machine code of a branch whose offset is filled in later.
+fn branch_bytes(mode: asm::Mode, short: bool, cond: Option<Cond>) -> SmallVec<[u8; 4]> {
+    let offset = 0;
+    match (cond.map(Cond::to_asm), short) {
+        (None, false) => bytes_of(mode, asm::branch::B { offset }),
+        (None, true) => bytes_of(mode, asm::branch::BShort { offset }),
+        (Some(cond), false) => bytes_of(mode, asm::branch::BCond { cond, offset }),
+        (Some(cond), true) => bytes_of(mode, asm::branch::BCondShort { cond, offset }),
+    }
+}
 
 /// Emit a raw 32-bit data word (a literal or placeholder).
 fn put_u32(sink: &mut MachBuffers<Inst>, word: u32) {
@@ -273,29 +469,9 @@ fn emit_udivrem32(
             rm,
         });
     };
-    let branch = |sink: &mut MachBuffers<Inst>, cond: Option<Cond>, target: MachLabel| {
-        let cur = sink.cur_offset();
-        match cond {
-            Some(cond) => {
-                sink.use_label_at_offset(cur, target, cond_branch_use(mode));
-                put(
-                    sink,
-                    mode,
-                    asm::branch::BCond {
-                        cond: cond.to_asm(),
-                        offset: 0,
-                    },
-                );
-            }
-            None => {
-                sink.use_label_at_offset(cur, target, branch_use(mode));
-                put(sink, mode, asm::branch::B { offset: 0 });
-            }
-        }
-    };
 
     dp_imm(sink, DpOp::Cmp, true, Gpr(0), d, 0);
-    branch(sink, Some(Cond::Lt), big);
+    put_branch(sink, mode, state, Some(Cond::Lt), big);
     dp_imm(sink, DpOp::Mov, false, r, Gpr(0), 0);
     dp_imm(sink, DpOp::Mov, false, cnt, Gpr(0), 32);
     sink.bind_label(lp, state.ctrl_plane_mut());
@@ -305,9 +481,9 @@ fn emit_udivrem32(
     movcs(sink, r, tmp);
     dp_imm(sink, DpOp::Sub, false, cnt, cnt, 1);
     dp_imm(sink, DpOp::Teq, true, Gpr(0), cnt, 0);
-    branch(sink, Some(Cond::Ne), lp);
+    put_branch(sink, mode, state, Some(Cond::Ne), lp);
     dp(sink, DpOp::Adc, false, q, q, q);
-    branch(sink, None, done);
+    put_branch(sink, mode, state, None, done);
 
     // `d >= 2^31`: the quotient is `n >= d`, and the remainder `n - d` or `n`.
     sink.bind_label(big, state.ctrl_plane_mut());
@@ -1135,16 +1311,7 @@ impl MachInstEmit for Inst {
             Inst::TrapIf { cond, code } => {
                 // Branch over the trap when the condition does not hold.
                 let skip = sink.get_label();
-                let cur = sink.cur_offset();
-                sink.use_label_at_offset(cur, skip, cond_branch_use(mode));
-                put(
-                    sink,
-                    mode,
-                    asm::branch::BCond {
-                        cond: cond.invert().to_asm(),
-                        offset: 0,
-                    },
-                );
+                put_branch(sink, mode, state, Some(cond.invert()), skip);
                 sink.add_trap(*code);
                 put(sink, mode, asm::dp::Udf { imm16: 0 });
                 sink.bind_label(skip, state.ctrl_plane_mut());
@@ -1842,7 +2009,7 @@ impl MachInstEmit for Inst {
                 } else {
                     // The relocations of `movw` and `movt` have no room for the
                     // offset, those of a literal have.
-                    emit_load_literal(sink, mode, rd);
+                    emit_load_literal(sink, mode, state, rd);
                     sink.add_reloc(Reloc::Abs4, name.as_ref(), *offset);
                     put_u32(sink, 0);
                 }
@@ -1862,7 +2029,7 @@ impl MachInstEmit for Inst {
 
             Inst::LoadExtNameGot { rd, name } => {
                 let rd = machreg_to_gpr(rd.to_reg());
-                emit_pcrel_literal(sink, mode, rd, Reloc::Arm32GotPCRel, name);
+                emit_pcrel_literal(sink, mode, state, rd, Reloc::Arm32GotPCRel, name);
                 put(
                     sink,
                     mode,
@@ -1878,7 +2045,7 @@ impl MachInstEmit for Inst {
             Inst::ElfTlsGetAddr { rd, name } => {
                 let rd = machreg_to_gpr(rd.to_reg());
                 debug_assert_eq!(rd, Gpr(0));
-                emit_pcrel_literal(sink, mode, rd, Reloc::Arm32TlsGd32, name);
+                emit_pcrel_literal(sink, mode, state, rd, Reloc::Arm32TlsGd32, name);
                 Inst::Call {
                     info: Box::new(CallInfo::empty(
                         ExternalName::LibCall(LibCall::ElfTlsGetAddr),
@@ -1889,13 +2056,7 @@ impl MachInstEmit for Inst {
                 .emit(sink, emit_info, state);
             }
 
-            Inst::Jump { dest } => {
-                let cur = sink.cur_offset();
-                sink.use_label_at_offset(cur, *dest, branch_use(mode));
-                let cur = sink.cur_offset();
-                sink.add_uncond_branch(cur, cur + BRANCH_SIZE, *dest);
-                put(sink, mode, asm::branch::B { offset: 0 });
-            }
+            Inst::Jump { dest } => put_block_branch(sink, mode, state, None, *dest),
             Inst::BrTable {
                 index,
                 tmp,
@@ -1948,16 +2109,7 @@ impl MachInstEmit for Inst {
                         },
                     );
                 }
-                let cur = sink.cur_offset();
-                sink.use_label_at_offset(cur, *default, cond_branch_use(mode));
-                put(
-                    sink,
-                    mode,
-                    asm::branch::BCond {
-                        cond: Cond::Hs.to_asm(),
-                        offset: 0,
-                    },
-                );
+                put_branch(sink, mode, state, Some(Cond::Hs), *default);
 
                 match mode.isa() {
                     asm::Isa::A32 => {
@@ -2003,7 +2155,9 @@ impl MachInstEmit for Inst {
                         }
                         for target in entries {
                             let cur = sink.cur_offset();
-                            sink.use_label_at_offset(cur, *target, LabelUse::T32Branch24);
+                            // (The table relies on the size of the stubs.)
+                            let kind = LabelUse::T32Branch24(BranchId::FIXED);
+                            sink.use_label_at_offset(cur, *target, kind);
                             put(sink, mode, asm::branch::B { offset: 0 });
                         }
                     }
@@ -2014,32 +2168,8 @@ impl MachInstEmit for Inst {
                 taken,
                 not_taken,
             } => {
-                // Conditional branch to `taken`.
-                let inverted = bytes_of(
-                    mode,
-                    asm::branch::BCond {
-                        cond: cond.invert().to_asm(),
-                        offset: 0,
-                    },
-                );
-                let cur = sink.cur_offset();
-                sink.use_label_at_offset(cur, *taken, cond_branch_use(mode));
-                let cur = sink.cur_offset();
-                sink.add_cond_branch(cur, cur + BRANCH_SIZE, *taken, &inverted);
-                put(
-                    sink,
-                    mode,
-                    asm::branch::BCond {
-                        cond: cond.to_asm(),
-                        offset: 0,
-                    },
-                );
-                // Unconditional branch to `not_taken`.
-                let cur = sink.cur_offset();
-                sink.use_label_at_offset(cur, *not_taken, branch_use(mode));
-                let cur = sink.cur_offset();
-                sink.add_uncond_branch(cur, cur + BRANCH_SIZE, *not_taken);
-                put(sink, mode, asm::branch::B { offset: 0 });
+                put_block_branch(sink, mode, state, Some(*cond), *taken);
+                put_block_branch(sink, mode, state, None, *not_taken);
             }
 
             Inst::Args { .. } => {
@@ -2091,7 +2221,12 @@ impl MachInstEmit for Inst {
 
 /// Emit a load of the inline literal that the caller emits right after this into
 /// `rd`, and a branch over it.
-fn emit_load_literal(sink: &mut MachBuffers<Inst>, mode: asm::Mode, rd: Gpr) {
+fn emit_load_literal(
+    sink: &mut MachBuffers<Inst>,
+    mode: asm::Mode,
+    state: &mut EmitState,
+    rd: Gpr,
+) {
     match mode.isa() {
         asm::Isa::A32 => {
             // `ldr rd, [pc]` reads `pc` as this instruction's
@@ -2118,6 +2253,7 @@ fn emit_load_literal(sink: &mut MachBuffers<Inst>, mode: asm::Mode, rd: Gpr) {
             // the `ldr` 4-byte aligned (functions are) so the
             // literal two wide instructions ahead is at a
             // known offset.
+            state.branches.aligned.push(sink.cur_offset());
             if sink.cur_offset() % 4 == 2 {
                 asm::CodeSink::put2(&mut BufSink(sink), 0xbf00); // nop
             }
@@ -2134,11 +2270,12 @@ fn emit_load_literal(sink: &mut MachBuffers<Inst>, mode: asm::Mode, rd: Gpr) {
 fn emit_pcrel_literal(
     sink: &mut MachBuffers<Inst>,
     mode: asm::Mode,
+    state: &mut EmitState,
     rd: Gpr,
     reloc: Reloc,
     name: &ExternalName,
 ) {
-    emit_load_literal(sink, mode, rd);
+    emit_load_literal(sink, mode, state, rd);
     // The relocation is relative to the literal, while the `pc` read by the
     // `add` after it is the address of the `add` plus 8 (A32) or 4 (T32).
     let literal_to_pc = match mode.isa() {
@@ -2290,31 +2427,11 @@ fn emit_udivrem64(
             rm,
         });
     };
-    let branch = |sink: &mut MachBuffers<Inst>, cond: Option<Cond>, target: MachLabel| {
-        let cur = sink.cur_offset();
-        match cond {
-            Some(cond) => {
-                sink.use_label_at_offset(cur, target, cond_branch_use(mode));
-                put(
-                    sink,
-                    mode,
-                    asm::branch::BCond {
-                        cond: cond.to_asm(),
-                        offset: 0,
-                    },
-                );
-            }
-            None => {
-                sink.use_label_at_offset(cur, target, branch_use(mode));
-                put(sink, mode, asm::branch::B { offset: 0 });
-            }
-        }
-    };
 
     if fast {
         // Both operands fit in 32 bits: a single hardware divide.
         dp(sink, DpOp::Orr, true, t1, qhi, dhi);
-        branch(sink, Some(Cond::Ne), slow);
+        put_branch(sink, mode, state, Some(Cond::Ne), slow);
         put(
             sink,
             mode,
@@ -2338,12 +2455,12 @@ fn emit_udivrem64(
         mov(sink, qlo, t1);
         dp_imm(sink, DpOp::Mov, false, qhi, Gpr(0), 0);
         dp_imm(sink, DpOp::Mov, false, rhi, Gpr(0), 0);
-        branch(sink, None, done);
+        put_branch(sink, mode, state, None, done);
         sink.bind_label(slow, state.ctrl_plane_mut());
     }
 
     dp_imm(sink, DpOp::Cmp, true, Gpr(0), dhi, 0);
-    branch(sink, Some(Cond::Lt), big);
+    put_branch(sink, mode, state, Some(Cond::Lt), big);
     dp_imm(sink, DpOp::Mov, false, rlo, Gpr(0), 0);
     dp_imm(sink, DpOp::Mov, false, rhi, Gpr(0), 0);
     dp_imm(sink, DpOp::Mov, false, cnt, Gpr(0), 64);
@@ -2358,10 +2475,10 @@ fn emit_udivrem64(
     movcs(sink, rhi, t1);
     dp_imm(sink, DpOp::Sub, false, cnt, cnt, 1);
     dp_imm(sink, DpOp::Teq, true, Gpr(0), cnt, 0);
-    branch(sink, Some(Cond::Ne), lp);
+    put_branch(sink, mode, state, Some(Cond::Ne), lp);
     dp(sink, DpOp::Adc, true, qlo, qlo, qlo);
     dp(sink, DpOp::Adc, false, qhi, qhi, qhi);
-    branch(sink, None, done);
+    put_branch(sink, mode, state, None, done);
 
     // `d >= 2^63`: the quotient is `n >= d`, and the remainder `n - d` or `n`.
     sink.bind_label(big, state.ctrl_plane_mut());
@@ -2573,16 +2690,7 @@ fn emit_atomic_rmw(
             imm: 0,
         },
     ); // cmp tmp2, #0
-    let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, loop_lbl, cond_branch_use(mode));
-    put(
-        sink,
-        mode,
-        asm::branch::BCond {
-            cond: Cond::Ne.to_asm(),
-            offset: 0,
-        },
-    ); // bne loop
+    put_branch(sink, mode, state, Some(Cond::Ne), loop_lbl); // bne loop
 }
 
 /// Emit the LDREX/compare/STREX retry loop for an atomic compare-and-swap.
@@ -2649,16 +2757,7 @@ fn emit_atomic_cas(
             },
         ); // cmp rd, expected
     }
-    let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, done_lbl, cond_branch_use(mode));
-    put(
-        sink,
-        mode,
-        asm::branch::BCond {
-            cond: Cond::Ne.to_asm(),
-            offset: 0,
-        },
-    ); // bne done
+    put_branch(sink, mode, state, Some(Cond::Ne), done_lbl); // bne done
     put(
         sink,
         mode,
@@ -2680,16 +2779,7 @@ fn emit_atomic_cas(
             imm: 0,
         },
     ); // cmp tmp, #0
-    let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, loop_lbl, cond_branch_use(mode));
-    put(
-        sink,
-        mode,
-        asm::branch::BCond {
-            cond: Cond::Ne.to_asm(),
-            offset: 0,
-        },
-    ); // bne loop
+    put_branch(sink, mode, state, Some(Cond::Ne), loop_lbl); // bne loop
     sink.bind_label(done_lbl, state.ctrl_plane_mut());
 }
 
@@ -2836,16 +2926,7 @@ fn emit_atomic_rmw64(
             imm: 0,
         },
     ); // cmp res, #0
-    let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, loop_lbl, cond_branch_use(mode));
-    put(
-        sink,
-        mode,
-        asm::branch::BCond {
-            cond: Cond::Ne.to_asm(),
-            offset: 0,
-        },
-    ); // bne loop
+    put_branch(sink, mode, state, Some(Cond::Ne), loop_lbl); // bne loop
 }
 
 /// Emit the LDREXD/compare/STREXD retry loop for a 64-bit compare-and-swap.
@@ -2889,16 +2970,7 @@ fn emit_atomic_cas64(
             shift: asm::dp::Shift::NONE,
         },
     ); // cmp rd_lo, exp_lo
-    let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, done_lbl, cond_branch_use(mode));
-    put(
-        sink,
-        mode,
-        asm::branch::BCond {
-            cond: Cond::Ne.to_asm(),
-            offset: 0,
-        },
-    ); // bne done
+    put_branch(sink, mode, state, Some(Cond::Ne), done_lbl); // bne done
     put(
         sink,
         mode,
@@ -2911,16 +2983,7 @@ fn emit_atomic_cas64(
             shift: asm::dp::Shift::NONE,
         },
     ); // cmp rd_hi, exp_hi
-    let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, done_lbl, cond_branch_use(mode));
-    put(
-        sink,
-        mode,
-        asm::branch::BCond {
-            cond: Cond::Ne.to_asm(),
-            offset: 0,
-        },
-    ); // bne done
+    put_branch(sink, mode, state, Some(Cond::Ne), done_lbl); // bne done
     put(
         sink,
         mode,
@@ -2942,16 +3005,7 @@ fn emit_atomic_cas64(
             imm: 0,
         },
     ); // cmp res, #0
-    let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, loop_lbl, cond_branch_use(mode));
-    put(
-        sink,
-        mode,
-        asm::branch::BCond {
-            cond: Cond::Ne.to_asm(),
-            offset: 0,
-        },
-    ); // bne loop
+    put_branch(sink, mode, state, Some(Cond::Ne), loop_lbl); // bne loop
     sink.bind_label(done_lbl, state.ctrl_plane_mut());
 }
 
@@ -3006,16 +3060,7 @@ fn emit_atomic_store64(
             imm: 0,
         },
     ); // cmp res, #0
-    let cur = sink.cur_offset();
-    sink.use_label_at_offset(cur, loop_lbl, cond_branch_use(mode));
-    put(
-        sink,
-        mode,
-        asm::branch::BCond {
-            cond: Cond::Ne.to_asm(),
-            offset: 0,
-        },
-    ); // bne loop
+    put_branch(sink, mode, state, Some(Cond::Ne), loop_lbl); // bne loop
 }
 
 enum LoadStore {

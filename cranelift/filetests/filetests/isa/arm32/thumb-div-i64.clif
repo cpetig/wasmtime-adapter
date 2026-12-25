@@ -29,20 +29,20 @@ block0(v0: i64, v1: i64):
 ; block1: ; offset 0xa
 ;   mov r4, r1
 ;   orrs.w r1, r2, r3
-;   bne.w #0x16
+;   bne #0x14
 ;   udf #0 ; trap: int_divz
 ;   mov r7, r4
 ;   mov r1, r7
 ;   orrs.w ip, r1, r3
-;   bne.w #0x38
+;   bne #0x32
 ;   udiv ip, r0, r2
 ;   mls sl, ip, r2, r0
 ;   mov r0, ip
 ;   mov.w r1, #0
 ;   mov.w r6, #0
-;   b.w #0x96
+;   b #0x8a
 ;   cmp r3, #0
-;   blt.w #0x7c
+;   blt #0x70
 ;   mov.w sl, #0
 ;   mov.w r6, #0
 ;   mov.w r5, #0x40
@@ -58,10 +58,10 @@ block0(v0: i64, v1: i64):
 ;   movhs r6, ip
 ;   sub.w r5, r5, #1
 ;   teq.w r5, #0
-;   bne.w #0x4a
+;   bne #0x42
 ;   adcs r0, r0
 ;   adc.w r1, r1, r1
-;   b.w #0x96
+;   b #0x8a
 ;   subs r4, r0, r2
 ;   sbcs.w ip, r1, r3
 ;   mov sl, r0
@@ -123,7 +123,7 @@ block0(v0: i64, v1: i64):
 ;   sub sp, #4
 ; block1: ; offset 0xa
 ;   orrs.w r5, r2, r3
-;   bne.w #0x14
+;   bne #0x12
 ;   udf #0 ; trap: int_divz
 ;   eor r8, r1, #0x80000000
 ;   orr.w sl, r8, r0
@@ -131,7 +131,7 @@ block0(v0: i64, v1: i64):
 ;   and.w r0, r2, r3
 ;   add.w r0, r0, #1
 ;   orrs.w r0, sl, r0
-;   bne.w #0x30
+;   bne #0x2c
 ;   udf #0 ; trap: int_ovf
 ;   asr.w r0, r1, #0x1f
 ;   asr.w r4, r3, #0x1f
@@ -145,15 +145,15 @@ block0(v0: i64, v1: i64):
 ;   sbc.w r6, r2, r4
 ;   mov r2, r5
 ;   orrs.w ip, r2, r6
-;   bne.w #0x74
+;   bne #0x6c
 ;   udiv ip, r1, r3
 ;   mls sl, ip, r3, r1
 ;   mov r1, ip
 ;   mov.w r2, #0
 ;   mov.w sb, #0
-;   b.w #0xd2
+;   b #0xc4
 ;   cmp r6, #0
-;   blt.w #0xb8
+;   blt #0xaa
 ;   mov.w sl, #0
 ;   mov.w sb, #0
 ;   mov.w r8, #0x40
@@ -169,10 +169,10 @@ block0(v0: i64, v1: i64):
 ;   movhs sb, ip
 ;   sub.w r8, r8, #1
 ;   teq.w r8, #0
-;   bne.w #0x86
+;   bne #0x7c
 ;   adcs r1, r1
 ;   adc.w r2, r2, r2
-;   b.w #0xd2
+;   b #0xc4
 ;   subs r7, r1, r3
 ;   sbcs.w ip, r2, r6
 ;   mov sl, r1
@@ -233,7 +233,7 @@ block0(v0: i64, v1: i64):
 ; block1: ; offset 0x8
 ;   mov r4, r0
 ;   orrs.w r0, r2, r3
-;   bne.w #0x14
+;   bne #0x12
 ;   udf #0 ; trap: int_divz
 ;   asr.w r8, r1, #0x1f
 ;   mov r5, r1
@@ -250,15 +250,15 @@ block0(v0: i64, v1: i64):
 ;   sbc.w r0, r0, r1
 ;   mov sb, r5
 ;   orrs.w ip, sb, r0
-;   bne.w #0x60
+;   bne #0x5a
 ;   udiv ip, r4, r2
 ;   mls r7, ip, r2, r4
 ;   mov r4, ip
 ;   mov.w sb, #0
 ;   mov.w r1, #0
-;   b.w #0xbc
+;   b #0xb0
 ;   cmp r0, #0
-;   blt.w #0xa2
+;   blt #0x96
 ;   mov.w r7, #0
 ;   mov.w r1, #0
 ;   mov.w r6, #0x40
@@ -274,10 +274,10 @@ block0(v0: i64, v1: i64):
 ;   movhs r1, ip
 ;   sub.w r6, r6, #1
 ;   teq.w r6, #0
-;   bne.w #0x72
+;   bne #0x6a
 ;   adcs r4, r4
 ;   adc.w sb, sb, sb
-;   b.w #0xbc
+;   b #0xb0
 ;   subs r3, r4, r2
 ;   sbcs.w ip, sb, r0
 ;   mov r7, r4

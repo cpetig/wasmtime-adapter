@@ -865,6 +865,19 @@ impl<I: VCodeInst> MachBuffer<I> {
         // Post-invariant: no mutations to branches/labels data structures.
     }
 
+    /// The label uses that no island has dealt with yet, in the order in which
+    /// they were added: the offset of the use, the offset of its label (`None`
+    /// if it isn't bound yet) and the kind.
+    pub(crate) fn pending_label_uses(
+        &self,
+    ) -> impl Iterator<Item = (CodeOffset, Option<CodeOffset>, I::LabelUse)> + '_ {
+        self.pending_fixup_records.iter().map(|fixup| {
+            let target = self.resolve_label_offset(fixup.label);
+            let target = (target != UNKNOWN_LABEL_OFFSET).then_some(target);
+            (fixup.offset, target, fixup.kind)
+        })
+    }
+
     /// Inform the buffer of an unconditional branch at the given offset,
     /// targeting the given label. May be used to optimize branches.
     /// The last added label-use must correspond to this branch.

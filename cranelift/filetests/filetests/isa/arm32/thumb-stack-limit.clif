@@ -36,9 +36,9 @@ block0(v0: i32):
 ;   ldr.w ip, [ip, #8]
 ;   add.w ip, ip, #8
 ;   cmp sp, ip
-;   bhs.w #0x1a
+;   bhs #0x18
 ;   udf #0 ; trap: stk_ovf
-; block1: ; offset 0x1a
+; block1: ; offset 0x18
 ;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %foo 0
 ;   movt r0, #0
 ;   blx r0
@@ -82,11 +82,11 @@ block0(v0: i32):
 ;   add.w ip, ip, #0x90
 ;   add.w ip, ip, #0x1300
 ;   cmp sp, ip
-;   bhs.w #0x1e
+;   bhs #0x1c
 ;   udf #0 ; trap: stk_ovf
 ;   movw ip, #0x1388
 ;   sub.w sp, sp, ip
-; block1: ; offset 0x26
+; block1: ; offset 0x24
 ;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %foo 0
 ;   movt r0, #0
 ;   blx r0

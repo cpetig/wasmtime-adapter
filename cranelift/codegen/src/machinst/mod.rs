@@ -596,6 +596,18 @@ pub trait MachInstEmitState<I: VCodeInst>: Default + Clone + Debug {
     /// not needed anymore.
     fn take_ctrl_plane(self) -> ControlPlane;
 
+    /// A hook that triggers once all blocks have been emitted, before the
+    /// remaining label uses are resolved. If it returns `true`, `code` is
+    /// discarded and the function is emitted again, starting with this state
+    /// (which the hook has to reset) and the original control plane.
+    ///
+    /// This allows a backend to choose the size of its branches with the
+    /// layout of the function known. The instructions, the register allocation
+    /// and the control plane's decisions are the same each time.
+    fn emit_again(&mut self, _code: &MachBuffer<I>) -> bool {
+        false
+    }
+
     /// A hook that triggers when first emitting a new block.
     /// It is guaranteed to be called before any instructions are emitted.
     fn on_new_block(&mut self) {}

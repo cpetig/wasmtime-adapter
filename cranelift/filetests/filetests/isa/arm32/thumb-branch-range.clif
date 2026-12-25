@@ -1,0 +1,447 @@
+test compile precise-output
+target thumbv7m
+
+; Conditional branches at the limit of the 16-bit encoding, which reaches 254
+; bytes past the `pc` value (4 bytes after the branch). A `fence` has 4 bytes.
+
+; 252 bytes of code to skip: `bne`.
+function %in_reach(i32) -> i32 {
+block0(v0: i32):
+    brif v0, block2, block1
+block1:
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    jump block2
+block2:
+    return v0
+}
+
+; VCode:
+; block0:
+;   cmp r0, #0
+;   bne label1; b label2
+; block1:
+;   b label3
+; block2:
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   b label3
+; block3:
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   cmp r0, #0
+;   bne #0x100
+; block1: ; offset 0x4
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+; block2: ; offset 0x100
+;   bx lr
+
+function %out_of_reach(i32) -> i32 {
+block0(v0: i32):
+    brif v0, block2, block1
+block1:
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    fence
+    jump block2
+block2:
+    return v0
+}
+
+; VCode:
+; block0:
+;   cmp r0, #0
+;   bne label1; b label2
+; block1:
+;   b label3
+; block2:
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   b label3
+; block3:
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   cmp r0, #0
+;   bne.w #0x10a
+; block1: ; offset 0x6
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+;   dmb sy
+; block2: ; offset 0x10a
+;   bx lr
+

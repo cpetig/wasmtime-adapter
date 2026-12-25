@@ -748,6 +748,59 @@ impl<I: VCodeInst> VCode<I> {
         I: VCodeInst,
     {
         let _tt = timing::vcode_emit();
+
+        // Compute/save info we need for the prologue: clobbers and
+        // number of spillslots.
+        //
+        // We clone `abi` here because we will mutate it as we
+        // generate the prologue and set other info, but we can't
+        // mutate `VCode`. The info it usually carries prior to
+        // setting clobbers is fairly minimal so this should be
+        // relatively cheap.
+        let (clobbers, function_calls) = self.compute_clobbers_and_function_calls(regalloc);
+        self.abi.compute_frame_layout(
+            &self.sigs,
+            regalloc.num_spillslots,
+            clobbers,
+            function_calls,
+        )?;
+
+        let mut state = I::State::new(&self.abi, core::mem::take(ctrl_plane));
+        let mut allocs_applied = false;
+        loop {
+            let initial_ctrl_plane = state.ctrl_plane_mut().clone();
+            if let Some(result) = self.emit_with_state(
+                regalloc,
+                allocs_applied,
+                want_disasm,
+                flags,
+                &mut state,
+                ctrl_plane,
+            ) {
+                return Ok(result);
+            }
+            allocs_applied = true;
+            *state.ctrl_plane_mut() = initial_ctrl_plane;
+        }
+    }
+
+    /// Emit the instructions, starting with the given state. Returns `None` if
+    /// the backend asks to emit them again (see
+    /// [`MachInstEmitState::emit_again`]). `allocs_applied` says whether an
+    /// earlier emission has already put the allocated registers into the
+    /// instructions.
+    fn emit_with_state(
+        &mut self,
+        regalloc: &regalloc2::Output,
+        allocs_applied: bool,
+        want_disasm: bool,
+        flags: &settings::Flags,
+        state: &mut I::State,
+        ctrl_plane: &mut ControlPlane,
+    ) -> Option<EmitResult>
+    where
+        I: VCodeInst,
+    {
         let mut text = MachBuffer::new();
         text.set_log2_min_function_alignment(self.log2_min_function_alignment);
         let mut bb_starts: Vec<Option<CodeOffset>> = vec![];
@@ -779,29 +832,13 @@ impl<I: VCodeInst> VCode<I> {
         }
         final_order.extend(cold_blocks.clone());
 
-        // Compute/save info we need for the prologue: clobbers and
-        // number of spillslots.
-        //
-        // We clone `abi` here because we will mutate it as we
-        // generate the prologue and set other info, but we can't
-        // mutate `VCode`. The info it usually carries prior to
-        // setting clobbers is fairly minimal so this should be
-        // relatively cheap.
-        let (clobbers, function_calls) = self.compute_clobbers_and_function_calls(regalloc);
-        self.abi.compute_frame_layout(
-            &self.sigs,
-            regalloc.num_spillslots,
-            clobbers,
-            function_calls,
-        )?;
-
         // Emit blocks.
         let mut cur_srcloc = None;
         let mut last_offset = None;
         let mut inst_offsets = vec![];
-        let mut state = I::State::new(&self.abi, core::mem::take(ctrl_plane));
 
         let mut disasm = String::new();
+        let mut num_stack_maps = 0;
 
         if !self.debug_value_labels.is_empty() {
             inst_offsets.resize(self.insts.len(), NO_INST_OFFSET);
@@ -889,7 +926,7 @@ impl<I: VCodeInst> VCode<I> {
                 trace!(" -> entry block");
                 buffer.start_srcloc(Default::default());
                 for inst in &self.abi.gen_prologue() {
-                    do_aux_emit(&inst, &mut disasm, &mut buffer, &mut state);
+                    do_aux_emit(&inst, &mut disasm, &mut buffer, state);
                 }
                 buffer.end_srcloc();
             }
@@ -935,10 +972,10 @@ impl<I: VCodeInst> VCode<I> {
                 self.block_order.is_indirect_branch_target(block),
                 is_forward_edge_cfi_enabled,
             ) {
-                do_aux_emit(&block_start, &mut disasm, &mut buffer, &mut state);
+                do_aux_emit(&block_start, &mut disasm, &mut buffer, state);
             }
 
-            for inst_or_edit in regalloc.block_insts_and_edits(&self, block) {
+            for inst_or_edit in regalloc.block_insts_and_edits(&*self, block) {
                 match inst_or_edit {
                     InstOrEdit::Inst(iix) => {
                         if !self.debug_value_labels.is_empty() {
@@ -980,7 +1017,8 @@ impl<I: VCodeInst> VCode<I> {
                                 // `self` are borrowed mutably elsewhere in this
                                 // function.
                                 let index = iix.to_backwards_insn_index(self.num_insts());
-                                let user_stack_map = self.user_stack_maps.remove(&index);
+                                let user_stack_map = self.user_stack_maps.get(&index).cloned();
+                                num_stack_maps += usize::from(user_stack_map.is_some());
                                 let user_stack_map_disasm = if want_disasm {
                                     user_stack_map.as_ref().map(|m| format!("  ; {m:?}"))
                                 } else {
@@ -1045,40 +1083,38 @@ impl<I: VCodeInst> VCode<I> {
                         if self.insts[iix.index()].is_term() == MachTerminator::Ret {
                             log::trace!("emitting epilogue");
                             for inst in self.abi.gen_epilogue() {
-                                do_aux_emit(&inst, &mut disasm, &mut buffer, &mut state);
+                                do_aux_emit(&inst, &mut disasm, &mut buffer, state);
                             }
                         } else {
                             // Update the operands for this inst using the
                             // allocations from the regalloc result.
-                            let mut allocs = regalloc.inst_allocs(iix).iter();
-                            self.insts[iix.index()].get_operands(
-                                &mut |reg: &mut Reg, constraint, _kind, _pos| {
-                                    let alloc =
-                                        allocs.next().expect("enough allocations for all operands");
+                            if !allocs_applied {
+                                let mut allocs = regalloc.inst_allocs(iix).iter();
+                                self.insts[iix.index()].get_operands(
+                                    &mut |reg: &mut Reg, constraint, _kind, _pos| {
+                                        let alloc = allocs
+                                            .next()
+                                            .expect("enough allocations for all operands");
 
-                                    if let Some(alloc) = alloc.as_reg() {
-                                        let alloc: Reg = alloc.into();
-                                        if let OperandConstraint::FixedReg(rreg) = constraint {
-                                            debug_assert_eq!(Reg::from(rreg), alloc);
+                                        if let Some(alloc) = alloc.as_reg() {
+                                            let alloc: Reg = alloc.into();
+                                            if let OperandConstraint::FixedReg(rreg) = constraint {
+                                                debug_assert_eq!(Reg::from(rreg), alloc);
+                                            }
+                                            *reg = alloc;
+                                        } else if let Some(alloc) = alloc.as_stack() {
+                                            let alloc: Reg = alloc.into();
+                                            *reg = alloc;
                                         }
-                                        *reg = alloc;
-                                    } else if let Some(alloc) = alloc.as_stack() {
-                                        let alloc: Reg = alloc.into();
-                                        *reg = alloc;
-                                    }
-                                },
-                            );
-                            debug_assert!(allocs.next().is_none());
+                                    },
+                                );
+                                debug_assert!(allocs.next().is_none());
+                            }
 
                             log::trace!("emitting: {:?}", self.insts[iix.index()]);
 
                             // Emit the instruction!
-                            emit_inst(
-                                &self.insts[iix.index()],
-                                &mut disasm,
-                                &mut buffer,
-                                &mut state,
-                            );
+                            emit_inst(&self.insts[iix.index()], &mut disasm, &mut buffer, state);
 
                             // Place post-call tags at the call's return
                             // address, as recorded by the backend while
@@ -1096,7 +1132,7 @@ impl<I: VCodeInst> VCode<I> {
                                     "post-call debug tag offset recorded by a non-call instruction"
                                 );
                             }
-                            emit_island_if_needed(&mut buffer, &mut state);
+                            emit_island_if_needed(&mut buffer, state);
 
                             if let Some(stack_map_disasm) = stack_map_disasm {
                                 disasm.push_str(&stack_map_disasm);
@@ -1120,21 +1156,21 @@ impl<I: VCodeInst> VCode<I> {
                                 debug_assert_eq!(from.class(), to.class());
                                 let ty = I::canonical_type_for_rc(from.class());
                                 let mv = I::gen_move(to_rreg, from_rreg, ty);
-                                do_aux_emit(&mv, &mut disasm, &mut buffer, &mut state);
+                                do_aux_emit(&mv, &mut disasm, &mut buffer, state);
                             }
                             (Some(from), None) => {
                                 // Spill from register to spillslot.
                                 let to = to.as_stack().unwrap();
                                 let from_rreg = RealReg::from(from);
                                 let spill = self.abi.gen_spill(to, from_rreg);
-                                do_aux_emit(&spill, &mut disasm, &mut buffer, &mut state);
+                                do_aux_emit(&spill, &mut disasm, &mut buffer, state);
                             }
                             (None, Some(to)) => {
                                 // Load from spillslot to register.
                                 let from = from.as_stack().unwrap();
                                 let to_rreg = Writable::from_reg(RealReg::from(to));
                                 let reload = self.abi.gen_reload(to_rreg, from);
-                                do_aux_emit(&reload, &mut disasm, &mut buffer, &mut state);
+                                do_aux_emit(&reload, &mut disasm, &mut buffer, state);
                             }
                             (None, None) => {
                                 panic!("regalloc2 should have eliminated stack-to-stack moves!");
@@ -1179,9 +1215,10 @@ impl<I: VCodeInst> VCode<I> {
             }
         }
 
-        debug_assert!(
-            self.user_stack_maps.is_empty(),
-            "any stack maps should have been consumed by instruction emission, still have: {:#?}",
+        debug_assert_eq!(
+            num_stack_maps,
+            self.user_stack_maps.len(),
+            "all stack maps should have been used by instruction emission: {:#?}",
             self.user_stack_maps,
         );
 
@@ -1189,8 +1226,14 @@ impl<I: VCodeInst> VCode<I> {
         // bound one last label.
         buffer.optimize_branches(ctrl_plane);
 
+        // (The padding between blocks, if configured, is there to stress the
+        // buffer, and backends don't have to take it into account.)
+        if flags.bb_padding_log2_minus_one() == 0 && state.emit_again(&buffer) {
+            return None;
+        }
+
         // emission state is not needed anymore, move control plane back out
-        *ctrl_plane = state.take_ctrl_plane();
+        *ctrl_plane = core::mem::take(state).take_ctrl_plane();
 
         let func_body_len = buffer.cur_offset();
 
@@ -1231,7 +1274,7 @@ impl<I: VCodeInst> VCode<I> {
                 refs,
             });
 
-        Ok(EmitResult {
+        Some(EmitResult {
             buffer: text.finish(&self.constants, ctrl_plane),
             constants,
             bb_offsets,

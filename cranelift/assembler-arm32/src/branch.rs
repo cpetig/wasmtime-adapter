@@ -105,6 +105,67 @@ impl BCond {
 }
 impl_encode!(BCond, a1, t3);
 
+/// `b.n <label>` -- B, encoding T2 (16-bit, T32 only, +/-2 KiB).
+/// `offset` as for [`B`].
+///
+/// Branches unconditionally to the PC-relative target.
+#[derive(Clone, Copy, Debug)]
+pub struct BShort {
+    /// The byte offset.
+    pub offset: i32,
+}
+
+impl BShort {
+    /// Whether the encoding reaches a target at this byte offset.
+    pub fn reaches(offset: i32) -> bool {
+        offset % 2 == 0 && (-(1 << 11)..(1 << 11)).contains(&offset)
+    }
+
+    /// encoding T2.
+    fn t2(&self) -> Thumb {
+        assert!(
+            Self::reaches(self.offset),
+            "16-bit T32 B offset out of range or misaligned: {}",
+            self.offset
+        );
+        Thumb::Narrow(0xe000 | ((self.offset >> 1) & 0x7ff) as u16)
+    }
+}
+impl_encode!(BShort, none, t2);
+
+/// `b<cond>.n <label>` --
+/// B (conditional), encoding T1 (16-bit, T32 only, -256 to +254 bytes).
+/// `cond` must not be `Al`; `offset` as for [`B`].
+///
+/// Branches to the PC-relative target if `cond` holds.
+#[derive(Clone, Copy, Debug)]
+pub struct BCondShort {
+    /// The condition.
+    pub cond: Cond,
+    /// The byte offset.
+    pub offset: i32,
+}
+
+impl BCondShort {
+    /// Whether the encoding reaches a target at this byte offset.
+    pub fn reaches(offset: i32) -> bool {
+        offset % 2 == 0 && (-(1 << 8)..(1 << 8)).contains(&offset)
+    }
+
+    /// encoding T1.
+    fn t1(&self) -> Thumb {
+        assert!(self.cond != Cond::Al, "T32 B<cond> needs a real condition");
+        assert!(
+            Self::reaches(self.offset),
+            "16-bit T32 B<cond> offset out of range or misaligned: {}",
+            self.offset
+        );
+        let imm8 = ((self.offset >> 1) & 0xff) as u16;
+        Thumb::Narrow(0xd000 | (self.cond.bits() << 8) as u16 | imm8)
+    }
+}
+impl_encode!(BCondShort, none, t1);
+
 /// `bl <label>` --
 /// BL (immediate), encoding A1 / T1 (32-bit, +/-16 MiB).
 /// `offset` as for [`B`].

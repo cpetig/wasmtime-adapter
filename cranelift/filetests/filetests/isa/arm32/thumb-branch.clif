@@ -43,24 +43,24 @@ block4:
 ; block0: ; offset 0x0
 ;   mov r1, r0
 ;   cmp r1, #3
-;   bhs.w #0x2a
+;   bhs #0x28
 ;   tbh [pc, r1, lsl #1]
 ;   movs r3, r0
 ;   movs r5, r0
 ;   movs r7, r0
-;   b.w #0x26
-;   b.w #0x22
-;   b.w #0x1e
-; block1: ; offset 0x1e
+;   b.w #0x24
+;   b.w #0x20
+;   b.w #0x1c
+; block1: ; offset 0x1c
 ;   movs r0, #0x1e
 ;   bx lr
-; block2: ; offset 0x22
+; block2: ; offset 0x20
 ;   movs r0, #0x14
 ;   bx lr
-; block3: ; offset 0x26
+; block3: ; offset 0x24
 ;   movs r0, #0xa
 ;   bx lr
-; block4: ; offset 0x2a
+; block4: ; offset 0x28
 ;   movs r0, #0x63
 ;   bx lr
 
@@ -112,11 +112,11 @@ block2:
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   cmp r0, #0
-;   bne.w #0xa
-; block1: ; offset 0x6
+;   bne #8
+; block1: ; offset 0x4
 ;   subs r0, r0, r1
 ;   bx lr
-; block2: ; offset 0xa
+; block2: ; offset 0x8
 ;   add r0, r1
 ;   bx lr
 
@@ -136,7 +136,7 @@ block0(v0: i32, v1: i32):
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   cmp r1, #0
-;   bne.w #8
+;   bne #6
 ;   udf #0 ; trap: int_divz
 ;   udiv r0, r0, r1
 ;   bx lr
@@ -169,10 +169,10 @@ block0(v0: i32, v1: i32, v2: i32):
 ;   dmb sy
 ;   ldrex r0, [r7]
 ;   cmp r0, r1
-;   bne.w #0x24
+;   bne #0x20
 ;   strex r3, r2, [r7]
 ;   cmp r3, #0
-;   bne.w #0x10
+;   bne #0x10
 ;   dmb sy
 ;   add sp, #4
 ;   pop.w {r7, fp, pc}
@@ -214,7 +214,7 @@ block0(v0: i32, v1: i64):
 ;   movhs r3, r1
 ;   strexd r7, r2, r3, [r4]
 ;   cmp r7, #0
-;   bne.w #0x12
+;   bne #0x12
 ;   dmb sy
 ;   pop.w {r4, r5, r6, r7, fp, pc}
 

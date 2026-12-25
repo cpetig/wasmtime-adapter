@@ -163,14 +163,13 @@ block2:
 ; block0: ; offset 0x0
 ;   adds r2, r0, r1
 ;   cmp r0, r1
-;   bne.w #0xc
-; block1: ; offset 0x8
+;   bne #0xa
+; block1: ; offset 0x6
 ;   movs r0, #2
 ;   bx lr
-; block2: ; offset 0xc
+; block2: ; offset 0xa
 ;   adds r0, r2, #1
 ;   bx lr
-
 
 function %cmp_imm(i32) -> i32 {
 block0(v0: i32):
