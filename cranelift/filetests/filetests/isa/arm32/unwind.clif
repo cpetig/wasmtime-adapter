@@ -1,0 +1,55 @@
+test unwind
+set unwind_info=true
+target armv7
+
+;; No frame: the return address is still in lr.
+function %leaf(i32) -> i32 {
+block0(v0: i32):
+    return v0
+}
+; check: instructions: [b0]
+
+function %call() {
+    fn0 = %g()
+block0:
+    call fn0()
+    return
+}
+; check: instructions: [9b, 84, 80]
+
+;; Callee-saved registers of both kinds.
+function %saves(i32, i32, i32, i32, f64, f64) -> i32, f64 {
+    fn0 = %g()
+block0(v0: i32, v1: i32, v2: i32, v3: i32, v4: f64, v5: f64):
+    v30 = iconst.i32 1
+    v10 = iadd v0, v30
+    v31 = iconst.i32 2
+    v11 = iadd v1, v31
+    v32 = iconst.i32 3
+    v12 = iadd v2, v32
+    v33 = iconst.i32 4
+    v13 = iadd v3, v33
+    v14 = bxor v0, v1
+    v15 = bxor v2, v3
+    call fn0()
+    v20 = iadd v10, v11
+    v21 = iadd v12, v13
+    v22 = iadd v14, v15
+    v23 = iadd v20, v21
+    v24 = iadd v22, v23
+    v25 = fadd v4, v5
+    return v24, v25
+}
+; check: instructions: [9b, 49, d1, 84, bf]
+
+;; The stack slot doesn't matter, because everything is relative to the frame
+;; pointer.
+function %slot(i32) -> i32 {
+    ss0 = explicit_slot 4000
+    fn0 = %h(i32)
+block0(v0: i32):
+    v1 = stack_addr.i32 ss0
+    call fn0(v1)
+    return v0
+}
+; check: instructions: [9b, 40, 84, 82]

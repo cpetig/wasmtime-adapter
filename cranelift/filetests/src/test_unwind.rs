@@ -3,13 +3,16 @@
 //! The `unwind` test command runs each function through the full code generator pipeline.
 
 use crate::subtest::{Context, SubTest, run_filecheck};
-use cranelift_codegen::{ir, isa::unwind::UnwindInfo};
+use cranelift_codegen::ir;
+use cranelift_codegen::isa::unwind::{UnwindInfo, UnwindInfoKind};
 use cranelift_reader::TestCommand;
 use gimli::{
     LittleEndian,
     write::{Address, EhFrame, EndianVec, FrameTable},
 };
 use std::borrow::Cow;
+use std::fmt::Write;
+use target_lexicon::Architecture;
 
 struct TestUnwind;
 
@@ -43,7 +46,11 @@ impl SubTest for TestUnwind {
             .expect("failed to compile function");
 
         let mut text = String::new();
-        match code.create_unwind_info(isa).expect("unwind info") {
+        let info = match isa.triple().architecture {
+            Architecture::Arm(_) => code.create_unwind_info_of_kind(isa, UnwindInfoKind::ArmEhabi),
+            _ => code.create_unwind_info(isa),
+        };
+        match info.expect("unwind info") {
             Some(UnwindInfo::WindowsX64(info)) => {
                 let mut mem = vec![0; info.emit_size()];
                 info.emit(&mut mem);
@@ -61,6 +68,9 @@ impl SubTest for TestUnwind {
                 let mut eh_frame = EhFrame(EndianVec::new(LittleEndian));
                 table.write_eh_frame(&mut eh_frame).unwrap();
                 systemv::dump(&mut text, &eh_frame.0.into_vec(), isa.pointer_bytes())
+            }
+            Some(UnwindInfo::ArmEhabi(info)) => {
+                writeln!(text, "instructions: {:02x?}", info.instructions()).unwrap();
             }
             Some(ui) => {
                 anyhow::bail!("Unexpected unwind info type: {ui:?}");

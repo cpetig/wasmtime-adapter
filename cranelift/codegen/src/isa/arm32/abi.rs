@@ -7,10 +7,11 @@ use crate::ir::{Signature, Type};
 use crate::isa;
 use crate::isa::arm32::inst::*;
 use crate::isa::arm32::settings::Flags as Arm32Flags;
+use crate::isa::unwind::UnwindInst;
 use crate::machinst::*;
 use crate::settings;
 use alloc::{boxed::Box, vec::Vec};
-use regalloc2::{MachineEnv, PRegSet};
+use regalloc2::{MachineEnv, PReg, PRegSet};
 use smallvec::{SmallVec, smallvec};
 
 /// Support for the arm32 ABI from the callee side (within a function body).
@@ -359,7 +360,7 @@ impl ABIMachineSpec for Arm32MachineDeps {
 
     fn gen_prologue_frame_setup(
         _call_conv: isa::CallConv,
-        _flags: &settings::Flags,
+        flags: &settings::Flags,
         isa_flags: &Arm32Flags,
         frame_layout: &FrameLayout,
     ) -> SmallInstVec<Inst> {
@@ -373,6 +374,13 @@ impl ABIMachineSpec for Arm32MachineDeps {
             insts.push(Inst::Push {
                 reg_list: saved | fp_lr_reg_list(thumb),
             });
+            if flags.unwind_info() {
+                insts.push(Inst::Unwind {
+                    inst: UnwindInst::PushFrameRegs {
+                        offset_upward_to_caller_sp: 8 + 4 * saved.count_ones(),
+                    },
+                });
+            }
             if saved == 0 {
                 insts.push(Inst::MovReg {
                     rd: writable_fp_reg(thumb),
@@ -449,11 +457,20 @@ impl ABIMachineSpec for Arm32MachineDeps {
 
     fn gen_clobber_save(
         _call_conv: isa::CallConv,
-        _flags: &settings::Flags,
+        flags: &settings::Flags,
         isa_flags: &Self::F,
         frame_layout: &FrameLayout,
     ) -> SmallVec<[Inst; 16]> {
         let mut insts = smallvec![];
+
+        if flags.unwind_info() && frame_layout.setup_area_size > 0 {
+            insts.push(Inst::Unwind {
+                inst: UnwindInst::DefineNewFrame {
+                    offset_upward_to_caller_sp: frame_layout.setup_area_size,
+                    offset_downward_to_clobbers: frame_layout.clobber_size,
+                },
+            });
+        }
 
         // When a `return_call` in this function needs more stack arguments
         // than we were called with, grow the incoming argument area downwards
@@ -484,6 +501,13 @@ impl ABIMachineSpec for Arm32MachineDeps {
                     rd: writable_fp_reg(isa_flags.thumb_mode()),
                     rm: stack_reg(),
                 });
+                if flags.unwind_info() {
+                    insts.push(Inst::Unwind {
+                        inst: UnwindInst::FrameRecordMoved {
+                            size: incoming_args_diff,
+                        },
+                    });
+                }
             }
         }
 
@@ -499,6 +523,16 @@ impl ABIMachineSpec for Arm32MachineDeps {
         }
         for (first, count) in clobbered_dreg_runs(frame_layout) {
             insts.push(Inst::FpuPush { first, count });
+        }
+        if flags.unwind_info() {
+            for (reg, clobber_offset) in save_locations(isa_flags.thumb_mode(), frame_layout) {
+                insts.push(Inst::Unwind {
+                    inst: UnwindInst::SaveReg {
+                        clobber_offset,
+                        reg: Reg::from(reg).to_real_reg().unwrap(),
+                    },
+                });
+            }
         }
         insts.extend(Self::gen_sp_reg_adjust(
             -(frame_below_pushes(frame_layout) as i32),
@@ -690,6 +724,27 @@ fn clobbered_dreg_runs(frame_layout: &FrameLayout) -> SmallVec<[(u8, u8); 4]> {
         runs.push((first, d - first));
     }
     runs
+}
+
+/// Where the prologue saves each callee-saved register, relative to the lowest
+/// address of the clobber area that ends at `fp`.
+fn save_locations(thumb: bool, frame_layout: &FrameLayout) -> SmallVec<[(PReg, u32); 16]> {
+    let with_setup = gprs_saved_with_setup(thumb, frame_layout);
+    let separately = clobbered_gprs(frame_layout) & !with_setup;
+    let mut locations = smallvec![];
+    let mut offset = frame_layout.clobber_size;
+    // Each push stores the registers in ascending order below the previous one.
+    for list in [with_setup, separately] {
+        offset -= 4 * list.count_ones();
+        let regs = (0..16).filter(|n| list & (1 << n) != 0).map(preg);
+        locations.extend(regs.zip((offset..).step_by(4)));
+    }
+    for (first, count) in clobbered_dreg_runs(frame_layout) {
+        offset -= 8 * u32::from(count);
+        let regs = (first..first + count).map(pdreg);
+        locations.extend(regs.zip((offset..).step_by(8)));
+    }
+    locations
 }
 
 /// The callee-saved general registers that are pushed by the same `push` as `fp`
