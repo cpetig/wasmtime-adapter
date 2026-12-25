@@ -146,6 +146,35 @@ impl MachInstEmitState<Inst> for EmitState {
     }
 }
 
+/// The kinds of Thumb branches that have a shorter form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BranchKind {
+    /// `b.w`, or `b` in reach of +/-2 KiB.
+    Always,
+    /// `b<cond>.w`, or `b<cond>` in reach of -256 to +254 bytes.
+    Conditional,
+    /// The `b.w` stub of a jump table entry, or no stub if the entry reaches
+    /// the target itself.
+    Table,
+}
+
+impl BranchKind {
+    fn of(cond: Option<Cond>) -> BranchKind {
+        match cond {
+            None => BranchKind::Always,
+            Some(_) => BranchKind::Conditional,
+        }
+    }
+
+    /// How many bytes shorter the short form is.
+    fn savings(self) -> u32 {
+        match self {
+            BranchKind::Always | BranchKind::Conditional => 2,
+            BranchKind::Table => 4,
+        }
+    }
+}
+
 /// Identifies a Thumb branch of a function: its number in the order of
 /// emission, which is the same each time that the function is emitted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,24 +205,27 @@ struct BranchSizes {
 }
 
 impl BranchSizes {
-    /// Functions larger than this are not emitted again. The limit is well
-    /// below the range of the 32-bit conditional branch, so there are no
-    /// islands, which would add a different number of branches each time.
-    const MAX_CODE_SIZE: CodeOffset = 1 << 18;
+    /// Functions larger than this are not emitted again. In smaller ones, jump
+    /// table entries reach every target that comes after them. The limit is
+    /// also well below the range of the 32-bit conditional branch, so there
+    /// are no islands, which would add a different number of branches each
+    /// time.
+    const MAX_CODE_SIZE: CodeOffset = 1 << 17;
 
-    /// The label use of the next branch, and whether it is short.
-    fn next(&mut self, mode: asm::Mode, conditional: bool) -> (LabelUse, bool) {
+    /// The label use of the next branch, and whether it is short. (For a short
+    /// [`BranchKind::Table`], the caller makes the label use of the entry.)
+    fn next(&mut self, mode: asm::Mode, kind: BranchKind) -> (LabelUse, bool) {
         if let asm::Isa::A32 = mode.isa() {
             return (LabelUse::Branch26, false);
         }
         let id = BranchId(self.count);
         self.count += 1;
         let short = self.short.as_ref().is_some_and(|s| s[id.0 as usize]);
-        let kind = match (conditional, short) {
-            (false, false) => LabelUse::T32Branch24(id),
-            (false, true) => LabelUse::T32Branch11,
-            (true, false) => LabelUse::T32BranchCond20(id),
-            (true, true) => LabelUse::T32BranchCond8,
+        let kind = match (kind, short) {
+            (BranchKind::Conditional, false) => LabelUse::T32BranchCond20(id),
+            (BranchKind::Conditional, true) => LabelUse::T32BranchCond8,
+            (_, false) => LabelUse::T32Branch24(id, kind),
+            (_, true) => LabelUse::T32Branch11,
         };
         (kind, short)
     }
@@ -207,7 +239,7 @@ impl BranchSizes {
 
         struct Branch {
             id: BranchId,
-            conditional: bool,
+            kind: BranchKind,
             start: CodeOffset,
             target: CodeOffset,
             short: bool,
@@ -215,14 +247,14 @@ impl BranchSizes {
         let mut branches: Vec<Branch> = code
             .pending_label_uses()
             .filter_map(|(start, target, kind)| {
-                let (id, conditional) = match kind {
-                    LabelUse::T32Branch24(id) => (id, false),
-                    LabelUse::T32BranchCond20(id) => (id, true),
+                let (id, kind) = match kind {
+                    LabelUse::T32Branch24(id, kind) => (id, kind),
+                    LabelUse::T32BranchCond20(id) => (id, BranchKind::Conditional),
                     _ => return None,
                 };
-                (id != BranchId::FIXED).then_some(Branch {
+                Some(Branch {
                     id,
-                    conditional,
+                    kind,
                     start,
                     target: target?,
                     short: false,
@@ -235,17 +267,17 @@ impl BranchSizes {
         // together, so repeat until nothing changes.
         let mut any = false;
         loop {
-            // The number of short branches before each branch.
+            // The number of bytes saved before each branch.
+            let mut saved = 0;
             let mut before = Vec::with_capacity(branches.len() + 1);
-            let mut n = 0;
-            before.push(n);
+            before.push(saved);
             for b in &branches {
-                n += u32::from(b.short);
-                before.push(n);
+                saved += if b.short { b.kind.savings() } else { 0 };
+                before.push(saved);
             }
             let new_offset = |offset: CodeOffset| {
                 let i = branches.partition_point(|b| b.start < offset);
-                i64::from(offset) - 2 * i64::from(before[i])
+                i64::from(offset) - i64::from(before[i])
             };
             let reaches = |b: &Branch| {
                 let distance = new_offset(b.target) - (new_offset(b.start) + 4);
@@ -255,10 +287,11 @@ impl BranchSizes {
                     |offset| self.aligned.partition_point(|&aligned| aligned < offset) as i64;
                 let slack = 2 * (aligned_before(b.target) - aligned_before(b.start));
                 i32::try_from(distance + slack).is_ok_and(|d| {
-                    if b.conditional {
-                        asm::branch::BCondShort::reaches(d)
-                    } else {
-                        asm::branch::BShort::reaches(d)
+                    match b.kind {
+                        BranchKind::Always => asm::branch::BShort::reaches(d),
+                        BranchKind::Conditional => asm::branch::BCondShort::reaches(d),
+                        // See `MAX_CODE_SIZE`.
+                        BranchKind::Table => d >= 0,
                     }
                 })
             };
@@ -359,7 +392,7 @@ fn put_branch(
     cond: Option<Cond>,
     target: MachLabel,
 ) {
-    let (kind, short) = state.branches.next(mode, cond.is_some());
+    let (kind, short) = state.branches.next(mode, BranchKind::of(cond));
     let cur = sink.cur_offset();
     sink.use_label_at_offset(cur, target, kind);
     sink.put_data(&branch_bytes(mode, short, cond));
@@ -374,7 +407,7 @@ fn put_block_branch(
     cond: Option<Cond>,
     target: MachLabel,
 ) {
-    let (kind, short) = state.branches.next(mode, cond.is_some());
+    let (kind, short) = state.branches.next(mode, BranchKind::of(cond));
     let bytes = branch_bytes(mode, short, cond);
     let start = sink.cur_offset();
     let end = start + bytes.len() as u32;
@@ -2142,22 +2175,29 @@ impl MachInstEmit for Inst {
                         // `tbh [pc, index, lsl #1]` reads a halfword from the
                         // table right after it and branches forward by that
                         // many halfwords from the table start (= this
-                        // instruction's address + 4). The offsets only reach
-                        // forward, so each entry leads to a `b.w` stub placed
-                        // after the table, which can go anywhere.
+                        // instruction's address + 4). A target that is not
+                        // (known to be) in reach gets a `b.w` stub after the
+                        // table, and the entry leads there.
                         put(sink, mode, asm::branch::TableBranch::tbh(Gpr::PC, index));
-                        for i in 0..n {
-                            // Skip the rest of the table (n halfwords), then
-                            // `i` stubs of two halfwords each.
-                            let entry = u16::try_from(n + 2 * i)
-                                .expect("arm32: br_table too large for a Thumb tbh table");
+                        let mut stubs: SmallVec<[(MachLabel, LabelUse); 8]> = smallvec![];
+                        for (i, target) in (0..n).zip(entries) {
+                            let (kind, direct) = state.branches.next(mode, BranchKind::Table);
+                            let entry = if direct {
+                                let cur = sink.cur_offset();
+                                sink.use_label_at_offset(cur, *target, LabelUse::T32TableEntry(i));
+                                0
+                            } else {
+                                stubs.push((*target, kind));
+                                // Skip the table (n halfwords) and the earlier
+                                // stubs of two halfwords each.
+                                u16::try_from(n as usize + 2 * (stubs.len() - 1))
+                                    .expect("arm32: br_table too large for a Thumb tbh table")
+                            };
                             asm::CodeSink::put2(&mut BufSink(sink), entry);
                         }
-                        for target in entries {
+                        for (target, kind) in stubs {
                             let cur = sink.cur_offset();
-                            // (The table relies on the size of the stubs.)
-                            let kind = LabelUse::T32Branch24(BranchId::FIXED);
-                            sink.use_label_at_offset(cur, *target, kind);
+                            sink.use_label_at_offset(cur, target, kind);
                             put(sink, mode, asm::branch::B { offset: 0 });
                         }
                     }
