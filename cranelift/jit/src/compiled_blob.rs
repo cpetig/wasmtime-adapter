@@ -475,11 +475,15 @@ impl CompiledBlob {
                             None
                         }
                     };
-                    let imm24 = match a32_offset(what) {
+                    let imm24 = match a32_offset(what).filter(|_| what & 1 == 0) {
                         Some(imm24) => imm24,
                         None => {
-                            // Out of range: branch to a veneer at the end of
-                            // the function that loads the target into `pc`.
+                            // The target is Thumb code (e.g. the libc of many
+                            // distributions) or out of range: branch to a
+                            // veneer at the end of the function that loads
+                            // the target into `pc`, which switches to the
+                            // instruction set selected by bit 0 of the
+                            // target.
                             let veneer_idx = next_veneer_idx;
                             next_veneer_idx += 1;
                             assert!(veneer_idx < self.veneer_count);
@@ -609,6 +613,66 @@ impl CompiledBlob {
 
                 other => unimplemented!("unimplemented reloc {other:?}"),
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ArenaMemoryProvider;
+
+    /// Relocates a call at the start of a function that calls `distance` bytes
+    /// past itself. Returns the first and the third word of the allocation: the
+    /// call and the first word of the veneer.
+    fn relocate_call(kind: Reloc, code: [u8; 8], distance: usize) -> (u32, u32) {
+        let mut memory = ArenaMemoryProvider::new_with_size(1 << 16).unwrap();
+        let blob = CompiledBlob::new(
+            &mut memory,
+            &code,
+            4,
+            vec![ModuleReloc {
+                offset: 0,
+                kind,
+                name: ModuleRelocTarget::user(0, 0),
+                addend: 0,
+            }],
+            #[cfg(feature = "wasmtime-unwinder")]
+            None,
+            JITMemoryKind::Executable,
+        )
+        .unwrap();
+        blob.perform_relocations(|_| blob.ptr().wrapping_add(distance));
+        let words = blob.ptr().cast::<u32>();
+        let result = unsafe { (words.read_unaligned(), words.add(2).read_unaligned()) };
+        unsafe { memory.free_memory() };
+        result
+    }
+
+    #[test]
+    fn arm32_call() {
+        let bl_nop = [0, 0, 0, 0xeb, 0, 0xf0, 0x20, 0xe3];
+        // An A32 function in range is called directly.
+        let (call, _) = relocate_call(Reloc::Arm32Call, bl_nop, 0x100);
+        assert_eq!(call, 0xeb00_003e);
+        // `bl` can't switch to Thumb code, so this needs a veneer.
+        let (call, veneer) = relocate_call(Reloc::Arm32Call, bl_nop, 0x101);
+        assert_eq!((call, veneer), (0xeb00_0000, 0xe51f_f004));
+        // Out of range.
+        let (call, veneer) = relocate_call(Reloc::Arm32Call, bl_nop, 0x1000_0000);
+        assert_eq!((call, veneer), (0xeb00_0000, 0xe51f_f004));
+    }
+
+    #[test]
+    fn arm32_thumb_call() {
+        let bl_nop_nop = [0, 0xf0, 0, 0xd0, 0, 0xbf, 0, 0xbf];
+        // A Thumb function in range is called directly.
+        let (call, _) = relocate_call(Reloc::Arm32ThumbCall, bl_nop_nop, 0x101);
+        assert_eq!(call, 0xf87e_f000);
+        // A32 code and code out of range need a veneer.
+        for distance in [0x100, 0x1000_0001] {
+            let (call, veneer) = relocate_call(Reloc::Arm32ThumbCall, bl_nop_nop, distance);
+            assert_eq!((call, veneer), (0xf802_f000, 0xf000_f8df));
         }
     }
 }
