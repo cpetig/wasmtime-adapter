@@ -1,0 +1,66 @@
+test compile precise-output
+target thumbv7m
+
+; The branch is shortened by emitting the function twice. The second time, the
+; stack map is at the same offset as the first time, which must not be taken for
+; two stack maps at one offset (they are kept apart with a `nop`).
+function %f(i32) -> i32 {
+    ss0 = explicit_slot 4
+    fn0 = %g(i32) -> i32
+
+block0(v0: i32):
+    v4 = stack_addr.i32 ss0
+    store notrap v0, v4
+    v1 = call fn0(v0), stack_map=[i32 @ ss0+0]
+    brif v1, block1, block2
+
+block1:
+    v2 = load.i32 notrap v4
+    return v2
+
+block2:
+    v3 = iconst.i32 7
+    return v3
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #8
+; block0:
+;   str r0, [slot, #0]
+;   load_ext_name r1, TestCase(%g) + 0
+;   blx r1
+;   ; UserStackMap { by_type: [(types::I32, CompoundBitSet {0})], sp_to_sized_stack_slots: None }
+;   cmp r0, #0
+;   bne label2; b label1
+; block1:
+;   mov r0, #7
+;   add sp, sp, #8
+;   pop {fp, pc}
+; block2:
+;   ldr r0, [slot, #0]
+;   add sp, sp, #8
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push.w {fp, lr}
+;   mov fp, sp
+;   sub sp, #8
+; block1: ; offset 0x8
+;   str r0, [sp]
+;   movw r1, #0 ; reloc_external Arm32ThumbAbsAddr %g 0
+;   movt r1, #0
+;   blx r1
+;   cmp r0, #0
+;   bne #0x20
+; block2: ; offset 0x18
+;   movs r0, #7
+;   add sp, #8
+;   pop.w {fp, pc}
+; block3: ; offset 0x20
+;   ldr r0, [sp]
+;   add sp, #8
+;   pop.w {fp, pc}
+

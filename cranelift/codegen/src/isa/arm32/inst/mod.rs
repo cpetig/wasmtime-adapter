@@ -1315,12 +1315,26 @@ pub enum LabelUse {
     /// and `BL` (T1) instructions, in units of 2 bytes, relative to the
     /// instruction's address plus 4 (+/-16 MiB). Only the offset fields are
     /// patched, so it serves both opcodes.
-    T32Branch24,
+    T32Branch24(BranchId),
     /// The 21-bit signed PC-relative offset of the Thumb-2 `B<cond>.W`
     /// (encoding T3), in units of 2 bytes, relative to the instruction's
     /// address plus 4 (+/-1 MiB). There are no veneers: a conditional branch
     /// over more than 1 MiB of code is an error.
-    T32BranchCond20,
+    T32BranchCond20(BranchId),
+    /// The 12-bit signed PC-relative offset of the 16-bit Thumb `B`
+    /// (encoding T2), in units of 2 bytes, relative to the instruction's
+    /// address plus 4 (+/-2 KiB).
+    ///
+    /// This and [`LabelUse::T32BranchCond8`] are only used where an earlier
+    /// emission of the function has shown that the target is in reach (see
+    /// [`BranchSizes`]). So they claim the range of the 32-bit encoding here,
+    /// which keeps the buffer from emitting islands for them; `patch` checks
+    /// the actual range.
+    T32Branch11,
+    /// The 9-bit signed PC-relative offset of the 16-bit Thumb `B<cond>`
+    /// (encoding T1), in units of 2 bytes, relative to the instruction's
+    /// address plus 4 (-256 to +254 bytes).
+    T32BranchCond8,
     /// The A32 sequence `movw rd, #lo; movt rd, #hi; add rd, rd, pc` that
     /// computes the address of a label: the immediates hold the byte offset
     /// of the label from the `add`'s `pc` (the address of the `add` plus 8),
@@ -1357,9 +1371,9 @@ impl MachInstLabelUse for LabelUse {
             // 24-bit signed immediate, scaled by 4.
             LabelUse::Branch26 => ((1 << 23) - 1) * 4,
             // 25-bit signed offset, relative to the address plus 4.
-            LabelUse::T32Branch24 => (1 << 24) - 2 - 4,
+            LabelUse::T32Branch24(_) | LabelUse::T32Branch11 => (1 << 24) - 2 - 4,
             // 21-bit signed offset, relative to the address plus 4.
-            LabelUse::T32BranchCond20 => (1 << 20) - 2 - 4,
+            LabelUse::T32BranchCond20(_) | LabelUse::T32BranchCond8 => (1 << 20) - 2 - 4,
             LabelUse::A32LabelAddress | LabelUse::T32LabelAddress => LABEL_ADDRESS_RANGE,
         }
     }
@@ -1367,8 +1381,8 @@ impl MachInstLabelUse for LabelUse {
     fn max_neg_range(self) -> CodeOffset {
         match self {
             LabelUse::Branch26 => (1 << 23) * 4,
-            LabelUse::T32Branch24 => (1 << 24) - 4,
-            LabelUse::T32BranchCond20 => (1 << 20) - 4,
+            LabelUse::T32Branch24(_) | LabelUse::T32Branch11 => (1 << 24) - 4,
+            LabelUse::T32BranchCond20(_) | LabelUse::T32BranchCond8 => (1 << 20) - 4,
             LabelUse::A32LabelAddress | LabelUse::T32LabelAddress => LABEL_ADDRESS_RANGE,
         }
     }
@@ -1377,6 +1391,7 @@ impl MachInstLabelUse for LabelUse {
         match self {
             LabelUse::A32LabelAddress => 12,
             LabelUse::T32LabelAddress => 10,
+            LabelUse::T32Branch11 | LabelUse::T32BranchCond8 => 2,
             _ => 4,
         }
     }
@@ -1421,7 +1436,7 @@ impl MachInstLabelUse for LabelUse {
                     buffer[at + 2..at + 4].copy_from_slice(&hw2.to_le_bytes());
                 }
             }
-            LabelUse::T32Branch24 | LabelUse::T32BranchCond20 => {
+            LabelUse::T32Branch24(_) | LabelUse::T32BranchCond20(_) => {
                 // The Thumb PC reads as the instruction address plus 4.
                 let offset = label_offset as i64 - (use_offset as i64 + 4);
                 let offset = i32::try_from(offset).unwrap();
@@ -1429,7 +1444,7 @@ impl MachInstLabelUse for LabelUse {
                 // fields into the existing instruction, keeping its opcode
                 // (and, for `B<cond>`, its condition).
                 let mut sink = HalfwordSink::default();
-                let (hw1_keep, hw2_keep) = if self == LabelUse::T32Branch24 {
+                let (hw1_keep, hw2_keep) = if let LabelUse::T32Branch24(_) = self {
                     asm::branch::B { offset }.encode(asm::Mode::T32, &mut sink);
                     (0xf800, 0xd000)
                 } else {
@@ -1449,6 +1464,26 @@ impl MachInstLabelUse for LabelUse {
                 let hw2 = (old2 & hw2_keep) | (new2 & !hw2_keep);
                 buffer[0..2].copy_from_slice(&hw1.to_le_bytes());
                 buffer[2..4].copy_from_slice(&hw2.to_le_bytes());
+            }
+            LabelUse::T32Branch11 | LabelUse::T32BranchCond8 => {
+                let offset = label_offset as i64 - (use_offset as i64 + 4);
+                let offset = i32::try_from(offset).unwrap();
+                // As above; the crate panics if the offset doesn't fit.
+                let mut sink = HalfwordSink::default();
+                let keep = if self == LabelUse::T32Branch11 {
+                    asm::branch::BShort { offset }.encode(asm::Mode::T32, &mut sink);
+                    0xf800
+                } else {
+                    asm::branch::BCondShort {
+                        cond: asm::Cond::Eq,
+                        offset,
+                    }
+                    .encode(asm::Mode::T32, &mut sink);
+                    0xff00
+                };
+                let old = u16::from_le_bytes(buffer[0..2].try_into().unwrap());
+                let new = (old & keep) | (sink.0[0] & !keep);
+                buffer[0..2].copy_from_slice(&new.to_le_bytes());
             }
         }
     }
@@ -1476,7 +1511,7 @@ impl MachInstLabelUse for LabelUse {
     fn from_reloc(reloc: Reloc, _addend: Addend) -> Option<LabelUse> {
         match reloc {
             Reloc::Arm32Call => Some(LabelUse::Branch26),
-            Reloc::Arm32ThumbCall => Some(LabelUse::T32Branch24),
+            Reloc::Arm32ThumbCall => Some(LabelUse::T32Branch24(BranchId::FIXED)),
             Reloc::Arm32PCRelAddr => Some(LabelUse::A32LabelAddress),
             Reloc::Arm32ThumbPCRelAddr => Some(LabelUse::T32LabelAddress),
             _ => None,

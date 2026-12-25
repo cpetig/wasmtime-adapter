@@ -78,7 +78,7 @@ block0(v0: i32, v1: i32):
 ; Disassembled:
 ; block0: ; offset 0x0
 ;   adds r0, r0, r1
-;   blo.w #8
+;   blo #6
 ;   udf #0 ; trap: user1
 ;   bx lr
 
@@ -99,7 +99,7 @@ block0(v0: i64, v1: i64):
 ; block0: ; offset 0x0
 ;   adds r0, r0, r2
 ;   adcs r1, r3
-;   blo.w #0xa
+;   blo #8
 ;   udf #0 ; trap: user1
 ;   bx lr
 
