@@ -360,7 +360,7 @@ impl ABIMachineSpec for Arm32MachineDeps {
     fn gen_prologue_frame_setup(
         _call_conv: isa::CallConv,
         _flags: &settings::Flags,
-        _isa_flags: &Arm32Flags,
+        isa_flags: &Arm32Flags,
         frame_layout: &FrameLayout,
     ) -> SmallInstVec<Inst> {
         let mut insts = smallvec![];
@@ -368,23 +368,20 @@ impl ABIMachineSpec for Arm32MachineDeps {
             // push {callee-saved registers, fp, lr}; fp = address of the saved
             // fp (`sp` when no register is pushed with it), which is where
             // the unwinder expects the `{fp, lr}` record.
-            let saved = if pushes_clobbers_with_setup(frame_layout) {
-                clobbered_gprs(frame_layout)
-            } else {
-                0
-            };
+            let thumb = isa_flags.thumb_mode();
+            let saved = gprs_saved_with_setup(thumb, frame_layout);
             insts.push(Inst::Push {
-                reg_list: saved | FP_LR_REG_LIST,
+                reg_list: saved | fp_lr_reg_list(thumb),
             });
             if saved == 0 {
                 insts.push(Inst::MovReg {
-                    rd: writable_fp_reg(),
+                    rd: writable_fp_reg(thumb),
                     rm: stack_reg(),
                 });
             } else {
                 insts.push(Inst::AluRRImm {
                     op: ALUOp::Add,
-                    rd: writable_fp_reg(),
+                    rd: writable_fp_reg(thumb),
                     rn: stack_reg(),
                     imm: 4 * saved.count_ones(),
                 });
@@ -396,22 +393,19 @@ impl ABIMachineSpec for Arm32MachineDeps {
     fn gen_epilogue_frame_restore(
         call_conv: isa::CallConv,
         _flags: &settings::Flags,
-        _isa_flags: &Arm32Flags,
+        isa_flags: &Arm32Flags,
         frame_layout: &FrameLayout,
     ) -> SmallInstVec<Inst> {
         let mut insts = smallvec![];
         if frame_layout.setup_area_size > 0 {
             // pop {callee-saved registers, fp, lr}, or `pc` instead of `lr`
             // where nothing is left to do after that (see `pops_pc`).
-            let saved = if pushes_clobbers_with_setup(frame_layout) {
-                clobbered_gprs(frame_layout)
-            } else {
-                0
-            };
+            let thumb = isa_flags.thumb_mode();
+            let saved = gprs_saved_with_setup(thumb, frame_layout);
             let ret = if pops_pc(call_conv, frame_layout) {
-                (1 << 11) | (1 << 15)
+                (1 << fp_enc(thumb)) | (1 << 15)
             } else {
-                FP_LR_REG_LIST
+                fp_lr_reg_list(thumb)
             };
             insts.push(Inst::Pop {
                 reg_list: saved | ret,
@@ -456,6 +450,7 @@ impl ABIMachineSpec for Arm32MachineDeps {
     fn gen_clobber_save(
         _call_conv: isa::CallConv,
         _flags: &settings::Flags,
+        isa_flags: &Self::F,
         frame_layout: &FrameLayout,
     ) -> SmallVec<[Inst; 16]> {
         let mut insts = smallvec![];
@@ -486,19 +481,20 @@ impl ABIMachineSpec for Arm32MachineDeps {
                     kind: StoreKind::Word,
                 });
                 insts.push(Inst::MovReg {
-                    rd: writable_fp_reg(),
+                    rd: writable_fp_reg(isa_flags.thumb_mode()),
                     rm: stack_reg(),
                 });
             }
         }
 
         // Callee-saved registers are saved at the top of the frame (below the
-        // `{fp, lr}` record): the general registers with `push` (together
-        // with fp and lr when possible, see `gen_prologue_frame_setup`), then
+        // `{fp, lr}` record): the general registers with `push` (those that
+        // aren't saved together with fp and lr), then
         // the VFP registers with `vpush`; the rest of the frame (alignment
         // padding, fixed stack slots, outgoing arguments) follows.
-        let gprs = clobbered_gprs(frame_layout);
-        if gprs != 0 && !pushes_clobbers_with_setup(frame_layout) {
+        let gprs = clobbered_gprs(frame_layout)
+            & !gprs_saved_with_setup(isa_flags.thumb_mode(), frame_layout);
+        if gprs != 0 {
             insts.push(Inst::Push { reg_list: gprs });
         }
         for (first, count) in clobbered_dreg_runs(frame_layout) {
@@ -513,6 +509,7 @@ impl ABIMachineSpec for Arm32MachineDeps {
     fn gen_clobber_restore(
         _call_conv: isa::CallConv,
         _flags: &settings::Flags,
+        isa_flags: &Self::F,
         frame_layout: &FrameLayout,
     ) -> SmallVec<[Inst; 16]> {
         let mut insts = smallvec![];
@@ -523,8 +520,9 @@ impl ABIMachineSpec for Arm32MachineDeps {
         for (first, count) in clobbered_dreg_runs(frame_layout).into_iter().rev() {
             insts.push(Inst::FpuPop { first, count });
         }
-        let gprs = clobbered_gprs(frame_layout);
-        if gprs != 0 && !pushes_clobbers_with_setup(frame_layout) {
+        let gprs = clobbered_gprs(frame_layout)
+            & !gprs_saved_with_setup(isa_flags.thumb_mode(), frame_layout);
+        if gprs != 0 {
             insts.push(Inst::Pop { reg_list: gprs });
         }
         insts
@@ -553,9 +551,18 @@ impl ABIMachineSpec for Arm32MachineDeps {
         }
     }
 
-    fn get_machine_env(_flags: &settings::Flags, _call_conv: isa::CallConv) -> &MachineEnv {
-        static MACHINE_ENV: MachineEnv = create_reg_environment();
-        &MACHINE_ENV
+    fn get_machine_env<'a>(
+        _flags: &'a settings::Flags,
+        isa_flags: &'a Self::F,
+        _call_conv: isa::CallConv,
+    ) -> &'a MachineEnv {
+        static A32_MACHINE_ENV: MachineEnv = create_reg_environment(false);
+        static THUMB_MACHINE_ENV: MachineEnv = create_reg_environment(true);
+        if isa_flags.thumb_mode() {
+            &THUMB_MACHINE_ENV
+        } else {
+            &A32_MACHINE_ENV
+        }
     }
 
     fn get_regs_clobbered_by_call(
@@ -574,6 +581,7 @@ impl ABIMachineSpec for Arm32MachineDeps {
     fn compute_frame_layout(
         call_conv: isa::CallConv,
         flags: &settings::Flags,
+        isa_flags: &Self::F,
         _sig: &Signature,
         regs: &[Writable<RealReg>],
         function_calls: FunctionCalls,
@@ -583,9 +591,12 @@ impl ABIMachineSpec for Arm32MachineDeps {
         fixed_frame_storage_size: u32,
         outgoing_args_size: u32,
     ) -> FrameLayout {
+        // `lr` is saved together with `fp`.
+        let fp = fp_reg(isa_flags.thumb_mode()).to_real_reg().unwrap();
+        let lr = link_reg().to_real_reg().unwrap();
         let is_callee_saved = |reg: &Writable<RealReg>| match call_conv {
-            // `lr` is saved together with `fp`.
-            isa::CallConv::PreserveAll => reg.to_reg() != link_reg().to_real_reg().unwrap(),
+            _ if reg.to_reg() == fp || reg.to_reg() == lr => false,
+            isa::CallConv::PreserveAll => true,
             _ => DEFAULT_CALLEE_SAVES.contains(reg.to_reg().into()),
         };
         let mut regs: Vec<Writable<RealReg>> =
@@ -638,11 +649,10 @@ impl ABIMachineSpec for Arm32MachineDeps {
     }
 }
 
-/// Register-list mask for `{fp, lr}` (r11 and r14), as used by push/pop.
-// TODO: AAPCS for Thumb uses r7 as the frame pointer. Following it needs the
-// ISA flags in `get_machine_env` (r7 would have to leave the allocatable set
-// in Thumb mode); until then Thumb mode keeps r11 like A32 does.
-const FP_LR_REG_LIST: u32 = (1 << 11) | (1 << 14);
+/// Register-list mask for `{fp, lr}`, as used by push/pop.
+fn fp_lr_reg_list(thumb: bool) -> u32 {
+    (1 << fp_enc(thumb)) | (1 << 14)
+}
 
 /// The callee-saved general registers this function saves, as a register
 /// list (bit `n` for `rn`).
@@ -653,7 +663,7 @@ fn clobbered_gprs(frame_layout: &FrameLayout) -> u32 {
             list |= 1 << reg.to_reg().hw_enc();
         }
     }
-    debug_assert_eq!(list & ((1 << 11) | (1 << 13) | (1 << 14) | (1 << 15)), 0);
+    debug_assert_eq!(list & ((1 << 13) | (1 << 14) | (1 << 15)), 0);
     list
 }
 
@@ -682,28 +692,33 @@ fn clobbered_dreg_runs(frame_layout: &FrameLayout) -> SmallVec<[(u8, u8); 4]> {
     runs
 }
 
-/// Whether the callee-saved general registers are pushed by the same `push`
-/// as `fp` and `lr` (with `fp` pointing at the saved `fp` in the middle of
-/// it), rather than by a `push` of their own below the `{fp, lr}` record.
-/// The latter is needed when a `return_call` here needs more incoming
-/// argument space than we were called with: then the record is moved down
-/// right after being pushed, which has to be the only thing above it.
-fn pushes_clobbers_with_setup(frame_layout: &FrameLayout) -> bool {
-    frame_layout.setup_area_size > 0
+/// The callee-saved general registers that are pushed by the same `push` as `fp`
+/// and `lr` (with `fp` pointing at the saved `fp` in the middle of it), rather
+/// than by a `push` of their own below the `{fp, lr}` record.
+///
+/// `push` stores the registers in the order of their numbers, and `fp` and `lr`
+/// have to be next to each other. So these are the registers below `fp`: all of
+/// them in A32, but not r8-r11 in Thumb code.
+///
+/// There are none when a `return_call` here needs more incoming argument space
+/// than we were called with: then the record is moved down right after being
+/// pushed, which has to be the only thing above it.
+fn gprs_saved_with_setup(thumb: bool, frame_layout: &FrameLayout) -> u32 {
+    if frame_layout.setup_area_size > 0
         && frame_layout.tail_args_size == frame_layout.incoming_args_size
+    {
+        clobbered_gprs(frame_layout) & ((1 << fp_enc(thumb)) - 1)
+    } else {
+        0
+    }
 }
 
 /// The register list of the `pop` that tears down the frame record, for a
 /// `return_call` (which jumps to the callee with the return address in `lr`
-/// rather than returning): the callee-saved general registers where they are
-/// part of it, `fp` and `lr`.
-pub(crate) fn frame_record_pop_list(frame_layout: &FrameLayout) -> u32 {
-    let saved = if pushes_clobbers_with_setup(frame_layout) {
-        clobbered_gprs(frame_layout)
-    } else {
-        0
-    };
-    saved | FP_LR_REG_LIST
+/// rather than returning): the callee-saved general registers that are part of
+/// it, `fp` and `lr`.
+pub(crate) fn frame_record_pop_list(thumb: bool, frame_layout: &FrameLayout) -> u32 {
+    gprs_saved_with_setup(thumb, frame_layout) | fp_lr_reg_list(thumb)
 }
 
 /// Whether the epilogue returns by popping the return address into `pc`
@@ -778,8 +793,10 @@ const DEFAULT_CLOBBERS: PRegSet = PRegSet::empty()
     .with(pdreg(6))
     .with(pdreg(7));
 
-/// All registers a `try_call` may clobber: everything but `fp`, `sp` and `pc`
-/// (the unwinder restores `sp`, `fp` and `pc` only).
+/// All registers a `try_call` may clobber: everything but `sp` and `pc` (the
+/// unwinder restores `sp`, `fp` and `pc` only). This includes both r7 and r11;
+/// the one that is the frame pointer isn't allocatable, and
+/// `compute_frame_layout` ignores it.
 const ALL_CLOBBERS: PRegSet = PRegSet::empty()
     .with(preg(0))
     .with(preg(1))
@@ -792,6 +809,7 @@ const ALL_CLOBBERS: PRegSet = PRegSet::empty()
     .with(preg(8))
     .with(preg(9))
     .with(preg(10))
+    .with(preg(11))
     .with(preg(12))
     .with(preg(14))
     .with(pdreg(0))

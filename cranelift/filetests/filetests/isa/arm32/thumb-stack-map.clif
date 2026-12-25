@@ -24,8 +24,8 @@ block2:
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   sub sp, sp, #8
 ; block0:
 ;   str r0, [slot, #0]
@@ -37,30 +37,30 @@ block2:
 ; block1:
 ;   mov r0, #7
 ;   add sp, sp, #8
-;   pop {fp, pc}
+;   pop {r7, pc}
 ; block2:
 ;   ldr r0, [slot, #0]
 ;   add sp, sp, #8
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   sub sp, #8
-; block1: ; offset 0x8
+; block1: ; offset 0x6
 ;   str r0, [sp]
 ;   movw r1, #0 ; reloc_external Arm32ThumbAbsAddr %g 0
 ;   movt r1, #0
 ;   blx r1
 ;   cmp r0, #0
-;   bne #0x20
-; block2: ; offset 0x18
+;   bne #0x1c
+; block2: ; offset 0x16
 ;   movs r0, #7
 ;   add sp, #8
-;   pop.w {fp, pc}
-; block3: ; offset 0x20
+;   pop {r7, pc}
+; block3: ; offset 0x1c
 ;   ldr r0, [sp]
 ;   add sp, #8
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 

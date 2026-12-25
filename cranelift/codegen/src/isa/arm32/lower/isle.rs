@@ -2123,7 +2123,7 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
     }
 
     fn fp_reg(&mut self) -> Reg {
-        crate::isa::arm32::inst::regs::fp_reg()
+        crate::isa::arm32::inst::regs::fp_reg(self.backend.is_thumb())
     }
 
     fn sp_reg(&mut self) -> Reg {

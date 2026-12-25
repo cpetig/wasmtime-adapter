@@ -519,6 +519,7 @@ where
     fn gen_clobber_save(
         _call_conv: isa::CallConv,
         _flags: &settings::Flags,
+        _isa_flags: &Self::F,
         _frame_layout: &FrameLayout,
     ) -> SmallVec<[Self::I; 16]> {
         // Note that this is intentionally empty because everything necessary
@@ -529,6 +530,7 @@ where
     fn gen_clobber_restore(
         _call_conv: isa::CallConv,
         _flags: &settings::Flags,
+        _isa_flags: &Self::F,
         _frame_layout: &FrameLayout,
     ) -> SmallVec<[Self::I; 16]> {
         // Intentionally empty as restores happen for Pulley in `gen_return`.
@@ -565,7 +567,11 @@ where
         }
     }
 
-    fn get_machine_env(_flags: &settings::Flags, _call_conv: isa::CallConv) -> &MachineEnv {
+    fn get_machine_env<'a>(
+        _flags: &'a settings::Flags,
+        _isa_flags: &'a Self::F,
+        _call_conv: isa::CallConv,
+    ) -> &'a MachineEnv {
         static MACHINE_ENV: MachineEnv = create_reg_environment();
         &MACHINE_ENV
     }
@@ -586,6 +592,7 @@ where
     fn compute_frame_layout(
         call_conv: isa::CallConv,
         flags: &settings::Flags,
+        _isa_flags: &Self::F,
         _sig: &Signature,
         regs: &[Writable<RealReg>],
         function_calls: FunctionCalls,

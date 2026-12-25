@@ -1,8 +1,8 @@
 //! 32-bit Arm-specific definitions of architecture-specific functions in
 //! Wasmtime.
 //!
-//! Cranelift's arm32 backend (in both A32 and Thumb-2 modes) sets up frames
-//! with `push {fp, lr}; mov fp, sp`, with `fp` being `r11` in both modes.
+//! Cranelift's arm32 backend sets up frames with `push {fp, lr}; mov fp, sp`,
+//! with `fp` being `r11` in A32 and `r7` in Thumb-2 code.
 
 #[inline]
 pub fn get_stack_pointer() -> usize {
@@ -38,10 +38,13 @@ pub unsafe fn resume_to_exception_handler(
     payload2: usize,
 ) -> ! {
     unsafe {
-        // `r11` (the frame pointer) cannot be an operand of inline asm, so it
-        // is written by name in the template.
+        // The frame pointer cannot be an operand of inline asm, so it is written
+        // by name in the template. Set the one of Thumb code (`r7`) and the one
+        // of A32 code (`r11`): the handler expects no other register to be
+        // preserved.
         core::arch::asm!(
             "mov sp, r2",
+            "mov r7, r3",
             "mov r11, r3",
             "bx r4",
             in("r0") payload1,

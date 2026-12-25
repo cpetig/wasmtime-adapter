@@ -837,6 +837,7 @@ impl ABIMachineSpec for AArch64MachineDeps {
     fn gen_clobber_save(
         call_conv: isa::CallConv,
         flags: &settings::Flags,
+        _isa_flags: &Self::F,
         frame_layout: &FrameLayout,
     ) -> SmallVec<[Inst; 16]> {
         let (clobbered_int, clobbered_vec) = frame_layout.clobbered_callee_saves_by_class();
@@ -1090,6 +1091,7 @@ impl ABIMachineSpec for AArch64MachineDeps {
     fn gen_clobber_restore(
         call_conv: isa::CallConv,
         _flags: &settings::Flags,
+        _isa_flags: &Self::F,
         frame_layout: &FrameLayout,
     ) -> SmallVec<[Inst; 16]> {
         let mut insts = SmallVec::new();
@@ -1246,7 +1248,11 @@ impl ABIMachineSpec for AArch64MachineDeps {
         }
     }
 
-    fn get_machine_env(flags: &settings::Flags, _call_conv: isa::CallConv) -> &MachineEnv {
+    fn get_machine_env<'a>(
+        flags: &'a settings::Flags,
+        _isa_flags: &'a Self::F,
+        _call_conv: isa::CallConv,
+    ) -> &'a MachineEnv {
         if flags.enable_pinned_reg() {
             static MACHINE_ENV: MachineEnv = create_reg_env(true);
             &MACHINE_ENV
@@ -1297,6 +1303,7 @@ impl ABIMachineSpec for AArch64MachineDeps {
     fn compute_frame_layout(
         call_conv: isa::CallConv,
         flags: &settings::Flags,
+        _isa_flags: &Self::F,
         sig: &Signature,
         regs: &[Writable<RealReg>],
         function_calls: FunctionCalls,

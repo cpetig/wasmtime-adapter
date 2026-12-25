@@ -8,54 +8,57 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   push {r4, r5, r6, r7, r10, fp, lr}
-;   add fp, sp, #20
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #12
+;   push {r10, fp}
 ;   sub sp, sp, #4
 ; block0:
 ;   mov r4, r1
 ;   orrs r1, r2, r3
 ;   bne 1f ; udf ; 1: ; int_divz
-;   mov r7, r4
-;   mov r1, r7
-;   udivrem64.fast r0, r1, r10, r6, r2, r3
+;   mov r6, r4
+;   mov r1, r6
+;   udivrem64.fast r0, r1, r10, fp, r2, r3
 ;   add sp, sp, #4
-;   pop {r4, r5, r6, r7, r10, fp, pc}
+;   pop {r10, fp}
+;   pop {r4, r5, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r6, r7, sl, fp, lr}
-;   add.w fp, sp, #0x14
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #0xc
+;   push.w {sl, fp}
 ;   sub sp, #4
 ; block1: ; offset 0xa
 ;   mov r4, r1
 ;   orrs.w r1, r2, r3
 ;   bne #0x14
 ;   udf #0 ; trap: int_divz
-;   mov r7, r4
-;   mov r1, r7
+;   mov r6, r4
+;   mov r1, r6
 ;   orrs.w ip, r1, r3
 ;   bne #0x32
 ;   udiv ip, r0, r2
 ;   mls sl, ip, r2, r0
 ;   mov r0, ip
 ;   mov.w r1, #0
-;   mov.w r6, #0
+;   mov.w fp, #0
 ;   b #0x8a
 ;   cmp r3, #0
 ;   blt #0x70
 ;   mov.w sl, #0
-;   mov.w r6, #0
+;   mov.w fp, #0
 ;   mov.w r5, #0x40
 ;   adcs r0, r0
 ;   adcs r1, r1
 ;   adcs.w sl, sl, sl
-;   adc.w r6, r6, r6
+;   adc.w fp, fp, fp
 ;   subs.w r4, sl, r2
-;   sbcs.w ip, r6, r3
+;   sbcs.w ip, fp, r3
 ;   it hs
 ;   movhs sl, r4
 ;   it hs
-;   movhs r6, ip
+;   movhs fp, ip
 ;   sub.w r5, r5, #1
 ;   teq.w r5, #0
 ;   bne #0x42
@@ -65,15 +68,16 @@ block0(v0: i64, v1: i64):
 ;   subs r4, r0, r2
 ;   sbcs.w ip, r1, r3
 ;   mov sl, r0
-;   mov r6, r1
+;   mov fp, r1
 ;   it hs
 ;   movhs sl, r4
 ;   it hs
-;   movhs r6, ip
+;   movhs fp, ip
 ;   mov.w r1, #0
 ;   adc.w r0, r1, r1
 ;   add sp, #4
-;   pop.w {r4, r5, r6, r7, sl, fp, pc}
+;   pop.w {sl, fp}
+;   pop {r4, r5, r6, r7, pc}
 
 function %sdiv_i64(i64, i64) -> i64 {
 block0(v0: i64, v1: i64):
@@ -82,8 +86,9 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   push {r4, r5, r6, r7, r8, r9, r10, fp, lr}
-;   add fp, sp, #28
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #12
+;   push {r8, r9, r10, fp}
 ;   sub sp, sp, #4
 ; block0:
 ;   orrs r5, r2, r3
@@ -106,7 +111,7 @@ block0(v0: i64, v1: i64):
 ;   subs r3, r6, r4
 ;   sbc r6, r2, r4
 ;   mov r2, r5
-;   udivrem64.fast r1, r2, r10, r9, r3, r6
+;   udivrem64.fast r1, r2, fp, r10, r3, r6
 ;   eor r0, r0, r4
 ;   eor r1, r1, r0
 ;   eor r2, r2, r0
@@ -114,12 +119,14 @@ block0(v0: i64, v1: i64):
 ;   sbc r1, r2, r0
 ;   mov r0, r3
 ;   add sp, sp, #4
-;   pop {r4, r5, r6, r7, r8, r9, r10, fp, pc}
+;   pop {r8, r9, r10, fp}
+;   pop {r4, r5, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r6, r7, r8, sb, sl, fp, lr}
-;   add.w fp, sp, #0x1c
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #0xc
+;   push.w {r8, sb, sl, fp}
 ;   sub sp, #4
 ; block1: ; offset 0xa
 ;   orrs.w r5, r2, r3
@@ -147,40 +154,40 @@ block0(v0: i64, v1: i64):
 ;   orrs.w ip, r2, r6
 ;   bne #0x6c
 ;   udiv ip, r1, r3
-;   mls sl, ip, r3, r1
+;   mls fp, ip, r3, r1
 ;   mov r1, ip
 ;   mov.w r2, #0
-;   mov.w sb, #0
-;   b #0xc4
+;   mov.w sl, #0
+;   b #0xc6
 ;   cmp r6, #0
 ;   blt #0xaa
+;   mov.w fp, #0
 ;   mov.w sl, #0
-;   mov.w sb, #0
-;   mov.w r8, #0x40
+;   mov.w sb, #0x40
 ;   adcs r1, r1
 ;   adcs r2, r2
-;   adcs.w sl, sl, sl
-;   adc.w sb, sb, sb
-;   subs.w r7, sl, r3
-;   sbcs.w ip, sb, r6
+;   adcs.w fp, fp, fp
+;   adc.w sl, sl, sl
+;   subs.w r8, fp, r3
+;   sbcs.w ip, sl, r6
 ;   it hs
-;   movhs sl, r7
+;   movhs fp, r8
 ;   it hs
-;   movhs sb, ip
-;   sub.w r8, r8, #1
-;   teq.w r8, #0
+;   movhs sl, ip
+;   sub.w sb, sb, #1
+;   teq.w sb, #0
 ;   bne #0x7c
 ;   adcs r1, r1
 ;   adc.w r2, r2, r2
-;   b #0xc4
-;   subs r7, r1, r3
+;   b #0xc6
+;   subs.w r8, r1, r3
 ;   sbcs.w ip, r2, r6
-;   mov sl, r1
-;   mov sb, r2
+;   mov fp, r1
+;   mov sl, r2
 ;   it hs
-;   movhs sl, r7
+;   movhs fp, r8
 ;   it hs
-;   movhs sb, ip
+;   movhs sl, ip
 ;   mov.w r2, #0
 ;   adc.w r1, r2, r2
 ;   eor.w r0, r0, r4
@@ -190,7 +197,8 @@ block0(v0: i64, v1: i64):
 ;   sbc.w r1, r2, r0
 ;   mov r0, r3
 ;   add sp, #4
-;   pop.w {r4, r5, r6, r7, r8, sb, sl, fp, pc}
+;   pop.w {r8, sb, sl, fp}
+;   pop {r4, r5, r6, r7, pc}
 
 function %srem_i64(i64, i64) -> i64 {
 block0(v0: i64, v1: i64):
@@ -199,8 +207,9 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   push {r4, r5, r6, r7, r8, r9, fp, lr}
-;   add fp, sp, #24
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #12
+;   push {r8, r9, r10}
 ; block0:
 ;   mov r4, r0
 ;   orrs r0, r2, r3
@@ -218,18 +227,20 @@ block0(v0: i64, v1: i64):
 ;   eor r0, r3, r1
 ;   subs r2, r2, r1
 ;   sbc r0, r0, r1
-;   mov r9, r5
-;   udivrem64.fast r4, r9, r7, r1, r2, r0
-;   eor r0, r7, r8
+;   mov r10, r5
+;   udivrem64.fast r4, r10, r9, r1, r2, r0
+;   eor r0, r9, r8
 ;   eor r1, r1, r8
 ;   subs r0, r0, r8
 ;   sbc r1, r1, r8
-;   pop {r4, r5, r6, r7, r8, r9, fp, pc}
+;   pop {r8, r9, r10}
+;   pop {r4, r5, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r6, r7, r8, sb, fp, lr}
-;   add.w fp, sp, #0x18
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #0xc
+;   push.w {r8, sb, sl}
 ; block1: ; offset 0x8
 ;   mov r4, r0
 ;   orrs.w r0, r2, r3
@@ -248,49 +259,50 @@ block0(v0: i64, v1: i64):
 ;   eor.w r0, r3, r1
 ;   subs r2, r2, r1
 ;   sbc.w r0, r0, r1
-;   mov sb, r5
-;   orrs.w ip, sb, r0
+;   mov sl, r5
+;   orrs.w ip, sl, r0
 ;   bne #0x5a
 ;   udiv ip, r4, r2
-;   mls r7, ip, r2, r4
+;   mls sb, ip, r2, r4
 ;   mov r4, ip
-;   mov.w sb, #0
+;   mov.w sl, #0
 ;   mov.w r1, #0
-;   b #0xb0
+;   b #0xb4
 ;   cmp r0, #0
-;   blt #0x96
-;   mov.w r7, #0
+;   blt #0x9a
+;   mov.w sb, #0
 ;   mov.w r1, #0
 ;   mov.w r6, #0x40
 ;   adcs r4, r4
+;   adcs.w sl, sl, sl
 ;   adcs.w sb, sb, sb
-;   adcs r7, r7
 ;   adc.w r1, r1, r1
-;   subs r3, r7, r2
+;   subs.w r3, sb, r2
 ;   sbcs.w ip, r1, r0
 ;   it hs
-;   movhs r7, r3
+;   movhs sb, r3
 ;   it hs
 ;   movhs r1, ip
 ;   sub.w r6, r6, #1
 ;   teq.w r6, #0
 ;   bne #0x6a
 ;   adcs r4, r4
-;   adc.w sb, sb, sb
-;   b #0xb0
+;   adc.w sl, sl, sl
+;   b #0xb4
 ;   subs r3, r4, r2
-;   sbcs.w ip, sb, r0
-;   mov r7, r4
-;   mov r1, sb
+;   sbcs.w ip, sl, r0
+;   mov sb, r4
+;   mov r1, sl
 ;   it hs
-;   movhs r7, r3
+;   movhs sb, r3
 ;   it hs
 ;   movhs r1, ip
-;   mov.w sb, #0
-;   adc.w r4, sb, sb
-;   eor.w r0, r7, r8
+;   mov.w sl, #0
+;   adc.w r4, sl, sl
+;   eor.w r0, sb, r8
 ;   eor.w r1, r1, r8
 ;   subs.w r0, r0, r8
 ;   sbc.w r1, r1, r8
-;   pop.w {r4, r5, r6, r7, r8, sb, fp, pc}
+;   pop.w {r8, sb, sl}
+;   pop {r4, r5, r6, r7, pc}
 

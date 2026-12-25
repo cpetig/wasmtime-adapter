@@ -766,6 +766,7 @@ impl ABIMachineSpec for S390xMachineDeps {
     fn gen_clobber_save(
         call_conv: isa::CallConv,
         flags: &settings::Flags,
+        _isa_flags: &Self::F,
         frame_layout: &FrameLayout,
     ) -> SmallVec<[Inst; 16]> {
         let mut insts = SmallVec::new();
@@ -928,6 +929,7 @@ impl ABIMachineSpec for S390xMachineDeps {
     fn gen_clobber_restore(
         call_conv: isa::CallConv,
         _flags: &settings::Flags,
+        _isa_flags: &Self::F,
         frame_layout: &FrameLayout,
     ) -> SmallVec<[Inst; 16]> {
         let mut insts = SmallVec::new();
@@ -971,7 +973,11 @@ impl ABIMachineSpec for S390xMachineDeps {
         }
     }
 
-    fn get_machine_env(_flags: &settings::Flags, call_conv: isa::CallConv) -> &MachineEnv {
+    fn get_machine_env<'a>(
+        _flags: &'a settings::Flags,
+        _isa_flags: &'a Self::F,
+        call_conv: isa::CallConv,
+    ) -> &'a MachineEnv {
         match call_conv {
             isa::CallConv::Tail => {
                 static TAIL_MACHINE_ENV: MachineEnv = tail_create_machine_env();
@@ -1013,6 +1019,7 @@ impl ABIMachineSpec for S390xMachineDeps {
     fn compute_frame_layout(
         call_conv: isa::CallConv,
         flags: &settings::Flags,
+        _isa_flags: &Self::F,
         _sig: &Signature,
         regs: &[Writable<RealReg>],
         function_calls: FunctionCalls,

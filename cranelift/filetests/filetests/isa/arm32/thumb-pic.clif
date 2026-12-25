@@ -87,25 +87,24 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ; block0:
 ;   load_ext_name_got r3, TestCase(%g)
 ;   blx r3
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
-; block1: ; offset 0x6
-;   nop
+;   push {r7, lr}
+;   mov r7, sp
+; block1: ; offset 0x4
 ;   ldr.w r3, [pc, #4]
-;   b.w #0x14
+;   b.w #0x10
 ;   movs r0, r0 ; reloc_external Arm32GotPCRel %g -8
 ;   movs r0, r0
 ;   add r3, pc
 ;   ldr r3, [r3]
 ;   blx r3
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 

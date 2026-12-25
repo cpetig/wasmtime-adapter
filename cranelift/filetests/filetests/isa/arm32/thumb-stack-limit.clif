@@ -16,8 +16,8 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   ldr ip, [r0, #0]
 ;   ldr ip, [ip, #8]
 ;   add ip, ip, #8
@@ -26,23 +26,23 @@ block0(v0: i32):
 ; block0:
 ;   load_ext_name r0, TestCase(%foo) + 0
 ;   blx r0
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   ldr.w ip, [r0]
 ;   ldr.w ip, [ip, #8]
 ;   add.w ip, ip, #8
 ;   cmp sp, ip
-;   bhs #0x18
+;   bhs #0x16
 ;   udf #0 ; trap: stk_ovf
-; block1: ; offset 0x18
+; block1: ; offset 0x16
 ;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %foo 0
 ;   movt r0, #0
 ;   blx r0
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 
 ;; A big frame: the limit is increased by the frame size first.
 function %trap_big(i32 vmctx) {
@@ -58,8 +58,8 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   ldr ip, [r0, #0]
 ;   ldr ip, [ip, #8]
 ;   add ip, ip, #144
@@ -71,28 +71,28 @@ block0(v0: i32):
 ;   load_ext_name r0, TestCase(%foo) + 0
 ;   blx r0
 ;   add sp, sp, #5000
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   ldr.w ip, [r0]
 ;   ldr.w ip, [ip, #8]
 ;   add.w ip, ip, #0x90
 ;   add.w ip, ip, #0x1300
 ;   cmp sp, ip
-;   bhs #0x1c
+;   bhs #0x1a
 ;   udf #0 ; trap: stk_ovf
 ;   movw ip, #0x1388
 ;   sub.w sp, sp, ip
-; block1: ; offset 0x24
+; block1: ; offset 0x22
 ;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %foo 0
 ;   movt r0, #0
 ;   blx r0
 ;   movw ip, #0x1388
 ;   add.w sp, sp, ip
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 
 ;; With a handler the check precedes the frame setup and tail-calls it.
 function %handler(i32 vmctx) tail {
@@ -112,12 +112,12 @@ block0(v0: i32):
 ;   ldr ip, [ip, #8]
 ;   add ip, ip, #16
 ;   cmp sp, ip ; blo TestCase(%overflow)
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ; block0:
 ;   load_ext_name r0, TestCase(%foo) + 0
 ;   blx r0
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -127,13 +127,13 @@ block0(v0: i32):
 ;   cmp sp, ip
 ;   it lo
 ;   blo.w #0x14 ; reloc_external Call %overflow 0
-;   push.w {fp, lr}
-;   mov fp, sp
-; block1: ; offset 0x1a
+;   push {r7, lr}
+;   mov r7, sp
+; block1: ; offset 0x18
 ;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %foo 0
 ;   movt r0, #0
 ;   blx r0
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 
 function %handler_big(i32 vmctx) tail {
     gv0 = vmctx
@@ -154,14 +154,14 @@ block0(v0: i32):
 ;   add ip, ip, #152
 ;   add ip, ip, #4864
 ;   cmp sp, ip ; blo TestCase(%overflow)
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   sub sp, sp, #5000
 ; block0:
 ;   load_ext_name r0, TestCase(%foo) + 0
 ;   blx r0
 ;   add sp, sp, #5000
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -172,15 +172,15 @@ block0(v0: i32):
 ;   cmp sp, ip
 ;   it lo
 ;   blo.w #0x18 ; reloc_external Call %overflow 0
-;   push.w {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   movw ip, #0x1388
 ;   sub.w sp, sp, ip
-; block1: ; offset 0x26
+; block1: ; offset 0x24
 ;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %foo 0
 ;   movt r0, #0
 ;   blx r0
 ;   movw ip, #0x1388
 ;   add.w sp, sp, ip
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 

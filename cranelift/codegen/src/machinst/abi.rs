@@ -538,6 +538,7 @@ pub trait ABIMachineSpec {
     fn compute_frame_layout(
         call_conv: isa::CallConv,
         flags: &settings::Flags,
+        isa_flags: &Self::F,
         sig: &Signature,
         regs: &[Writable<RealReg>],
         function_calls: FunctionCalls,
@@ -598,6 +599,7 @@ pub trait ABIMachineSpec {
     fn gen_clobber_save(
         call_conv: isa::CallConv,
         flags: &settings::Flags,
+        isa_flags: &Self::F,
         frame_layout: &FrameLayout,
     ) -> SmallVec<[Self::I; 16]>;
 
@@ -608,6 +610,7 @@ pub trait ABIMachineSpec {
     fn gen_clobber_restore(
         call_conv: isa::CallConv,
         flags: &settings::Flags,
+        isa_flags: &Self::F,
         frame_layout: &FrameLayout,
     ) -> SmallVec<[Self::I; 16]>;
 
@@ -630,7 +633,11 @@ pub trait ABIMachineSpec {
     ) -> u32;
 
     /// Get the ABI-dependent MachineEnv for managing register allocation.
-    fn get_machine_env(flags: &settings::Flags, call_conv: isa::CallConv) -> &MachineEnv;
+    fn get_machine_env<'a>(
+        flags: &'a settings::Flags,
+        isa_flags: &'a Self::F,
+        call_conv: isa::CallConv,
+    ) -> &'a MachineEnv;
 
     /// Get all caller-save registers, that is, registers that we expect
     /// not to be saved across a call to a callee with the given ABI.
@@ -1650,7 +1657,7 @@ impl<M: ABIMachineSpec> Callee<M> {
 
     /// Get the ABI-dependent MachineEnv for managing register allocation.
     pub fn machine_env(&self) -> &MachineEnv {
-        M::get_machine_env(&self.flags, self.call_conv)
+        M::get_machine_env(&self.flags, &self.isa_flags, self.call_conv)
     }
 
     /// The offsets of all sized stack slots (not spill slots) for debuginfo purposes.
@@ -2391,6 +2398,7 @@ impl<M: ABIMachineSpec> Callee<M> {
         let frame_layout = M::compute_frame_layout(
             self.call_conv,
             &self.flags,
+            &self.isa_flags,
             self.signature(),
             &clobbered,
             function_calls,
@@ -2512,6 +2520,7 @@ impl<M: ABIMachineSpec> Callee<M> {
         insts.extend(M::gen_clobber_save(
             self.call_conv,
             &self.flags,
+            &self.isa_flags,
             &frame_layout,
         ));
 
@@ -2531,6 +2540,7 @@ impl<M: ABIMachineSpec> Callee<M> {
         insts.extend(M::gen_clobber_restore(
             self.call_conv,
             &self.flags,
+            &self.isa_flags,
             &frame_layout,
         ));
 

@@ -696,6 +696,7 @@ fn emit_return_call_common_sequence<T>(
     let restores = Arm32MachineDeps::gen_clobber_restore(
         info.call_conv,
         &emit_info.shared_flags,
+        &emit_info.isa_flags,
         state.frame_layout(),
     );
     // The restores may use `ip` as a scratch register, and `fp`/`lr` are
@@ -745,7 +746,10 @@ fn emit_return_call_common_sequence<T>(
         }
         // `pop {callee-saved registers pushed with fp, fp, lr}`
         Inst::Pop {
-            reg_list: crate::isa::arm32::abi::frame_record_pop_list(state.frame_layout()),
+            reg_list: crate::isa::arm32::abi::frame_record_pop_list(
+                mode.is_t32(),
+                state.frame_layout(),
+            ),
         }
         .emit(sink, emit_info, state);
     }

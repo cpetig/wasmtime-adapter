@@ -13,7 +13,7 @@ use crate::machinst::{
     compile,
 };
 use crate::result::CodegenResult;
-use crate::settings::{self as shared_settings, Flags};
+use crate::settings::{self as shared_settings, Configurable, Flags};
 use alloc::string::String;
 use alloc::{boxed::Box, vec::Vec};
 use core::fmt;
@@ -34,7 +34,7 @@ pub struct Arm32Backend {
     flags: shared_settings::Flags,
     isa_flags: arm32_settings::Flags,
     /// The instruction set being emitted: Thumb-2 if the `thumb_mode` flag is
-    /// set or the triple is a `thumb*` one, else A32.
+    /// set (which `thumb*` triples imply), else A32.
     mode: asm::Mode,
     /// Whether the hardware integer divide is available: the `has_idiv`
     /// setting, or implied by an M-profile / ARMv8 triple.
@@ -52,8 +52,6 @@ impl Arm32Backend {
         flags: shared_settings::Flags,
         isa_flags: arm32_settings::Flags,
     ) -> Arm32Backend {
-        let thumb = isa_flags.thumb_mode()
-            || matches!(triple.architecture, Architecture::Arm(arm) if arm.is_thumb());
         let has_idiv = isa_flags.has_idiv()
             || matches!(
                 triple.architecture,
@@ -85,15 +83,16 @@ impl Arm32Backend {
                     | ArmArchitecture::Thumbv8mBase
             )
         );
+        let mode = if isa_flags.thumb_mode() {
+            asm::Mode::T32
+        } else {
+            asm::Mode::A32
+        };
         Arm32Backend {
             triple,
             flags,
             isa_flags,
-            mode: if thumb {
-                asm::Mode::T32
-            } else {
-                asm::Mode::A32
-            },
+            mode,
             has_idiv,
             has_dsp,
         }
@@ -333,7 +332,12 @@ fn isa_constructor(
     shared_flags: Flags,
     builder: &shared_settings::Builder,
 ) -> CodegenResult<OwnedTargetIsa> {
-    let isa_flags = arm32_settings::Flags::new(&shared_flags, builder);
+    // Thumb triples imply `thumb_mode`, which the ABI code relies on.
+    let mut builder = builder.clone();
+    if matches!(triple.architecture, Architecture::Arm(arm) if arm.is_thumb()) {
+        builder.enable("thumb_mode").unwrap();
+    }
+    let isa_flags = arm32_settings::Flags::new(&shared_flags, &builder);
     let backend = Arm32Backend::new_with_flags(triple, shared_flags, isa_flags);
     Ok(backend.wrapped())
 }

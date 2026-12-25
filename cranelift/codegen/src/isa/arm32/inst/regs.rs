@@ -5,7 +5,8 @@
 //!
 //! * r0-r3   : argument / caller-saved (scratch)
 //! * r4-r10  : callee-saved
-//! * r11 (fp): frame pointer
+//! * r11 (fp): frame pointer (A32); in Thumb code, r7 is the frame pointer and
+//!   r11 is an ordinary callee-saved register
 //! * r12 (ip): intra-procedure scratch / spill temporary (reserved)
 //! * r13 (sp): stack pointer
 //! * r14 (lr): link register
@@ -60,16 +61,23 @@ pub fn writable_xreg(enc: u8) -> Writable<Reg> {
     Writable::from_reg(xreg(enc))
 }
 
-/// Frame pointer (r11).
+/// The number of the frame pointer: r11, or r7 in Thumb code, where the 16-bit
+/// `push` and `pop` only take r0-r7 (and `lr`/`pc`).
 #[inline]
-pub fn fp_reg() -> Reg {
-    xreg(11)
+pub const fn fp_enc(thumb: bool) -> u8 {
+    if thumb { 7 } else { 11 }
+}
+
+/// Frame pointer (see [`fp_enc`]).
+#[inline]
+pub fn fp_reg(thumb: bool) -> Reg {
+    xreg(fp_enc(thumb))
 }
 
 /// Writable frame pointer.
 #[inline]
-pub fn writable_fp_reg() -> Writable<Reg> {
-    Writable::from_reg(fp_reg())
+pub fn writable_fp_reg(thumb: bool) -> Writable<Reg> {
+    Writable::from_reg(fp_reg(thumb))
 }
 
 /// Intra-procedure-call scratch register (r12), used as the spill temporary.
@@ -124,7 +132,8 @@ pub fn pc_reg() -> Reg {
     xreg(15)
 }
 
-/// Pretty-print a register with its AAPCS / VFP name.
+/// Pretty-print a register with its AAPCS / VFP name. As in assembly language,
+/// `fp` is r11, also in Thumb code, whose frame pointer is r7.
 pub fn reg_name(reg: Reg) -> alloc::string::String {
     use alloc::string::ToString;
     match reg.to_real_reg() {
@@ -145,11 +154,16 @@ pub fn reg_name(reg: Reg) -> alloc::string::String {
 
 /// Build the register environment describing which registers the allocator may
 /// use, in preference order.
-pub const fn create_reg_environment() -> MachineEnv {
+pub const fn create_reg_environment(thumb: bool) -> MachineEnv {
     // Preferred registers are the caller-saved (scratch) registers; the
     // allocator reaches for these first since they need no save/restore.
     let preferred_int = preg_set(RegClass::Int, &[0, 1, 2, 3]);
-    let non_preferred_int = preg_set(RegClass::Int, &[4, 5, 6, 7, 8, 9, 10]);
+    // The callee-saved registers without the frame pointer.
+    let non_preferred_int = if thumb {
+        preg_set(RegClass::Int, &[4, 5, 6, 8, 9, 10, 11])
+    } else {
+        preg_set(RegClass::Int, &[4, 5, 6, 7, 8, 9, 10])
+    };
     // AAPCS: D0-D7 are caller-saved, D8-D15 callee-saved.
     let preferred_float = preg_set(RegClass::Float, &[0, 1, 2, 3, 4, 5, 6, 7]);
     let non_preferred_float = preg_set(RegClass::Float, &[8, 9, 10, 11, 12, 13, 14, 15]);
