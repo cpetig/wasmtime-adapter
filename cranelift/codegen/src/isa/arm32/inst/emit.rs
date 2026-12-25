@@ -812,6 +812,7 @@ impl MachInstEmit for Inst {
         }
         match self {
             Inst::Nop0 | Inst::DummyUse { .. } => {}
+            Inst::Unwind { inst } => sink.add_unwind(inst.clone()),
             Inst::Nop4 => put(sink, mode, asm::dp::Nop),
             Inst::Ret => put(sink, mode, asm::branch::Bx { rm: Gpr::LR }),
 

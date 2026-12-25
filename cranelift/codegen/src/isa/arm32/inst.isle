@@ -206,6 +206,9 @@
     ;; A use of `reg` that emits no code, to keep a value alive.
     (DummyUse (reg Reg))
 
+    ;; An unwind pseudo-instruction.
+    (Unwind (inst UnwindInst))
+
     ;; Load an arbitrary 32-bit constant into `rd` via `movw` + `movt`.
     (MovImm (rd WritableReg) (imm u64))
     ;; `mov rd, #imm` with a data-processing immediate (the plain value, which

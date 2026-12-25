@@ -225,11 +225,20 @@ impl TargetIsa for Arm32Backend {
     #[cfg(feature = "unwind")]
     fn emit_unwind_info(
         &self,
-        _result: &crate::machinst::CompiledCode,
-        _kind: crate::isa::unwind::UnwindInfoKind,
+        result: &crate::machinst::CompiledCode,
+        kind: crate::isa::unwind::UnwindInfoKind,
     ) -> CodegenResult<Option<crate::isa::unwind::UnwindInfo>> {
-        // Unwind info is not yet emitted for arm32.
-        Ok(None)
+        use crate::isa::unwind::{UnwindInfo, UnwindInfoKind, arm_ehabi};
+        Ok(match kind {
+            UnwindInfoKind::ArmEhabi => {
+                let fp = inst::regs::fp_enc(self.isa_flags.thumb_mode());
+                Some(UnwindInfo::ArmEhabi(
+                    arm_ehabi::create_unwind_info_from_insts(&result.buffer.unwind_info, fp),
+                ))
+            }
+            // There is no DWARF unwind info for arm32 yet.
+            _ => None,
+        })
     }
 
     fn text_section_builder(&self, num_funcs: usize) -> Box<dyn TextSectionBuilder> {

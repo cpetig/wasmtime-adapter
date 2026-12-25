@@ -6,6 +6,9 @@ use crate::machinst::RealReg;
 use serde_derive::{Deserialize, Serialize};
 
 #[cfg(feature = "unwind")]
+pub mod arm_ehabi;
+
+#[cfg(feature = "unwind")]
 pub mod systemv;
 
 #[cfg(feature = "unwind")]
@@ -30,6 +33,9 @@ pub enum UnwindInfoKind {
     /// Windows X64 Unwind info
     #[cfg(feature = "unwind")]
     Windows,
+    /// Unwind info of the Arm Exception Handling ABI (32-bit Arm only).
+    #[cfg(feature = "unwind")]
+    ArmEhabi,
 }
 
 /// Represents unwind information for a single function.
@@ -46,6 +52,9 @@ pub enum UnwindInfo {
     /// Windows Arm64 ABI unwind information.
     #[cfg(feature = "unwind")]
     WindowsArm64(winarm64::UnwindInfo),
+    /// Arm Exception Handling ABI unwind information.
+    #[cfg(feature = "unwind")]
+    ArmEhabi(arm_ehabi::UnwindInfo),
 }
 
 /// Unwind pseudoinstruction used in VCode backends: represents that

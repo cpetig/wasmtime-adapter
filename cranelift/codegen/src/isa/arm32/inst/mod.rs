@@ -72,7 +72,8 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
         | Inst::Push { .. }
         | Inst::Pop { .. }
         | Inst::FpuPush { .. }
-        | Inst::FpuPop { .. } => {}
+        | Inst::FpuPop { .. }
+        | Inst::Unwind { .. } => {}
         Inst::DummyUse { reg } => collector.reg_use(reg),
 
         Inst::BrTable { index, tmp, .. } => {
@@ -738,6 +739,7 @@ impl Inst {
             Inst::Nop0 => "nop-zero-len".to_string(),
             Inst::Nop4 => "nop".to_string(),
             Inst::DummyUse { reg } => alloc::format!("dummy_use {}", r(*reg)),
+            Inst::Unwind { inst } => alloc::format!("unwind {inst:?}"),
             Inst::Ret => "bx lr".to_string(),
             Inst::MovImm { rd, imm } => {
                 let rd = r(rd.to_reg());
