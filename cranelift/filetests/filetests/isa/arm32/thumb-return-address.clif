@@ -10,19 +10,19 @@ block0:
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ; block0:
-;   ldr r0, [fp, #4]
+;   ldr r0, [r7, #4]
 ;   bic r0, r0, #1
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
-; block1: ; offset 0x6
-;   ldr.w r0, [fp, #4]
+;   push {r7, lr}
+;   mov r7, sp
+; block1: ; offset 0x4
+;   ldr r0, [r7, #4]
 ;   bic r0, r0, #1
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 

@@ -44,34 +44,37 @@ block0(v0: i32, v1: i32, v2: i64, v3: i64):
 }
 
 ; VCode:
-;   push {r4, r5, r6, r7, fp, lr}
-;   add fp, sp, #16
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #12
+;   push {r8}
 ; block0:
 ;   mov r6, r0
-;   mov r7, r1
+;   mov r8, r1
 ;   ldr r1, [incoming_arg, #8]
 ;   ldr r0, [incoming_arg, #4]
 ;   mov r5, #3
 ;   mov r4, #0
-;   cmp r6, r7
+;   cmp r6, r8
 ;   mov r6, r1; moveq r6, r5
 ;   mov r1, r0; moveq r1, r4
 ;   adds r0, r6, r2
 ;   adc r1, r1, r3
-;   pop {r4, r5, r6, r7, fp, pc}
+;   pop {r8}
+;   pop {r4, r5, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r6, r7, fp, lr}
-;   add.w fp, sp, #0x10
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #0xc
+;   str r8, [sp, #-0x4]!
 ; block1: ; offset 0x8
 ;   mov r6, r0
-;   mov r7, r1
+;   mov r8, r1
 ;   ldr r1, [sp, #0x18]
 ;   ldr r0, [sp, #0x1c]
 ;   movs r5, #3
 ;   movs r4, #0
-;   cmp r6, r7
+;   cmp r6, r8
 ;   mov r6, r1
 ;   it eq
 ;   moveq r6, r5
@@ -80,7 +83,8 @@ block0(v0: i32, v1: i32, v2: i64, v3: i64):
 ;   moveq r1, r4
 ;   adds r0, r6, r2
 ;   adc.w r1, r1, r3
-;   pop.w {r4, r5, r6, r7, fp, pc}
+;   ldr r8, [sp], #4
+;   pop {r4, r5, r6, r7, pc}
 
 function %flag_then_arith(i32, i32) -> i32, i32 {
 block0(v0: i32, v1: i32):
@@ -97,8 +101,9 @@ block0(v0: i32, v1: i32):
 }
 
 ; VCode:
-;   push {r8, r9, fp, lr}
-;   add fp, sp, #8
+;   push {r7, lr}
+;   mov r7, sp
+;   push {r8, r9}
 ; block0:
 ;   add r3, r0, #1
 ;   lsl r8, r1, #2
@@ -109,12 +114,14 @@ block0(v0: i32, v1: i32):
 ;   cmp r0, r1
 ;   mov r1, r3; movlt r1, r9
 ;   mov r0, r2
-;   pop {r8, r9, fp, pc}
+;   pop {r8, r9}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r8, sb, fp, lr}
-;   add.w fp, sp, #8
+;   push {r7, lr}
+;   mov r7, sp
+;   push.w {r8, sb}
 ; block1: ; offset 0x8
 ;   adds r3, r0, #1
 ;   lsl.w r8, r1, #2
@@ -129,7 +136,8 @@ block0(v0: i32, v1: i32):
 ;   it lt
 ;   movlt r1, sb
 ;   mov r0, r2
-;   pop.w {r8, sb, fp, pc}
+;   pop.w {r8, sb}
+;   pop {r7, pc}
 
 function %br(i32, i32) -> i32 {
 block0(v0: i32, v1: i32):
@@ -192,8 +200,8 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   push {r4, fp, lr}
-;   add fp, sp, #4
+;   push {r4, r7, lr}
+;   add r7, sp, #4
 ;   sub sp, sp, #4
 ; block0:
 ;   cmp r0, #200
@@ -213,14 +221,14 @@ block0(v0: i32):
 ;   orr r0, r3, r0
 ;   orr r0, r1, r0
 ;   add sp, sp, #4
-;   pop {r4, fp, pc}
+;   pop {r4, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, fp, lr}
-;   add.w fp, sp, #4
+;   push {r4, r7, lr}
+;   add r7, sp, #4
 ;   sub sp, #4
-; block1: ; offset 0xa
+; block1: ; offset 0x6
 ;   cmp r0, #0xc8
 ;   ite lo
 ;   movlo r1, #1
@@ -247,5 +255,5 @@ block0(v0: i32):
 ;   orr.w r0, r3, r0
 ;   orr.w r0, r1, r0
 ;   add sp, #4
-;   pop.w {r4, fp, pc}
+;   pop {r4, r7, pc}
 

@@ -281,7 +281,7 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             collector.reg_fixed_def(rd_hi, xreg(1));
             collector.reg_fixed_def(tmp_new_lo, xreg(2));
             collector.reg_fixed_def(tmp_new_hi, xreg(3));
-            collector.reg_fixed_def(tmp_res, xreg(7));
+            collector.reg_fixed_def(tmp_res, xreg(8));
         }
         Inst::AtomicCas64 {
             rd_lo,
@@ -300,7 +300,7 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             collector.reg_fixed_use(new_hi, xreg(3));
             collector.reg_fixed_def(rd_lo, xreg(0));
             collector.reg_fixed_def(rd_hi, xreg(1));
-            collector.reg_fixed_def(tmp_res, xreg(7));
+            collector.reg_fixed_def(tmp_res, xreg(8));
         }
         Inst::AtomicLoad64 { rd_lo, rd_hi, addr } => {
             collector.reg_fixed_use(addr, xreg(4));
@@ -320,7 +320,7 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             collector.reg_fixed_use(src_hi, xreg(3));
             collector.reg_fixed_def(scratch_lo, xreg(0));
             collector.reg_fixed_def(scratch_hi, xreg(1));
-            collector.reg_fixed_def(tmp_res, xreg(7));
+            collector.reg_fixed_def(tmp_res, xreg(8));
         }
 
         Inst::FpuRRR { rd, rn, rm, .. } => {

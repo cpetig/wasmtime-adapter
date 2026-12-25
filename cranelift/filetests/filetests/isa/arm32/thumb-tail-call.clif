@@ -9,25 +9,25 @@ block0(v0: i32, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ; block0:
 ;   ldr r0, [incoming_arg, #8]
 ;   ldr r2, [incoming_arg, #4]
 ;   add r0, r0, r2
-;   pop {fp, lr}
+;   pop {r7, lr}
 ;   add sp, sp, #8
 ;   bx lr
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
-; block1: ; offset 0x6
+;   push {r7, lr}
+;   mov r7, sp
+; block1: ; offset 0x4
 ;   ldr r0, [sp, #8]
 ;   ldr r2, [sp, #0xc]
 ;   add r0, r2
-;   pop.w {fp, lr}
+;   pop.w {r7, lr}
 ;   add sp, #8
 ;   bx lr
 
@@ -39,8 +39,8 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   sub sp, sp, #8
 ; block0:
 ;   str r0, [sp, #0]
@@ -50,23 +50,23 @@ block0(v0: i32):
 ;   mov r2, r3
 ;   bl %callee_stack
 ;   add sp, sp, #8
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   sub sp, #8
-; block1: ; offset 0x8
+; block1: ; offset 0x6
 ;   str r0, [sp]
 ;   str r0, [sp, #4]
 ;   mov r3, r0
 ;   mov r1, r3
 ;   mov r2, r3
-;   bl #0x16 ; reloc_external Call %callee_stack 0
+;   bl #0x14 ; reloc_external Call %callee_stack 0
 ;   sub sp, #8
 ;   add sp, #8
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 
 function %call_stack_f64(i32, f64) -> f64 tail {
     fn0 = colocated %callee_f64(i32, i32, i32, i32, i32, f64, f64) -> f64 tail
@@ -76,8 +76,8 @@ block0(v0: i32, v1: f64):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   sub sp, sp, #8
 ; block0:
 ;   str r0, [sp, #0]
@@ -87,21 +87,21 @@ block0(v0: i32, v1: f64):
 ;   mov r2, r3
 ;   bl %callee_f64
 ;   add sp, sp, #8
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   sub sp, #8
-; block1: ; offset 0x8
+; block1: ; offset 0x6
 ;   str r0, [sp]
 ;   mov r3, r0
 ;   vmov.f64 d1, d0
 ;   mov r1, r3
 ;   mov r2, r3
-;   bl #0x18 ; reloc_external Call %callee_f64 0
+;   bl #0x16 ; reloc_external Call %callee_f64 0
 ;   sub sp, #8
 ;   add sp, #8
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 

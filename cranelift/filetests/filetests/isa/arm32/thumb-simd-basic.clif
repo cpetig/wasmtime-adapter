@@ -56,8 +56,9 @@ block0(v0: i32, v1: i32):
 }
 
 ; VCode:
-;   push {r9, fp, lr}
-;   add fp, sp, #4
+;   push {r7, lr}
+;   mov r7, sp
+;   push {r9}
 ;   sub sp, sp, #4
 ; block0:
 ;   ldr r2, [r0, #16]
@@ -73,12 +74,14 @@ block0(v0: i32, v1: i32):
 ;   str r2, [r1, #8]
 ;   str r0, [r1, #12]
 ;   add sp, sp, #4
-;   pop {r9, fp, pc}
+;   pop {r9}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {sb, fp, lr}
-;   add.w fp, sp, #4
+;   push {r7, lr}
+;   mov r7, sp
+;   str sb, [sp, #-0x4]!
 ;   sub sp, #4
 ; block1: ; offset 0xa
 ;   ldr r2, [r0, #0x10]
@@ -94,7 +97,8 @@ block0(v0: i32, v1: i32):
 ;   str r2, [r1, #8]
 ;   str r0, [r1, #0xc]
 ;   add sp, #4
-;   pop.w {sb, fp, pc}
+;   ldr sb, [sp], #4
+;   pop {r7, pc}
 
 function %bitcast(i32x4) -> i8x16 {
 block0(v0: i32x4):
@@ -254,8 +258,8 @@ block0(v0: i8x16, v1: f32, v2: i8x16):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ; block0:
 ;   load_ext_name r0, TestCase(%callee) + 0
 ;   vmov.f64 d5, d1
@@ -265,13 +269,13 @@ block0(v0: i8x16, v1: f32, v2: i8x16):
 ;   vmov.f64 d0, d3
 ;   vmov.f64 d3, d5
 ;   blx r0
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
-; block1: ; offset 0x6
+;   push {r7, lr}
+;   mov r7, sp
+; block1: ; offset 0x4
 ;   movw r0, #0 ; reloc_external Arm32ThumbAbsAddr %callee 0
 ;   movt r0, #0
 ;   vmov.f32 s10, s2
@@ -287,7 +291,7 @@ block0(v0: i8x16, v1: f32, v2: i8x16):
 ;   vmov.f32 s6, s10
 ;   vmov.f32 s7, s11
 ;   blx r0
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 
 function %extract_u8(i8x16) -> i32 {
 block0(v0: i8x16):
@@ -969,8 +973,8 @@ block0(v0: i8x16, v1: i8x16):
 }
 
 ; VCode:
-;   push {r4, r5, fp, lr}
-;   add fp, sp, #8
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
 ; block0:
 ;   mvn r0, #0
 ;   mov r1, #0
@@ -992,13 +996,13 @@ block0(v0: i8x16, v1: i8x16):
 ;   usub8 r2, r1, r2
 ;   sel r0, r0, r1
 ;   vmov d1, r3, r0
-;   pop {r4, r5, fp, pc}
+;   pop {r4, r5, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, fp, lr}
-;   add.w fp, sp, #8
-; block1: ; offset 0x8
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+; block1: ; offset 0x4
 ;   mvn r0, #0
 ;   movs r1, #0
 ;   vmov r3, r2, d0
@@ -1019,7 +1023,7 @@ block0(v0: i8x16, v1: i8x16):
 ;   usub8 r2, r1, r2
 ;   sel r0, r0, r1
 ;   vmov d1, r3, r0
-;   pop.w {r4, r5, fp, pc}
+;   pop {r4, r5, r7, pc}
 
 function %icmp_sgt_i16x8(i16x8, i16x8) -> i16x8 {
 block0(v0: i16x8, v1: i16x8):
@@ -1028,8 +1032,8 @@ block0(v0: i16x8, v1: i16x8):
 }
 
 ; VCode:
-;   push {r4, r5, fp, lr}
-;   add fp, sp, #8
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
 ; block0:
 ;   mvn r0, #0
 ;   mov r1, #0
@@ -1047,13 +1051,13 @@ block0(v0: i16x8, v1: i16x8):
 ;   ssub16 r2, r4, r2
 ;   sel r0, r1, r0
 ;   vmov d1, r3, r0
-;   pop {r4, r5, fp, pc}
+;   pop {r4, r5, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, fp, lr}
-;   add.w fp, sp, #8
-; block1: ; offset 0x8
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+; block1: ; offset 0x4
 ;   mvn r0, #0
 ;   movs r1, #0
 ;   vmov r3, r2, d0
@@ -1070,7 +1074,7 @@ block0(v0: i16x8, v1: i16x8):
 ;   ssub16 r2, r4, r2
 ;   sel r0, r1, r0
 ;   vmov d1, r3, r0
-;   pop.w {r4, r5, fp, pc}
+;   pop {r4, r5, r7, pc}
 
 function %icmp_ult_i32x4(i32x4, i32x4) -> i32x4 {
 block0(v0: i32x4, v1: i32x4):
@@ -1079,8 +1083,8 @@ block0(v0: i32x4, v1: i32x4):
 }
 
 ; VCode:
-;   push {r4, r5, fp, lr}
-;   add fp, sp, #8
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
 ; block0:
 ;   mvn r0, #0
 ;   mov r1, #0
@@ -1098,13 +1102,13 @@ block0(v0: i32x4, v1: i32x4):
 ;   cmp r2, r4
 ;   mov r2, r1; movlo r2, r0
 ;   vmov d1, r3, r2
-;   pop {r4, r5, fp, pc}
+;   pop {r4, r5, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, fp, lr}
-;   add.w fp, sp, #8
-; block1: ; offset 0x8
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+; block1: ; offset 0x4
 ;   mvn r0, #0
 ;   movs r1, #0
 ;   vmov r3, r2, d0
@@ -1129,7 +1133,7 @@ block0(v0: i32x4, v1: i32x4):
 ;   it lo
 ;   movlo r2, r0
 ;   vmov d1, r3, r2
-;   pop.w {r4, r5, fp, pc}
+;   pop {r4, r5, r7, pc}
 
 function %icmp_slt_i64x2(i64x2, i64x2) -> i64x2 {
 block0(v0: i64x2, v1: i64x2):
@@ -1138,8 +1142,9 @@ block0(v0: i64x2, v1: i64x2):
 }
 
 ; VCode:
-;   push {r4, r5, r9, fp, lr}
-;   add fp, sp, #12
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+;   push {r9}
 ;   sub sp, sp, #4
 ; block0:
 ;   mvn r0, #0
@@ -1157,12 +1162,14 @@ block0(v0: i64x2, v1: i64x2):
 ;   mov r2, r1; movlt r2, r0
 ;   vmov d1, r2, r2
 ;   add sp, sp, #4
-;   pop {r4, r5, r9, fp, pc}
+;   pop {r9}
+;   pop {r4, r5, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, sb, fp, lr}
-;   add.w fp, sp, #0xc
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+;   str sb, [sp, #-0x4]!
 ;   sub sp, #4
 ; block1: ; offset 0xa
 ;   mvn r0, #0
@@ -1184,7 +1191,8 @@ block0(v0: i64x2, v1: i64x2):
 ;   movlt r2, r0
 ;   vmov d1, r2, r2
 ;   add sp, #4
-;   pop.w {r4, r5, sb, fp, pc}
+;   ldr sb, [sp], #4
+;   pop {r4, r5, r7, pc}
 
 function %umin_i8x16(i8x16, i8x16) -> i8x16 {
 block0(v0: i8x16, v1: i8x16):
@@ -1193,13 +1201,13 @@ block0(v0: i8x16, v1: i8x16):
 }
 
 ; VCode:
-;   push {r4, fp, lr}
-;   add fp, sp, #4
-;   sub sp, sp, #4
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   push {fp}
 ; block0:
 ;   vmov r2, r0, d0
 ;   vmov r3, r1, d2
-;   usub8 r4, r2, r3
+;   usub8 fp, r2, r3
 ;   sel r2, r3, r2
 ;   usub8 r3, r0, r1
 ;   sel r0, r1, r0
@@ -1211,18 +1219,18 @@ block0(v0: i8x16, v1: i8x16):
 ;   usub8 r3, r0, r1
 ;   sel r0, r1, r0
 ;   vmov d1, r2, r0
-;   add sp, sp, #4
-;   pop {r4, fp, pc}
+;   pop {fp}
+;   pop {r4, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, fp, lr}
-;   add.w fp, sp, #4
-;   sub sp, #4
-; block1: ; offset 0xa
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   str fp, [sp, #-0x4]!
+; block1: ; offset 0x8
 ;   vmov r2, r0, d0
 ;   vmov r3, r1, d2
-;   usub8 r4, r2, r3
+;   usub8 fp, r2, r3
 ;   sel r2, r3, r2
 ;   usub8 r3, r0, r1
 ;   sel r0, r1, r0
@@ -1234,8 +1242,8 @@ block0(v0: i8x16, v1: i8x16):
 ;   usub8 r3, r0, r1
 ;   sel r0, r1, r0
 ;   vmov d1, r2, r0
-;   add sp, #4
-;   pop.w {r4, fp, pc}
+;   ldr fp, [sp], #4
+;   pop {r4, r7, pc}
 
 function %smax_i32x4(i32x4, i32x4) -> i32x4 {
 block0(v0: i32x4, v1: i32x4):
@@ -1244,8 +1252,9 @@ block0(v0: i32x4, v1: i32x4):
 }
 
 ; VCode:
-;   push {r4, r8, fp, lr}
-;   add fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   push {r8}
 ; block0:
 ;   vmov r3, r0, d0
 ;   vmov r8, r1, d2
@@ -1261,12 +1270,14 @@ block0(v0: i32x4, v1: i32x4):
 ;   cmp r0, r1
 ;   mov r3, r1; movgt r3, r0
 ;   vmov d1, r2, r3
-;   pop {r4, r8, fp, pc}
+;   pop {r8}
+;   pop {r4, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r8, fp, lr}
-;   add.w fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   str r8, [sp, #-0x4]!
 ; block1: ; offset 0x8
 ;   vmov r3, r0, d0
 ;   vmov r8, r1, d2
@@ -1290,7 +1301,8 @@ block0(v0: i32x4, v1: i32x4):
 ;   it gt
 ;   movgt r3, r0
 ;   vmov d1, r2, r3
-;   pop.w {r4, r8, fp, pc}
+;   ldr r8, [sp], #4
+;   pop {r4, r7, pc}
 
 function %uadd_sat_i16x8(i16x8, i16x8) -> i16x8 {
 block0(v0: i16x8, v1: i16x8):
@@ -1363,8 +1375,9 @@ block0(v0: i8x16):
 }
 
 ; VCode:
-;   push {r4, r5, r8, r10, fp, lr}
-;   add fp, sp, #16
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+;   push {r8, r10}
 ; block0:
 ;   mvn r3, #0
 ;   mov r0, #0
@@ -1383,12 +1396,14 @@ block0(v0: i8x16):
 ;   and r0, r1, r0
 ;   cmp r0, r3
 ;   mov r0, #0; moveq r0, #1
-;   pop {r4, r5, r8, r10, fp, pc}
+;   pop {r8, r10}
+;   pop {r4, r5, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r8, sl, fp, lr}
-;   add.w fp, sp, #0x10
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+;   push.w {r8, sl}
 ; block1: ; offset 0x8
 ;   mvn r3, #0
 ;   movs r0, #0
@@ -1409,8 +1424,8 @@ block0(v0: i8x16):
 ;   ite eq
 ;   moveq r0, #1
 ;   movne r0, #0
-;   pop.w {r4, r5, r8, sl, fp, pc}
-
+;   pop.w {r8, sl}
+;   pop {r4, r5, r7, pc}
 
 function %bnot(i8x16) -> i8x16 {
 block0(v0: i8x16):
@@ -1484,8 +1499,9 @@ block0(v0: i8x16, v1: i8x16, v2: i8x16):
 }
 
 ; VCode:
-;   push {r4, r5, r10, fp, lr}
-;   add fp, sp, #12
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+;   push {r10}
 ;   sub sp, sp, #4
 ; block0:
 ;   vmov r3, r0, d0
@@ -1509,12 +1525,14 @@ block0(v0: i8x16, v1: i8x16, v2: i8x16):
 ;   eor r0, r1, r0
 ;   vmov d1, r3, r0
 ;   add sp, sp, #4
-;   pop {r4, r5, r10, fp, pc}
+;   pop {r10}
+;   pop {r4, r5, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, sl, fp, lr}
-;   add.w fp, sp, #0xc
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+;   str sl, [sp, #-0x4]!
 ;   sub sp, #4
 ; block1: ; offset 0xa
 ;   vmov r3, r0, d0
@@ -1538,7 +1556,8 @@ block0(v0: i8x16, v1: i8x16, v2: i8x16):
 ;   eors r0, r1
 ;   vmov d1, r3, r0
 ;   add sp, #4
-;   pop.w {r4, r5, sl, fp, pc}
+;   ldr sl, [sp], #4
+;   pop {r4, r5, r7, pc}
 
 function %select(i32, i8x16, i8x16) -> i8x16 {
 block0(v0: i32, v1: i8x16, v2: i8x16):
@@ -1586,8 +1605,8 @@ block0(v0: i8x16):
 }
 
 ; VCode:
-;   push {r4, r6, fp, lr}
-;   add fp, sp, #8
+;   push {r4, r6, r7, lr}
+;   add r7, sp, #8
 ; block0:
 ;   vmov r0, r4, d0
 ;   vmov r6, r1, d1
@@ -1608,13 +1627,13 @@ block0(v0: i8x16):
 ;   mul r1, r1, r2
 ;   lsr r1, r1, #28
 ;   bfi r0, r1, #12, #4
-;   pop {r4, r6, fp, pc}
+;   pop {r4, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r6, fp, lr}
-;   add.w fp, sp, #8
-; block1: ; offset 0x8
+;   push {r4, r6, r7, lr}
+;   add r7, sp, #8
+; block1: ; offset 0x4
 ;   vmov r0, r4, d0
 ;   vmov r6, r1, d1
 ;   mov.w r3, #-0x7f7f7f80
@@ -1635,7 +1654,7 @@ block0(v0: i8x16):
 ;   muls r1, r2, r1
 ;   lsrs r1, r1, #0x1c
 ;   bfi r0, r1, #0xc, #4
-;   pop.w {r4, r6, fp, pc}
+;   pop {r4, r6, r7, pc}
 
 function %vhigh_bits_i64x2(i64x2) -> i32 {
 block0(v0: i64x2):
@@ -1669,8 +1688,9 @@ block0(v0: i16x8, v1: i16x8):
 }
 
 ; VCode:
-;   push {r4, r8, fp, lr}
-;   add fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   push {r8}
 ; block0:
 ;   vmov r2, r0, d0
 ;   vmov r8, r1, d2
@@ -1690,12 +1710,14 @@ block0(v0: i16x8, v1: i16x8):
 ;   smultt r0, r0, r1
 ;   pkhbt r0, r3, r0, lsl #16
 ;   vmov d1, r2, r0
-;   pop {r4, r8, fp, pc}
+;   pop {r8}
+;   pop {r4, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r8, fp, lr}
-;   add.w fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   str r8, [sp, #-0x4]!
 ; block1: ; offset 0x8
 ;   vmov r2, r0, d0
 ;   vmov r8, r1, d2
@@ -1715,7 +1737,8 @@ block0(v0: i16x8, v1: i16x8):
 ;   smultt r0, r0, r1
 ;   pkhbt r0, r3, r0, lsl #0x10
 ;   vmov d1, r2, r0
-;   pop.w {r4, r8, fp, pc}
+;   ldr r8, [sp], #4
+;   pop {r4, r7, pc}
 
 function %imul_i32x4(i32x4, i32x4) -> i32x4 {
 block0(v0: i32x4, v1: i32x4):
@@ -1760,8 +1783,9 @@ block0(v0: i16x8, v1: i16x8):
 }
 
 ; VCode:
-;   push {r4, r8, fp, lr}
-;   add fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   push {r8}
 ; block0:
 ;   vmov r3, r0, d0
 ;   vmov r8, r2, d2
@@ -1771,12 +1795,14 @@ block0(v0: i16x8, v1: i16x8):
 ;   smultt r0, r0, r2
 ;   vmov d0, r1, r4
 ;   vmov d1, r3, r0
-;   pop {r4, r8, fp, pc}
+;   pop {r8}
+;   pop {r4, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r8, fp, lr}
-;   add.w fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   str r8, [sp, #-0x4]!
 ; block1: ; offset 0x8
 ;   vmov r3, r0, d0
 ;   vmov r8, r2, d2
@@ -1786,7 +1812,8 @@ block0(v0: i16x8, v1: i16x8):
 ;   smultt r0, r0, r2
 ;   vmov d0, r1, r4
 ;   vmov d1, r3, r0
-;   pop.w {r4, r8, fp, pc}
+;   ldr r8, [sp], #4
+;   pop {r4, r7, pc}
 
 function %extmul_high_i32x4_u(i32x4, i32x4) -> i64x2 {
 block0(v0: i32x4, v1: i32x4):
@@ -1823,8 +1850,8 @@ block0(v0: i8x16):
 }
 
 ; VCode:
-;   push {r4, fp, lr}
-;   add fp, sp, #4
+;   push {r4, r7, lr}
+;   add r7, sp, #4
 ;   sub sp, sp, #4
 ; block0:
 ;   vmov r3, r1, d0
@@ -1839,14 +1866,14 @@ block0(v0: i8x16):
 ;   vmov d0, r0, r2
 ;   vmov d1, r1, r3
 ;   add sp, sp, #4
-;   pop {r4, fp, pc}
+;   pop {r4, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, fp, lr}
-;   add.w fp, sp, #4
+;   push {r4, r7, lr}
+;   add r7, sp, #4
 ;   sub sp, #4
-; block1: ; offset 0xa
+; block1: ; offset 0x6
 ;   vmov r3, r1, d0
 ;   sxtb16 r2, r3
 ;   sxtb16 r3, r3, ror #8
@@ -1859,7 +1886,7 @@ block0(v0: i8x16):
 ;   vmov d0, r0, r2
 ;   vmov d1, r1, r3
 ;   add sp, #4
-;   pop.w {r4, fp, pc}
+;   pop {r4, r7, pc}
 
 function %uwiden_high_i16x8(i16x8) -> i32x4 {
 block0(v0: i16x8):
@@ -1896,96 +1923,100 @@ block0(v0: i16x8, v1: i16x8):
 }
 
 ; VCode:
-;   push {r4, r5, r6, r7, r8, r9, fp, lr}
-;   add fp, sp, #24
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #12
+;   push {r8, r9, fp}
 ; block0:
-;   vmov r6, r3, d0
+;   vmov r5, r3, d0
 ;   vmov r8, r9, d1
-;   vmov r5, r4, d2
+;   vmov fp, r4, d2
 ;   vmov r2, r1, d3
 ;   movw r0, #256; movt r0, #1
-;   ssat16 r6, #8, r6
-;   ssat16 r3, #8, r3
-;   uxtb16 r6, r6
-;   uxtb16 r3, r3
-;   lsr r7, r6, #8
-;   orr r6, r6, r7
-;   mul r3, r3, r0
-;   pkhbt r3, r6, r3
-;   ssat16 r7, #8, r8
-;   ssat16 r6, #8, r9
-;   uxtb16 r7, r7
-;   uxtb16 r6, r6
-;   lsr r8, r7, #8
-;   orr r7, r7, r8
-;   mul r6, r6, r0
-;   pkhbt r6, r7, r6
 ;   ssat16 r5, #8, r5
-;   ssat16 r4, #8, r4
+;   ssat16 r3, #8, r3
 ;   uxtb16 r5, r5
+;   uxtb16 r3, r3
+;   lsr r6, r5, #8
+;   orr r5, r5, r6
+;   mul r3, r3, r0
+;   pkhbt r3, r5, r3
+;   ssat16 r6, #8, r8
+;   ssat16 r5, #8, r9
+;   uxtb16 r6, r6
+;   uxtb16 r5, r5
+;   lsr r8, r6, #8
+;   orr r6, r6, r8
+;   mul r5, r5, r0
+;   pkhbt r5, r6, r5
+;   ssat16 r6, #8, fp
+;   ssat16 r4, #8, r4
+;   uxtb16 r6, r6
 ;   uxtb16 r4, r4
-;   lsr r7, r5, #8
-;   orr r5, r5, r7
+;   lsr r8, r6, #8
+;   orr r6, r6, r8
 ;   mul r4, r4, r0
-;   pkhbt r4, r5, r4
+;   pkhbt r4, r6, r4
 ;   ssat16 r2, #8, r2
 ;   ssat16 r1, #8, r1
 ;   uxtb16 r2, r2
 ;   uxtb16 r1, r1
-;   lsr r5, r2, #8
-;   orr r2, r2, r5
+;   lsr r6, r2, #8
+;   orr r2, r2, r6
 ;   mul r0, r1, r0
 ;   pkhbt r0, r2, r0
-;   vmov d0, r3, r6
+;   vmov d0, r3, r5
 ;   vmov d1, r4, r0
-;   pop {r4, r5, r6, r7, r8, r9, fp, pc}
+;   pop {r8, r9, fp}
+;   pop {r4, r5, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r6, r7, r8, sb, fp, lr}
-;   add.w fp, sp, #0x18
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #0xc
+;   push.w {r8, sb, fp}
 ; block1: ; offset 0x8
-;   vmov r6, r3, d0
+;   vmov r5, r3, d0
 ;   vmov r8, sb, d1
-;   vmov r5, r4, d2
+;   vmov fp, r4, d2
 ;   vmov r2, r1, d3
 ;   movw r0, #0x100
 ;   movt r0, #1
-;   ssat16 r6, #8, r6
-;   ssat16 r3, #8, r3
-;   uxtb16 r6, r6
-;   uxtb16 r3, r3
-;   lsrs r7, r6, #8
-;   orrs r6, r7
-;   muls r3, r0, r3
-;   pkhbt r3, r6, r3
-;   ssat16 r7, #8, r8
-;   ssat16 r6, #8, sb
-;   uxtb16 r7, r7
-;   uxtb16 r6, r6
-;   lsr.w r8, r7, #8
-;   orr.w r7, r7, r8
-;   muls r6, r0, r6
-;   pkhbt r6, r7, r6
 ;   ssat16 r5, #8, r5
-;   ssat16 r4, #8, r4
+;   ssat16 r3, #8, r3
 ;   uxtb16 r5, r5
+;   uxtb16 r3, r3
+;   lsrs r6, r5, #8
+;   orrs r5, r6
+;   muls r3, r0, r3
+;   pkhbt r3, r5, r3
+;   ssat16 r6, #8, r8
+;   ssat16 r5, #8, sb
+;   uxtb16 r6, r6
+;   uxtb16 r5, r5
+;   lsr.w r8, r6, #8
+;   orr.w r6, r6, r8
+;   muls r5, r0, r5
+;   pkhbt r5, r6, r5
+;   ssat16 r6, #8, fp
+;   ssat16 r4, #8, r4
+;   uxtb16 r6, r6
 ;   uxtb16 r4, r4
-;   lsrs r7, r5, #8
-;   orrs r5, r7
+;   lsr.w r8, r6, #8
+;   orr.w r6, r6, r8
 ;   muls r4, r0, r4
-;   pkhbt r4, r5, r4
+;   pkhbt r4, r6, r4
 ;   ssat16 r2, #8, r2
 ;   ssat16 r1, #8, r1
 ;   uxtb16 r2, r2
 ;   uxtb16 r1, r1
-;   lsrs r5, r2, #8
-;   orrs r2, r5
+;   lsrs r6, r2, #8
+;   orrs r2, r6
 ;   muls r0, r1, r0
 ;   pkhbt r0, r2, r0
-;   vmov d0, r3, r6
+;   vmov d0, r3, r5
 ;   vmov d1, r4, r0
-;   pop.w {r4, r5, r6, r7, r8, sb, fp, pc}
+;   pop.w {r8, sb, fp}
+;   pop {r4, r5, r6, r7, pc}
 
 function %unarrow_i32x4(i32x4, i32x4) -> i16x8 {
 block0(v0: i32x4, v1: i32x4):
@@ -1994,57 +2025,61 @@ block0(v0: i32x4, v1: i32x4):
 }
 
 ; VCode:
-;   push {r4, r5, r6, r8, r9, fp, lr}
-;   add fp, sp, #20
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+;   push {r8, r9, fp}
 ;   sub sp, sp, #4
 ; block0:
 ;   vmov r5, r1, d0
 ;   vmov r8, r9, d1
-;   vmov r4, r3, d2
+;   vmov fp, r3, d2
 ;   vmov r2, r0, d3
-;   usat r5, #16, r5
+;   usat r4, #16, r5
 ;   usat r1, #16, r1
-;   pkhbt r1, r5, r1, lsl #16
-;   usat r5, #16, r8
-;   usat r6, #16, r9
-;   pkhbt r5, r5, r6, lsl #16
-;   usat r4, #16, r4
+;   pkhbt r1, r4, r1, lsl #16
+;   usat r4, #16, r8
+;   usat r5, #16, r9
+;   pkhbt r4, r4, r5, lsl #16
+;   usat r5, #16, fp
 ;   usat r3, #16, r3
-;   pkhbt r3, r4, r3, lsl #16
+;   pkhbt r3, r5, r3, lsl #16
 ;   usat r2, #16, r2
 ;   usat r0, #16, r0
 ;   pkhbt r0, r2, r0, lsl #16
-;   vmov d0, r1, r5
+;   vmov d0, r1, r4
 ;   vmov d1, r3, r0
 ;   add sp, sp, #4
-;   pop {r4, r5, r6, r8, r9, fp, pc}
+;   pop {r8, r9, fp}
+;   pop {r4, r5, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r6, r8, sb, fp, lr}
-;   add.w fp, sp, #0x14
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+;   push.w {r8, sb, fp}
 ;   sub sp, #4
 ; block1: ; offset 0xa
 ;   vmov r5, r1, d0
 ;   vmov r8, sb, d1
-;   vmov r4, r3, d2
+;   vmov fp, r3, d2
 ;   vmov r2, r0, d3
-;   usat r5, #0x10, r5
+;   usat r4, #0x10, r5
 ;   usat r1, #0x10, r1
-;   pkhbt r1, r5, r1, lsl #0x10
-;   usat r5, #0x10, r8
-;   usat r6, #0x10, sb
-;   pkhbt r5, r5, r6, lsl #0x10
-;   usat r4, #0x10, r4
+;   pkhbt r1, r4, r1, lsl #0x10
+;   usat r4, #0x10, r8
+;   usat r5, #0x10, sb
+;   pkhbt r4, r4, r5, lsl #0x10
+;   usat r5, #0x10, fp
 ;   usat r3, #0x10, r3
-;   pkhbt r3, r4, r3, lsl #0x10
+;   pkhbt r3, r5, r3, lsl #0x10
 ;   usat r2, #0x10, r2
 ;   usat r0, #0x10, r0
 ;   pkhbt r0, r2, r0, lsl #0x10
-;   vmov d0, r1, r5
+;   vmov d0, r1, r4
 ;   vmov d1, r3, r0
 ;   add sp, #4
-;   pop.w {r4, r5, r6, r8, sb, fp, pc}
+;   pop.w {r8, sb, fp}
+;   pop {r4, r5, r7, pc}
 
 function %uload8x8(i32) -> i16x8 {
 block0(v0: i32):
@@ -2053,8 +2088,8 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   push {r4, fp, lr}
-;   add fp, sp, #4
+;   push {r4, r7, lr}
+;   add r7, sp, #4
 ;   sub sp, sp, #4
 ; block0:
 ;   ldr r3, [r0, #8]
@@ -2070,14 +2105,14 @@ block0(v0: i32):
 ;   vmov d0, r0, r2
 ;   vmov d1, r1, r3
 ;   add sp, sp, #4
-;   pop {r4, fp, pc}
+;   pop {r4, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, fp, lr}
-;   add.w fp, sp, #4
+;   push {r4, r7, lr}
+;   add r7, sp, #4
 ;   sub sp, #4
-; block1: ; offset 0xa
+; block1: ; offset 0x6
 ;   ldr r3, [r0, #8]
 ;   ldr r1, [r0, #0xc]
 ;   uxtb16 r2, r3
@@ -2091,7 +2126,7 @@ block0(v0: i32):
 ;   vmov d0, r0, r2
 ;   vmov d1, r1, r3
 ;   add sp, #4
-;   pop.w {r4, fp, pc}
+;   pop {r4, r7, pc}
 
 function %iadd_pairwise_i16x8(i16x8, i16x8) -> i16x8 {
 block0(v0: i16x8, v1: i16x8):
@@ -2100,55 +2135,59 @@ block0(v0: i16x8, v1: i16x8):
 }
 
 ; VCode:
-;   push {r4, r5, r6, r7, r8, r9, fp, lr}
-;   add fp, sp, #24
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #12
+;   push {r8, r9, fp}
 ; block0:
-;   vmov r6, r3, d0
+;   vmov r5, r3, d0
 ;   vmov r8, r9, d1
-;   vmov r5, r4, d2
+;   vmov fp, r4, d2
 ;   vmov r2, r0, d3
 ;   mov r1, #65537
-;   smuad r6, r6, r1
-;   smuad r3, r3, r1
-;   pkhbt r3, r6, r3, lsl #16
-;   smuad r6, r8, r1
-;   smuad r7, r9, r1
-;   pkhbt r6, r6, r7, lsl #16
 ;   smuad r5, r5, r1
+;   smuad r3, r3, r1
+;   pkhbt r3, r5, r3, lsl #16
+;   smuad r5, r8, r1
+;   smuad r6, r9, r1
+;   pkhbt r5, r5, r6, lsl #16
+;   smuad r6, fp, r1
 ;   smuad r4, r4, r1
-;   pkhbt r4, r5, r4, lsl #16
+;   pkhbt r4, r6, r4, lsl #16
 ;   smuad r2, r2, r1
 ;   smuad r0, r0, r1
 ;   pkhbt r0, r2, r0, lsl #16
-;   vmov d0, r3, r6
+;   vmov d0, r3, r5
 ;   vmov d1, r4, r0
-;   pop {r4, r5, r6, r7, r8, r9, fp, pc}
+;   pop {r8, r9, fp}
+;   pop {r4, r5, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r6, r7, r8, sb, fp, lr}
-;   add.w fp, sp, #0x18
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #0xc
+;   push.w {r8, sb, fp}
 ; block1: ; offset 0x8
-;   vmov r6, r3, d0
+;   vmov r5, r3, d0
 ;   vmov r8, sb, d1
-;   vmov r5, r4, d2
+;   vmov fp, r4, d2
 ;   vmov r2, r0, d3
 ;   mov.w r1, #0x10001
-;   smuad r6, r6, r1
-;   smuad r3, r3, r1
-;   pkhbt r3, r6, r3, lsl #0x10
-;   smuad r6, r8, r1
-;   smuad r7, sb, r1
-;   pkhbt r6, r6, r7, lsl #0x10
 ;   smuad r5, r5, r1
+;   smuad r3, r3, r1
+;   pkhbt r3, r5, r3, lsl #0x10
+;   smuad r5, r8, r1
+;   smuad r6, sb, r1
+;   pkhbt r5, r5, r6, lsl #0x10
+;   smuad r6, fp, r1
 ;   smuad r4, r4, r1
-;   pkhbt r4, r5, r4, lsl #0x10
+;   pkhbt r4, r6, r4, lsl #0x10
 ;   smuad r2, r2, r1
 ;   smuad r0, r0, r1
 ;   pkhbt r0, r2, r0, lsl #0x10
-;   vmov d0, r3, r6
+;   vmov d0, r3, r5
 ;   vmov d1, r4, r0
-;   pop.w {r4, r5, r6, r7, r8, sb, fp, pc}
+;   pop.w {r8, sb, fp}
+;   pop {r4, r5, r6, r7, pc}
 
 function %extadd_pairwise_i16x8_s(i16x8) -> i32x4 {
 block0(v0: i16x8):
@@ -2159,8 +2198,8 @@ block0(v0: i16x8):
 }
 
 ; VCode:
-;   push {r4, r6, fp, lr}
-;   add fp, sp, #8
+;   push {r4, r6, r7, lr}
+;   add r7, sp, #8
 ; block0:
 ;   mov r3, #65537
 ;   vmov r0, r6, d0
@@ -2171,13 +2210,13 @@ block0(v0: i16x8):
 ;   smuad r1, r1, r3
 ;   vmov d0, r0, r4
 ;   vmov d1, r2, r1
-;   pop {r4, r6, fp, pc}
+;   pop {r4, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r6, fp, lr}
-;   add.w fp, sp, #8
-; block1: ; offset 0x8
+;   push {r4, r6, r7, lr}
+;   add r7, sp, #8
+; block1: ; offset 0x4
 ;   mov.w r3, #0x10001
 ;   vmov r0, r6, d0
 ;   vmov r2, r1, d1
@@ -2187,7 +2226,7 @@ block0(v0: i16x8):
 ;   smuad r1, r1, r3
 ;   vmov d0, r0, r4
 ;   vmov d1, r2, r1
-;   pop.w {r4, r6, fp, pc}
+;   pop {r4, r6, r7, pc}
 
 function %extadd_pairwise_i8x16_u(i8x16) -> i16x8 {
 block0(v0: i8x16):
@@ -2198,8 +2237,9 @@ block0(v0: i8x16):
 }
 
 ; VCode:
-;   push {r4, r9, fp, lr}
-;   add fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   push {r9}
 ; block0:
 ;   vmov r1, r3, d0
 ;   vmov r2, r0, d1
@@ -2213,12 +2253,14 @@ block0(v0: i8x16):
 ;   uxtab16 r0, r4, r0, ror #8
 ;   vmov d0, r1, r3
 ;   vmov d1, r2, r0
-;   pop {r4, r9, fp, pc}
+;   pop {r9}
+;   pop {r4, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, sb, fp, lr}
-;   add.w fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   str sb, [sp, #-0x4]!
 ; block1: ; offset 0x8
 ;   vmov r1, r3, d0
 ;   vmov r2, r0, d1
@@ -2232,7 +2274,8 @@ block0(v0: i8x16):
 ;   uxtab16 r0, r4, r0, ror #8
 ;   vmov d0, r1, r3
 ;   vmov d1, r2, r0
-;   pop.w {r4, sb, fp, pc}
+;   ldr sb, [sp], #4
+;   pop {r4, r7, pc}
 
 function %dot_i16x8(i16x8, i16x8) -> i32x4 {
 block0(v0: i16x8, v1: i16x8):
@@ -2282,8 +2325,9 @@ block0(v0: i8x16):
 }
 
 ; VCode:
-;   push {r4, r10, fp, lr}
-;   add fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   push {r10}
 ; block0:
 ;   mov r3, #4177066232
 ;   mov r0, #269488144
@@ -2299,12 +2343,14 @@ block0(v0: i8x16):
 ;   and r1, r1, r3
 ;   vmov d0, r0, r2
 ;   vmov d1, r4, r1
-;   pop {r4, r10, fp, pc}
+;   pop {r10}
+;   pop {r4, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, sl, fp, lr}
-;   add.w fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   str sl, [sp, #-0x4]!
 ; block1: ; offset 0x8
 ;   mov.w r3, #-0x7070708
 ;   mov.w r0, #0x10101010
@@ -2320,7 +2366,8 @@ block0(v0: i8x16):
 ;   ands r1, r3
 ;   vmov d0, r0, r2
 ;   vmov d1, r4, r1
-;   pop.w {r4, sl, fp, pc}
+;   ldr sl, [sp], #4
+;   pop {r4, r7, pc}
 
 function %sshr_i16x8(i16x8, i32) -> i16x8 {
 block0(v0: i16x8, v1: i32):
@@ -2329,8 +2376,9 @@ block0(v0: i16x8, v1: i32):
 }
 
 ; VCode:
-;   push {r4, r5, r6, r7, fp, lr}
-;   add fp, sp, #16
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #12
+;   push {r8}
 ; block0:
 ;   and r0, r0, #15
 ;   mov r2, #65537
@@ -2342,7 +2390,7 @@ block0(v0: i16x8, v1: i32):
 ;   mul r2, r3, r2
 ;   mov r3, #2147516416
 ;   vmov r4, r6, d0
-;   vmov r7, r5, d1
+;   vmov r8, r5, d1
 ;   eor r4, r4, r3
 ;   lsr r4, r4, r0
 ;   and r4, r4, r1
@@ -2351,22 +2399,24 @@ block0(v0: i16x8, v1: i32):
 ;   lsr r6, r6, r0
 ;   and r6, r6, r1
 ;   usub16 r6, r6, r2
-;   eor r7, r7, r3
-;   lsr r7, r7, r0
-;   and r7, r7, r1
-;   usub16 r7, r7, r2
+;   eor r8, r8, r3
+;   lsr r8, r8, r0
+;   and r8, r8, r1
+;   usub16 r8, r8, r2
 ;   eor r3, r5, r3
 ;   lsr r0, r3, r0
 ;   and r0, r0, r1
 ;   usub16 r0, r0, r2
 ;   vmov d0, r4, r6
-;   vmov d1, r7, r0
-;   pop {r4, r5, r6, r7, fp, pc}
+;   vmov d1, r8, r0
+;   pop {r8}
+;   pop {r4, r5, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r6, r7, fp, lr}
-;   add.w fp, sp, #0x10
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #0xc
+;   str r8, [sp, #-0x4]!
 ; block1: ; offset 0x8
 ;   and r0, r0, #0xf
 ;   mov.w r2, #0x10001
@@ -2378,7 +2428,7 @@ block0(v0: i16x8, v1: i32):
 ;   muls r2, r3, r2
 ;   mov.w r3, #-0x7fff8000
 ;   vmov r4, r6, d0
-;   vmov r7, r5, d1
+;   vmov r8, r5, d1
 ;   eors r4, r3
 ;   lsrs r4, r0
 ;   ands r4, r1
@@ -2387,17 +2437,18 @@ block0(v0: i16x8, v1: i32):
 ;   lsrs r6, r0
 ;   ands r6, r1
 ;   usub16 r6, r6, r2
-;   eors r7, r3
-;   lsrs r7, r0
-;   ands r7, r1
-;   usub16 r7, r7, r2
+;   eor.w r8, r8, r3
+;   lsr.w r8, r8, r0
+;   and.w r8, r8, r1
+;   usub16 r8, r8, r2
 ;   eors r3, r5
 ;   lsr.w r0, r3, r0
 ;   ands r0, r1
 ;   usub16 r0, r0, r2
 ;   vmov d0, r4, r6
-;   vmov d1, r7, r0
-;   pop.w {r4, r5, r6, r7, fp, pc}
+;   vmov d1, r8, r0
+;   ldr r8, [sp], #4
+;   pop {r4, r5, r6, r7, pc}
 
 function %ushr_i32x4(i32x4, i32) -> i32x4 {
 block0(v0: i32x4, v1: i32):
@@ -2406,35 +2457,39 @@ block0(v0: i32x4, v1: i32):
 }
 
 ; VCode:
-;   push {r4, r7, fp, lr}
-;   add fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   push {r8}
 ; block0:
 ;   and r0, r0, #31
-;   vmov r1, r7, d0
+;   vmov r1, r8, d0
 ;   vmov r3, r2, d1
 ;   lsr r1, r1, r0
-;   lsr r4, r7, r0
+;   lsr r4, r8, r0
 ;   lsr r3, r3, r0
 ;   lsr r0, r2, r0
 ;   vmov d0, r1, r4
 ;   vmov d1, r3, r0
-;   pop {r4, r7, fp, pc}
+;   pop {r8}
+;   pop {r4, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r7, fp, lr}
-;   add.w fp, sp, #8
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   str r8, [sp, #-0x4]!
 ; block1: ; offset 0x8
 ;   and r0, r0, #0x1f
-;   vmov r1, r7, d0
+;   vmov r1, r8, d0
 ;   vmov r3, r2, d1
 ;   lsrs r1, r0
-;   lsr.w r4, r7, r0
+;   lsr.w r4, r8, r0
 ;   lsrs r3, r0
 ;   lsr.w r0, r2, r0
 ;   vmov d0, r1, r4
 ;   vmov d1, r3, r0
-;   pop.w {r4, r7, fp, pc}
+;   ldr r8, [sp], #4
+;   pop {r4, r7, pc}
 
 function %sshr_i64x2_imm(i64x2) -> i64x2 {
 block0(v0: i64x2):
@@ -2474,16 +2529,16 @@ block0(v0: i8x16):
 }
 
 ; VCode:
-;   push {r4, r5, r6, fp, lr}
-;   add fp, sp, #12
-;   sub sp, sp, #4
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #12
+;   push {fp}
 ; block0:
 ;   mov r3, #0
 ;   vmov r1, r6, d0
 ;   vmov r2, r0, d1
-;   ssub8 r4, r3, r1
-;   ssub8 r5, r1, r4
-;   sel r1, r1, r4
+;   ssub8 fp, r3, r1
+;   ssub8 r4, r1, fp
+;   sel r1, r1, fp
 ;   ssub8 r4, r3, r6
 ;   ssub8 r5, r6, r4
 ;   sel r4, r6, r4
@@ -2495,21 +2550,21 @@ block0(v0: i8x16):
 ;   sel r0, r0, r3
 ;   vmov d0, r1, r4
 ;   vmov d1, r2, r0
-;   add sp, sp, #4
-;   pop {r4, r5, r6, fp, pc}
+;   pop {fp}
+;   pop {r4, r5, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r6, fp, lr}
-;   add.w fp, sp, #0xc
-;   sub sp, #4
-; block1: ; offset 0xa
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #0xc
+;   str fp, [sp, #-0x4]!
+; block1: ; offset 0x8
 ;   movs r3, #0
 ;   vmov r1, r6, d0
 ;   vmov r2, r0, d1
-;   ssub8 r4, r3, r1
-;   ssub8 r5, r1, r4
-;   sel r1, r1, r4
+;   ssub8 fp, r3, r1
+;   ssub8 r4, r1, fp
+;   sel r1, r1, fp
 ;   ssub8 r4, r3, r6
 ;   ssub8 r5, r6, r4
 ;   sel r4, r6, r4
@@ -2521,8 +2576,8 @@ block0(v0: i8x16):
 ;   sel r0, r0, r3
 ;   vmov d0, r1, r4
 ;   vmov d1, r2, r0
-;   add sp, #4
-;   pop.w {r4, r5, r6, fp, pc}
+;   ldr fp, [sp], #4
+;   pop {r4, r5, r6, r7, pc}
 
 function %iabs_i32x4(i32x4) -> i32x4 {
 block0(v0: i32x4):
@@ -2531,16 +2586,16 @@ block0(v0: i32x4):
 }
 
 ; VCode:
-;   push {r4, fp, lr}
-;   add fp, sp, #4
-;   sub sp, sp, #4
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   push {fp}
 ; block0:
 ;   mov r3, #0
 ;   vmov r1, r3, d0
 ;   vmov r2, r0, d1
-;   asr r4, r1, #31
-;   eor r1, r1, r4
-;   sub r1, r1, r4
+;   asr fp, r1, #31
+;   eor r1, r1, fp
+;   sub r1, r1, fp
 ;   asr r4, r3, #31
 ;   eor r3, r3, r4
 ;   sub r3, r3, r4
@@ -2552,21 +2607,21 @@ block0(v0: i32x4):
 ;   sub r0, r0, r4
 ;   vmov d0, r1, r3
 ;   vmov d1, r2, r0
-;   add sp, sp, #4
-;   pop {r4, fp, pc}
+;   pop {fp}
+;   pop {r4, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, fp, lr}
-;   add.w fp, sp, #4
-;   sub sp, #4
-; block1: ; offset 0xa
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   str fp, [sp, #-0x4]!
+; block1: ; offset 0x8
 ;   movs r3, #0
 ;   vmov r1, r3, d0
 ;   vmov r2, r0, d1
-;   asrs r4, r1, #0x1f
-;   eors r1, r4
-;   subs r1, r1, r4
+;   asr.w fp, r1, #0x1f
+;   eor.w r1, r1, fp
+;   sub.w r1, r1, fp
 ;   asrs r4, r3, #0x1f
 ;   eors r3, r4
 ;   subs r3, r3, r4
@@ -2578,8 +2633,8 @@ block0(v0: i32x4):
 ;   subs r0, r0, r4
 ;   vmov d0, r1, r3
 ;   vmov d1, r2, r0
-;   add sp, #4
-;   pop.w {r4, fp, pc}
+;   ldr fp, [sp], #4
+;   pop {r4, r7, pc}
 
 function %avg_round_i8x16(i8x16, i8x16) -> i8x16 {
 block0(v0: i8x16, v1: i8x16):
@@ -2646,8 +2701,9 @@ block0(v0: i16x8, v1: i16x8):
 }
 
 ; VCode:
-;   push {r4, r5, r10, fp, lr}
-;   add fp, sp, #12
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+;   push {r10}
 ;   sub sp, sp, #4
 ; block0:
 ;   mov r0, #32768
@@ -2678,12 +2734,14 @@ block0(v0: i16x8, v1: i16x8):
 ;   pkhtb r0, r0, r1, asr #16
 ;   vmov d1, r3, r0
 ;   add sp, sp, #4
-;   pop {r4, r5, r10, fp, pc}
+;   pop {r10}
+;   pop {r4, r5, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, sl, fp, lr}
-;   add.w fp, sp, #0xc
+;   push {r4, r5, r7, lr}
+;   add r7, sp, #8
+;   str sl, [sp, #-0x4]!
 ;   sub sp, #4
 ; block1: ; offset 0xa
 ;   mov.w r0, #0x8000
@@ -2714,7 +2772,8 @@ block0(v0: i16x8, v1: i16x8):
 ;   pkhtb r0, r0, r1, asr #0x10
 ;   vmov d1, r3, r0
 ;   add sp, #4
-;   pop.w {r4, r5, sl, fp, pc}
+;   ldr sl, [sp], #4
+;   pop {r4, r5, r7, pc}
 
 function %popcnt_i8x16(i8x16) -> i8x16 {
 block0(v0: i8x16):
@@ -2723,9 +2782,9 @@ block0(v0: i8x16):
 }
 
 ; VCode:
-;   push {r4, r5, r6, r7, r8, r9, r10, fp, lr}
-;   add fp, sp, #28
-;   sub sp, sp, #4
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #12
+;   push {r8, r9, r10}
 ; block0:
 ;   mov r3, #1431655765
 ;   mov r1, #858993459
@@ -2745,22 +2804,22 @@ block0(v0: i8x16):
 ;   lsr r6, r10, #1
 ;   and r6, r6, r3
 ;   sub r6, r10, r6
-;   lsr r7, r6, #2
-;   and r7, r7, r1
+;   lsr r8, r6, #2
+;   and r8, r8, r1
 ;   and r6, r6, r1
-;   add r6, r6, r7
-;   lsr r7, r6, #4
-;   add r6, r6, r7
+;   add r6, r6, r8
+;   lsr r8, r6, #4
+;   add r6, r6, r8
 ;   and r6, r6, r0
-;   lsr r7, r5, #1
-;   and r7, r7, r3
-;   sub r5, r5, r7
-;   lsr r7, r5, #2
-;   and r7, r7, r1
+;   lsr r8, r5, #1
+;   and r8, r8, r3
+;   sub r5, r5, r8
+;   lsr r8, r5, #2
+;   and r8, r8, r1
 ;   and r5, r5, r1
-;   add r5, r5, r7
-;   lsr r7, r5, #4
-;   add r8, r5, r7
+;   add r5, r5, r8
+;   lsr r8, r5, #4
+;   add r8, r5, r8
 ;   and r10, r8, r0
 ;   lsr r5, r2, #1
 ;   and r3, r5, r3
@@ -2774,15 +2833,15 @@ block0(v0: i8x16):
 ;   and r0, r1, r0
 ;   vmov d0, r4, r6
 ;   vmov d1, r10, r0
-;   add sp, sp, #4
-;   pop {r4, r5, r6, r7, r8, r9, r10, fp, pc}
+;   pop {r8, r9, r10}
+;   pop {r4, r5, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r6, r7, r8, sb, sl, fp, lr}
-;   add.w fp, sp, #0x1c
-;   sub sp, #4
-; block1: ; offset 0xa
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #0xc
+;   push.w {r8, sb, sl}
+; block1: ; offset 0x8
 ;   mov.w r3, #0x55555555
 ;   mov.w r1, #0x33333333
 ;   mov.w r0, #0xf0f0f0f
@@ -2801,22 +2860,22 @@ block0(v0: i8x16):
 ;   lsr.w r6, sl, #1
 ;   ands r6, r3
 ;   sub.w r6, sl, r6
-;   lsrs r7, r6, #2
-;   ands r7, r1
+;   lsr.w r8, r6, #2
+;   and.w r8, r8, r1
 ;   ands r6, r1
-;   add r6, r7
-;   lsrs r7, r6, #4
-;   add r6, r7
+;   add r6, r8
+;   lsr.w r8, r6, #4
+;   add r6, r8
 ;   ands r6, r0
-;   lsrs r7, r5, #1
-;   ands r7, r3
-;   subs r5, r5, r7
-;   lsrs r7, r5, #2
-;   ands r7, r1
+;   lsr.w r8, r5, #1
+;   and.w r8, r8, r3
+;   sub.w r5, r5, r8
+;   lsr.w r8, r5, #2
+;   and.w r8, r8, r1
 ;   ands r5, r1
-;   add r5, r7
-;   lsrs r7, r5, #4
-;   add.w r8, r5, r7
+;   add r5, r8
+;   lsr.w r8, r5, #4
+;   add r8, r5
 ;   and.w sl, r8, r0
 ;   lsrs r5, r2, #1
 ;   ands r3, r5
@@ -2830,9 +2889,8 @@ block0(v0: i8x16):
 ;   ands r0, r1
 ;   vmov d0, r4, r6
 ;   vmov d1, sl, r0
-;   add sp, #4
-;   pop.w {r4, r5, r6, r7, r8, sb, sl, fp, pc}
-
+;   pop.w {r8, sb, sl}
+;   pop {r4, r5, r6, r7, pc}
 
 function %fadd_f32x4(f32x4, f32x4) -> f32x4 {
 block0(v0: f32x4, v1: f32x4):
@@ -2861,8 +2919,8 @@ block0(v0: f32x4, v1: f32x4):
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   vpush {d8-d8}
 ; block0:
 ;   vadd.f32 d5, d0, d2
@@ -2912,14 +2970,14 @@ block0(v0: f32x4, v1: f32x4):
 ;   vmov.f32 d0[1], d2[0]
 ;   vmov.f32 d1[1], d4[0]
 ;   vpop {d8-d8}
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   vpush {d8}
-; block1: ; offset 0xa
+; block1: ; offset 0x8
 ;   vadd.f32 s10, s0, s4
 ;   vmov r0, s0
 ;   vmov r1, s4
@@ -2999,7 +3057,7 @@ block0(v0: f32x4, v1: f32x4):
 ;   vmov.f32 s1, s4
 ;   vmov.f32 s3, s8
 ;   vpop {d8}
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 
 function %fcmp_lt_f32x4(f32x4, f32x4) -> i32x4 {
 block0(v0: f32x4, v1: f32x4):

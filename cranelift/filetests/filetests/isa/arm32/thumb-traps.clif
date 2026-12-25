@@ -197,23 +197,23 @@ block0:
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   sub sp, sp, #16
 ; block0:
 ;   addr r0, [slot, #8]
 ;   add sp, sp, #16
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   sub sp, #0x10
-; block1: ; offset 0x8
+; block1: ; offset 0x6
 ;   add r0, sp, #8
 ;   add sp, #0x10
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 
 function %stack_addr_large() -> i32 {
     ss0 = explicit_slot 8192
@@ -223,23 +223,23 @@ block0:
 }
 
 ; VCode:
-;   push {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   sub sp, sp, #8192
 ; block0:
 ;   addr r0, [slot, #5000]
 ;   add sp, sp, #8192
-;   pop {fp, pc}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {fp, lr}
-;   mov fp, sp
+;   push {r7, lr}
+;   mov r7, sp
 ;   sub.w sp, sp, #0x2000
-; block1: ; offset 0xa
+; block1: ; offset 0x8
 ;   movw ip, #0x1388
 ;   add.w ip, sp, ip
 ;   mov r0, ip
 ;   add.w sp, sp, #0x2000
-;   pop.w {fp, pc}
+;   pop {r7, pc}
 

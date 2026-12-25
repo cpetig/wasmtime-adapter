@@ -145,34 +145,38 @@ block0(v0: i32, v1: i32, v2: i32):
 }
 
 ; VCode:
-;   push {r7, fp, lr}
-;   add fp, sp, #4
+;   push {r7, lr}
+;   mov r7, sp
+;   push {r8}
 ;   sub sp, sp, #4
 ; block0:
-;   mov r7, r0
+;   mov r8, r0
 ;   dmb sy
-;   atomic_cas r0, [r7], r1, r2
+;   atomic_cas r0, [r8], r1, r2
 ;   dmb sy
 ;   add sp, sp, #4
-;   pop {r7, fp, pc}
+;   pop {r8}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r7, fp, lr}
-;   add.w fp, sp, #4
+;   push {r7, lr}
+;   mov r7, sp
+;   str r8, [sp, #-0x4]!
 ;   sub sp, #4
 ; block1: ; offset 0xa
-;   mov r7, r0
+;   mov r8, r0
 ;   dmb sy
-;   ldrex r0, [r7]
+;   ldrex r0, [r8]
 ;   cmp r0, r1
 ;   bne #0x20
-;   strex r3, r2, [r7]
+;   strex r3, r2, [r8]
 ;   cmp r3, #0
 ;   bne #0x10
 ;   dmb sy
 ;   add sp, #4
-;   pop.w {r7, fp, pc}
+;   ldr r8, [sp], #4
+;   pop {r7, pc}
 
 function %umax64(i32, i64) -> i64 {
 block0(v0: i32, v1: i64):
@@ -181,8 +185,9 @@ block0(v0: i32, v1: i64):
 }
 
 ; VCode:
-;   push {r4, r5, r6, r7, fp, lr}
-;   add fp, sp, #16
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #12
+;   push {r8}
 ; block0:
 ;   dmb sy
 ;   mov r4, r0
@@ -190,12 +195,14 @@ block0(v0: i32, v1: i64):
 ;   mov r6, r3
 ;   atomic_rmw.Umax.i64 r0, r1, [r4], r5, r6
 ;   dmb sy
-;   pop {r4, r5, r6, r7, fp, pc}
+;   pop {r8}
+;   pop {r4, r5, r6, r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {r4, r5, r6, r7, fp, lr}
-;   add.w fp, sp, #0x10
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #0xc
+;   str r8, [sp, #-0x4]!
 ; block1: ; offset 0x8
 ;   dmb sy
 ;   mov r4, r0
@@ -209,9 +216,10 @@ block0(v0: i32, v1: i64):
 ;   itt hs
 ;   movhs r2, r0
 ;   movhs r3, r1
-;   strexd r7, r2, r3, [r4]
-;   cmp r7, #0
+;   strexd r8, r2, r3, [r4]
+;   cmp.w r8, #0
 ;   bne #0x12
 ;   dmb sy
-;   pop.w {r4, r5, r6, r7, fp, pc}
+;   ldr r8, [sp], #4
+;   pop {r4, r5, r6, r7, pc}
 

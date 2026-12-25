@@ -29,8 +29,9 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   push {r9, fp, lr}
-;   add fp, sp, #4
+;   push {r7, lr}
+;   mov r7, sp
+;   push {r9}
 ;   sub sp, sp, #4
 ; block0:
 ;   mov r9, r0
@@ -42,12 +43,14 @@ block0(v0: i64, v1: i64):
 ;   mov r3, r9
 ;   str r2, [r3, #0]
 ;   add sp, sp, #4
-;   pop {r9, fp, pc}
+;   pop {r9}
+;   pop {r7, pc}
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   push.w {sb, fp, lr}
-;   add.w fp, sp, #4
+;   push {r7, lr}
+;   mov r7, sp
+;   str sb, [sp, #-0x4]!
 ;   sub sp, #4
 ; block1: ; offset 0xa
 ;   mov sb, r0
@@ -61,7 +64,8 @@ block0(v0: i64, v1: i64):
 ;   mov r3, sb
 ;   str r2, [r3]
 ;   add sp, #4
-;   pop.w {sb, fp, pc}
+;   ldr sb, [sp], #4
+;   pop {r7, pc}
 
 function %uadd_trap_i32(i32, i32) -> i32 {
 block0(v0: i32, v1: i32):
