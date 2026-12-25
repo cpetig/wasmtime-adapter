@@ -43,24 +43,21 @@ block4:
 ; block0: ; offset 0x0
 ;   mov r1, r0
 ;   cmp r1, #3
-;   bhs #0x28
+;   bhs #0x1c
 ;   tbh [pc, r1, lsl #1]
-;   movs r3, r0
-;   movs r5, r0
 ;   movs r7, r0
-;   b.w #0x24
-;   b.w #0x20
-;   b.w #0x1c
-; block1: ; offset 0x1c
+;   movs r5, r0
+;   movs r3, r0
+; block1: ; offset 0x10
 ;   movs r0, #0x1e
 ;   bx lr
-; block2: ; offset 0x20
+; block2: ; offset 0x14
 ;   movs r0, #0x14
 ;   bx lr
-; block3: ; offset 0x24
+; block3: ; offset 0x18
 ;   movs r0, #0xa
 ;   bx lr
-; block4: ; offset 0x28
+; block4: ; offset 0x1c
 ;   movs r0, #0x63
 ;   bx lr
 
