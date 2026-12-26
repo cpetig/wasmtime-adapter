@@ -21,6 +21,17 @@ pub(crate) type f32x4 = core::arch::x86_64::__m128;
 #[expect(non_camel_case_types, reason = "matching wasm conventions")]
 pub(crate) type f64x2 = core::arch::x86_64::__m128d;
 
+// The 32-bit Arm backend calls the FMA builtins as well. It passes vectors in two
+// `d` registers, like the hard-float ABI does for this struct.
+#[cfg(all(target_arch = "arm", target_abi = "eabihf"))]
+#[derive(Copy, Clone)]
+#[repr(C)]
+pub(crate) struct f32x4([f64; 2]);
+#[cfg(all(target_arch = "arm", target_abi = "eabihf"))]
+#[derive(Copy, Clone)]
+#[repr(C)]
+pub(crate) struct f64x2([f64; 2]);
+
 // On platforms other than x86_64, define i8x16 to a non-constructible type;
 // we need a type because we have a lot of macros for defining builtin
 // functions that are awkward to make conditional on the target, but it
@@ -29,11 +40,17 @@ pub(crate) type f64x2 = core::arch::x86_64::__m128d;
 #[expect(non_camel_case_types, reason = "matching wasm conventions")]
 #[derive(Copy, Clone)]
 pub(crate) struct i8x16(core::convert::Infallible);
-#[cfg(not(all(target_arch = "x86_64", target_feature = "sse")))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", target_feature = "sse"),
+    all(target_arch = "arm", target_abi = "eabihf")
+)))]
 #[expect(non_camel_case_types, reason = "matching wasm conventions")]
 #[derive(Copy, Clone)]
 pub(crate) struct f32x4(core::convert::Infallible);
-#[cfg(not(all(target_arch = "x86_64", target_feature = "sse")))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", target_feature = "sse"),
+    all(target_arch = "arm", target_abi = "eabihf")
+)))]
 #[expect(non_camel_case_types, reason = "matching wasm conventions")]
 #[derive(Copy, Clone)]
 pub(crate) struct f64x2(core::convert::Infallible);
