@@ -5,6 +5,8 @@ target x86_64 has_avx
 target riscv64
 target riscv64 has_c has_zcb
 target aarch64
+target armv7
+target armv7 thumb_mode
 
 function %bnot_f32(f32) -> f32 {
 block0(v0: f32):

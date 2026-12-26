@@ -682,6 +682,63 @@
 (rule (lower (bnot (fits_in_32 _) x))
   (mvn_reg (put_in_reg x)))
 
+;; The same on floats, which `fits_in_32` above also matches. NEON could do this
+;; without leaving the floating-point registers, but isn't always available. The
+;; upper bits of an `f16` are undefined.
+(decl logical_float (Type ALUOp Value Value) InstOutput)
+(rule (logical_float (fits_in_32 _) op x y)
+  (mov_to_fpu32 (alu_rrr op (mov_from_fpu32 (put_in_reg x)) (mov_from_fpu32 (put_in_reg y)))))
+(rule 1 (logical_float $F64 op x y)
+  (mov_to_fpu64 (logical_i64 op (mov_from_fpu64 (put_in_reg x)) (mov_from_fpu64 (put_in_reg y)))))
+(rule 1 (logical_float $F128 op x y)
+  (logical_i128 op (put_in_regs x) (put_in_regs y)))
+
+(rule 10 (lower (band (ty_scalar_float ty) x y)) (logical_float ty (ALUOp.And) x y))
+(rule 10 (lower (bor (ty_scalar_float ty) x y)) (logical_float ty (ALUOp.Orr) x y))
+(rule 10 (lower (bxor (ty_scalar_float ty) x y)) (logical_float ty (ALUOp.Eor) x y))
+(rule 11 (lower (band (ty_scalar_float ty) x (bnot _ y))) (logical_float ty (ALUOp.Bic) x y))
+(rule 12 (lower (band (ty_scalar_float ty) (bnot _ y) x)) (logical_float ty (ALUOp.Bic) x y))
+
+(rule 10 (lower (bnot (fits_in_32 (ty_scalar_float _)) x))
+  (mov_to_fpu32 (mvn_reg (mov_from_fpu32 (put_in_reg x)))))
+(rule 11 (lower (bnot $F64 x))
+  (mov_to_fpu64 (not_i64 (mov_from_fpu64 (put_in_reg x)))))
+(rule 11 (lower (bnot $F128 x))
+  (let ((regs ValueRegs (put_in_regs x)))
+    (i128_from_halves (not_i64 (i128_lo regs)) (not_i64 (i128_hi regs)))))
+
+;;;; `bitselect` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; `(x & c) | (y & ~c)`
+(decl bitselect_reg (Reg Reg Reg) Reg)
+(rule (bitselect_reg c x y)
+  (alu_rrr (ALUOp.Orr) (alu_rrr (ALUOp.And) x c) (alu_rrr (ALUOp.Bic) y c)))
+(decl bitselect_i64 (ValueRegs ValueRegs ValueRegs) ValueRegs)
+(rule (bitselect_i64 c x y)
+  (value_regs (bitselect_reg (vr_lo c) (vr_lo x) (vr_lo y))
+              (bitselect_reg (vr_hi c) (vr_hi x) (vr_hi y))))
+(decl bitselect_i128 (ValueRegs ValueRegs ValueRegs) ValueRegs)
+(rule (bitselect_i128 c x y)
+  (i128_from_halves (bitselect_i64 (i128_lo c) (i128_lo x) (i128_lo y))
+                    (bitselect_i64 (i128_hi c) (i128_hi x) (i128_hi y))))
+
+(rule (lower (bitselect (fits_in_32 _) c x y))
+  (bitselect_reg (put_in_reg c) (put_in_reg x) (put_in_reg y)))
+(rule 1 (lower (bitselect $I64 c x y))
+  (bitselect_i64 (put_in_regs c) (put_in_regs x) (put_in_regs y)))
+(rule 1 (lower (bitselect $I128 c x y))
+  (bitselect_i128 (put_in_regs c) (put_in_regs x) (put_in_regs y)))
+(rule 2 (lower (bitselect (fits_in_32 (ty_scalar_float _)) c x y))
+  (mov_to_fpu32 (bitselect_reg (mov_from_fpu32 (put_in_reg c))
+                               (mov_from_fpu32 (put_in_reg x))
+                               (mov_from_fpu32 (put_in_reg y)))))
+(rule 1 (lower (bitselect $F64 c x y))
+  (mov_to_fpu64 (bitselect_i64 (mov_from_fpu64 (put_in_reg c))
+                               (mov_from_fpu64 (put_in_reg x))
+                               (mov_from_fpu64 (put_in_reg y)))))
+(rule 1 (lower (bitselect $F128 c x y))
+  (bitselect_i128 (put_in_regs c) (put_in_regs x) (put_in_regs y)))
+
 ;;;; `imul` and multiply-fused `isub` -> `mls` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule (lower (imul (fits_in_32 _) x y))
