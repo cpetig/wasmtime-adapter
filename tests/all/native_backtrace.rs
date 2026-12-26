@@ -52,6 +52,10 @@ fn check_stack(wat: &str, expected: &[&str], value: i32) -> Result<()> {
 }
 
 #[test]
+#[cfg_attr(
+    target_arch = "arm",
+    ignore = "the unwinder of 32-bit Arm can't register tables at run time"
+)]
 fn native_unwind_through_host_call() -> Result<()> {
     check_stack(
         r#"(module
@@ -65,6 +69,10 @@ fn native_unwind_through_host_call() -> Result<()> {
 }
 
 #[test]
+#[cfg_attr(
+    target_arch = "arm",
+    ignore = "the unwinder of 32-bit Arm can't register tables at run time"
+)]
 fn native_unwind_after_tail_call_changes_stack_arguments() -> Result<()> {
     // More arguments than fit in registers forces the tail caller to resize
     // the stack. Its frame must disappear, while its caller remains walkable.
@@ -86,6 +94,10 @@ fn native_unwind_after_tail_call_changes_stack_arguments() -> Result<()> {
 }
 
 #[test]
+#[cfg_attr(
+    target_arch = "arm",
+    ignore = "the unwinder of 32-bit Arm can't register tables at run time"
+)]
 fn native_unwind_after_tail_call_to_host() -> Result<()> {
     check_stack(
         r#"(module
@@ -98,6 +110,10 @@ fn native_unwind_after_tail_call_to_host() -> Result<()> {
 }
 
 #[test]
+#[cfg_attr(
+    target_arch = "arm",
+    ignore = "the unwinder of 32-bit Arm can't register tables at run time"
+)]
 fn native_unwind_after_tail_call_removes_stack_arguments() -> Result<()> {
     let params = "i32 ".repeat(24);
     let args = "i32.const 1 ".repeat(24);

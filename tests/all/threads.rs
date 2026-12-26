@@ -1,16 +1,18 @@
 use wasmtime::*;
 
 pub fn engine() -> Option<Engine> {
+    // Of the 32-bit hosts, only Arm has a native compiler, which supports threads.
+    let supported = cfg!(any(target_pointer_width = "64", target_arch = "arm"));
     let mut config = Config::new();
     config.wasm_threads(true);
     config.shared_memory(true);
     match Engine::new(&config) {
         Ok(engine) => {
-            assert!(cfg!(target_pointer_width = "64"));
+            assert!(supported);
             Some(engine)
         }
         Err(e) => {
-            assert!(cfg!(target_pointer_width = "32"), "unexpected error {e:?}");
+            assert!(!supported, "unexpected error {e:?}");
             None
         }
     }
