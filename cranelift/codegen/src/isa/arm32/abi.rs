@@ -66,7 +66,11 @@ impl ABIMachineSpec for Arm32MachineDeps {
         let mut next_d_reg = 0u8;
         let mut next_stack: u32 = 0;
 
-        let ret_area_ptr = if add_ret_area_ptr {
+        // The pointer to the return area comes first, except for tail calls, where
+        // it follows the arguments: a stack limit handler expects the first ones
+        // in the same place in all functions.
+        let is_tail = call_conv == isa::CallConv::Tail;
+        let ret_area_ptr = if add_ret_area_ptr && !is_tail {
             assert!(ArgsOrRets::Args == args_or_rets);
             let reg = xreg(next_x_reg);
             next_x_reg += 1;
@@ -155,6 +159,29 @@ impl ABIMachineSpec for Arm32MachineDeps {
                 purpose: param.purpose,
             });
         }
+
+        let ret_area_ptr = if add_ret_area_ptr && is_tail {
+            assert!(ArgsOrRets::Args == args_or_rets);
+            Some(if next_x_reg <= x_end {
+                ABIArg::reg(
+                    xreg(next_x_reg).to_real_reg().unwrap(),
+                    I32,
+                    ir::ArgumentExtension::None,
+                    ir::ArgumentPurpose::Normal,
+                )
+            } else {
+                let offset = i64::from(next_stack);
+                next_stack += 4;
+                ABIArg::stack(
+                    offset,
+                    I32,
+                    ir::ArgumentExtension::None,
+                    ir::ArgumentPurpose::Normal,
+                )
+            })
+        } else {
+            ret_area_ptr
+        };
 
         let pos = if let Some(ret_area_ptr) = ret_area_ptr {
             args.push_non_formal(ret_area_ptr);
