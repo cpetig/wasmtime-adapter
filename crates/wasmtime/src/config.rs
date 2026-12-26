@@ -3252,15 +3252,9 @@ impl Config {
         // commits its stacks, but it's also a good idea on other
         // platforms to ensure guard pages are hit for large frame
         // sizes.
-        //
-        // FIXME: Cranelift's 32-bit Arm backend doesn't implement stack
-        // probes yet. Wasm stack overflow is detected by explicit stack limit
-        // checks in function prologues regardless.
-        if !matches!(target.architecture, target_lexicon::Architecture::Arm(_)) {
-            self.compiler_config_mut()
-                .flags
-                .insert("enable_probestack".into(), UserSpecified::No);
-        }
+        self.compiler_config_mut()
+            .flags
+            .insert("enable_probestack".into(), UserSpecified::No);
 
         // The current wasm multivalue implementation depends on this.
         // FIXME(#9510) handle this in wasmtime-cranelift instead.
