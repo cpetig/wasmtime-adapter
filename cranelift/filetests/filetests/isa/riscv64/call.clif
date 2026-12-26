@@ -239,7 +239,7 @@ block0(v0: i8):
 ;   sw a1,24(a0)
 ;   sw a1,32(a0)
 ;   sw a1,40(a0)
-;   slli a3,a2,56; srai a3,a3,56
+;   slli a2,a2,56; srai a2,a2,56
 ;   sd a2,48(a0)
 ;   mv a0,a1
 ;   ret
@@ -254,8 +254,8 @@ block0(v0: i8):
 ;   sw a1, 0x18(a0)
 ;   sw a1, 0x20(a0)
 ;   sw a1, 0x28(a0)
-;   slli a3, a2, 0x38
-;   srai a3, a3, 0x38
+;   slli a2, a2, 0x38
+;   srai a2, a2, 0x38
 ;   sd a2, 0x30(a0)
 ;   mv a0, a1
 ;   ret
