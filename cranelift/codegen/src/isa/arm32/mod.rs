@@ -182,7 +182,11 @@ impl TargetIsa for Arm32Backend {
         let want_disasm = want_disasm || log::log_enabled!(log::Level::Debug);
         let emit_result = vcode.emit(&regalloc_ctx.output, want_disasm, &self.flags, ctrl_plane)?;
         let value_labels_ranges = emit_result.value_labels_ranges;
-        let buffer = emit_result.buffer;
+        let mut buffer = emit_result.buffer;
+        if self.isa_flags.thumb_mode() {
+            // `nop.w`. See `Inst::gen_nop_units`.
+            buffer.nop_units = vec![vec![0xaf, 0xf3, 0x00, 0x80]];
+        }
 
         if let Some(disasm) = emit_result.disasm.as_ref() {
             log::debug!("disassembly:\n{disasm}");

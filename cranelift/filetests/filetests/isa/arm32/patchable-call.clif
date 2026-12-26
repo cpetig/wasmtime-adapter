@@ -1,0 +1,173 @@
+test compile precise-output
+target armv7
+
+function %patchable_call(i32) system_v {
+    fn0 = colocated patchable %f(i32, i32, i32, i32) preserve_all
+block0(v0: i32):
+    call fn0(v0, v0, v0, v0)
+    call fn0(v0, v0, v0, v0)
+    return
+}
+
+; VCode:
+;   push {r4, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   mov r4, r0
+;   mov r1, r4
+;   mov r2, r4
+;   mov r3, r4
+;   bl %f
+;   mov r3, r4
+;   mov r0, r3
+;   mov r1, r3
+;   mov r2, r3
+;   bl %f
+;   add sp, sp, #4
+;   pop {r4, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov r4, r0
+;   mov r1, r4
+;   mov r2, r4
+;   mov r3, r4
+;   bl #0x24 ; reloc_external Call %f 0 ; patchable call: NOP out last 4 bytes
+;   mov r3, r4
+;   mov r0, r3
+;   mov r1, r3
+;   mov r2, r3
+;   bl #0x38 ; reloc_external Call %f 0 ; patchable call: NOP out last 4 bytes
+;   add sp, sp, #4
+;   pop {r4, fp, pc}
+
+function %patchable_call_stack_args(i32) system_v {
+    fn0 = colocated patchable %f(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) preserve_all
+block0(v0: i32):
+    call fn0(v0, v0, v0, v0, v0, v0, v0, v0, v0, v0)
+    call fn0(v0, v0, v0, v0, v0, v0, v0, v0, v0, v0)
+    return
+}
+
+; VCode:
+;   push {r9, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #28
+; block0:
+;   str r0, [sp, #0]
+;   str r0, [sp, #4]
+;   str r0, [sp, #8]
+;   str r0, [sp, #12]
+;   str r0, [sp, #16]
+;   str r0, [sp, #20]
+;   mov r9, r0
+;   mov r1, r9
+;   mov r2, r9
+;   mov r3, r9
+;   bl %f
+;   str r9, [sp, #0]
+;   str r9, [sp, #4]
+;   str r9, [sp, #8]
+;   str r9, [sp, #12]
+;   str r9, [sp, #16]
+;   str r9, [sp, #20]
+;   mov r3, r9
+;   mov r0, r3
+;   mov r1, r3
+;   mov r2, r3
+;   bl %f
+;   add sp, sp, #28
+;   pop {r9, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {sb, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #0x1c
+; block1: ; offset 0xc
+;   str r0, [sp]
+;   str r0, [sp, #4]
+;   str r0, [sp, #8]
+;   str r0, [sp, #0xc]
+;   str r0, [sp, #0x10]
+;   str r0, [sp, #0x14]
+;   mov sb, r0
+;   mov r1, sb
+;   mov r2, sb
+;   mov r3, sb
+;   bl #0x3c ; reloc_external Call %f 0 ; patchable call: NOP out last 4 bytes
+;   str sb, [sp]
+;   str sb, [sp, #4]
+;   str sb, [sp, #8]
+;   str sb, [sp, #0xc]
+;   str sb, [sp, #0x10]
+;   str sb, [sp, #0x14]
+;   mov r3, sb
+;   mov r0, r3
+;   mov r1, r3
+;   mov r2, r3
+;   bl #0x68 ; reloc_external Call %f 0 ; patchable call: NOP out last 4 bytes
+;   add sp, sp, #0x1c
+;   pop {sb, fp, pc}
+
+function %patchable_try_call(i32) -> i32 system_v {
+    sig0 = (i32, i32, i32, i32) preserve_all
+    fn0 = colocated patchable %f(i32, i32, i32, i32) preserve_all
+block0(v0: i32):
+    try_call fn0(v0, v0, v0, v0), sig0, block1(), [ default: block2(exn0) ]
+
+block1():
+    return v0
+
+block2(v1: i32):
+    return v1
+}
+
+; VCode:
+;   push {r4, r5, r6, r7, r8, r9, r10, fp, lr}
+;   add fp, sp, #28
+;   vpush {d8-d15}
+;   sub sp, sp, #12
+; block0:
+;   str r0, [slot, #0]
+;   ldr r1, [slot, #0]
+;   ldr r2, [slot, #0]
+;   ldr r3, [slot, #0]
+;   bl %f; b MachLabel(1); catch [default: MachLabel(2)]
+; block1:
+;   ldr r0, [slot, #0]
+;   add sp, sp, #12
+;   vpop {d8-d15}
+;   pop {r4, r5, r6, r7, r8, r9, r10, fp, pc}
+; block2:
+;   add sp, sp, #12
+;   vpop {d8-d15}
+;   pop {r4, r5, r6, r7, r8, r9, r10, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, r6, r7, r8, sb, sl, fp, lr}
+;   add fp, sp, #0x1c
+;   vpush {d8, d9, d10, d11, d12, d13, d14, d15}
+;   sub sp, sp, #0xc
+; block1: ; offset 0x10
+;   str r0, [sp]
+;   ldr r1, [sp]
+;   ldr r2, [sp]
+;   ldr r3, [sp]
+;   bl #0x28 ; reloc_external Call %f 0 ; patchable call: NOP out last 4 bytes
+; block2: ; offset 0x24
+;   ldr r0, [sp]
+;   add sp, sp, #0xc
+;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
+;   pop {r4, r5, r6, r7, r8, sb, sl, fp, pc}
+; block3: ; offset 0x34
+;   add sp, sp, #0xc
+;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
+;   pop {r4, r5, r6, r7, r8, sb, sl, fp, pc}
+

@@ -2031,6 +2031,10 @@ impl MachInstEmit for Inst {
                 };
                 sink.add_reloc(reloc, &info.dest, 0);
                 put(sink, mode, asm::branch::Bl { offset: 0 });
+                if info.patchable {
+                    // The `bl` has 4 bytes in both modes.
+                    sink.add_patchable_call_site(4);
+                }
                 emit_call_epilogue(sink, emit_info, state, info);
             }
             Inst::CallInd { info, vfp } => {
