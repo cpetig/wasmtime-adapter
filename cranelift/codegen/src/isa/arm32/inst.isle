@@ -190,8 +190,8 @@
 (type BoxCallIndInfo (primitive BoxCallIndInfo))
 (type BoxReturnCallInfo (primitive BoxReturnCallInfo))
 (type BoxReturnCallIndInfo (primitive BoxReturnCallIndInfo))
-;; How a call's float arguments map to AAPCS-VFP registers (see `VfpArgs`).
-(type VfpArgs (primitive VfpArgs))
+;; How a call's float arguments and return values map to AAPCS-VFP registers.
+(type VfpSig (primitive VfpSig))
 (type VecMachLabel extern (enum))
 
 ;;;; Instruction formats ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -429,15 +429,15 @@
     (AdjustSp (amount i32))
 
     ;; A direct call (`bl`).
-    (Call (info BoxCallInfo) (vfp VfpArgs))
+    (Call (info BoxCallInfo) (vfp VfpSig))
     ;; An indirect call (`blx rm`).
-    (CallInd (info BoxCallIndInfo) (vfp VfpArgs))
+    (CallInd (info BoxCallIndInfo) (vfp VfpSig))
 
     ;; A direct tail call (`return_call`): restore the frame, then `b`.
-    (ReturnCall (info BoxReturnCallInfo) (vfp VfpArgs))
+    (ReturnCall (info BoxReturnCallInfo) (vfp VfpSig))
     ;; An indirect tail call (`return_call_indirect`): restore the frame, then
     ;; `bx rm`.
-    (ReturnCallInd (info BoxReturnCallIndInfo) (vfp VfpArgs))
+    (ReturnCallInd (info BoxReturnCallIndInfo) (vfp VfpSig))
 
     ;; The stack-limit check of a function that tail-calls a handler on
     ;; overflow: `cmp sp, limit; blo handler` (in Thumb `it lo; b.w handler`).
@@ -1818,11 +1818,11 @@
 (decl gen_return_call_ind_info (Sig Reg CallArgList) BoxReturnCallIndInfo)
 (extern constructor gen_return_call_ind_info gen_return_call_ind_info)
 
-(decl return_call_impl (BoxReturnCallInfo VfpArgs) SideEffectNoResult)
+(decl return_call_impl (BoxReturnCallInfo VfpSig) SideEffectNoResult)
 (rule (return_call_impl info vfp)
   (SideEffectNoResult.Inst (MInst.ReturnCall info vfp)))
 
-(decl return_call_ind_impl (BoxReturnCallIndInfo VfpArgs) SideEffectNoResult)
+(decl return_call_ind_impl (BoxReturnCallIndInfo VfpSig) SideEffectNoResult)
 (rule (return_call_ind_impl info vfp)
   (SideEffectNoResult.Inst (MInst.ReturnCallInd info vfp)))
 
@@ -1833,13 +1833,13 @@
         (_ Unit (emit (MInst.LabelAddress dst label))))
     dst))
 
-(decl call_impl (BoxCallInfo VfpArgs) SideEffectNoResult)
+(decl call_impl (BoxCallInfo VfpSig) SideEffectNoResult)
 (rule (call_impl info vfp)
   (SideEffectNoResult.Inst (MInst.Call info vfp)))
 
-;; The AAPCS-VFP float argument layout of a call's signature.
-(decl vfp_args_for_sig_ref (SigRef) VfpArgs)
-(extern constructor vfp_args_for_sig_ref vfp_args_for_sig_ref)
+;; The AAPCS-VFP registers of the floats in a call's signature.
+(decl vfp_sig (SigRef) VfpSig)
+(extern constructor vfp_sig vfp_sig)
 
 ;; Load the address of an external symbol (plus a byte offset) into a fresh
 ;; register. Used for far/non-colocated calls and symbol addresses.
@@ -1882,7 +1882,7 @@
         (_ Unit (emit (MInst.LoadExtNameNear rd name))))
     rd))
 
-(decl call_ind_impl (BoxCallIndInfo VfpArgs) SideEffectNoResult)
+(decl call_ind_impl (BoxCallIndInfo VfpSig) SideEffectNoResult)
 (rule (call_ind_impl info vfp)
   (SideEffectNoResult.Inst (MInst.CallInd info vfp)))
 

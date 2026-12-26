@@ -58,8 +58,9 @@ pub struct EmitState {
     ctrl_plane: ControlPlane,
     frame_layout: FrameLayout,
     post_call_debug_tag_offset: Option<CodeOffset>,
-    /// The AAPCS-VFP layout of this function's own float arguments.
-    vfp_args: VfpArgs,
+    /// The AAPCS-VFP layout of this function's own float arguments and return
+    /// values.
+    vfp: VfpSig,
     /// Whether the condition flags may hold a value that a later instruction
     /// of the current block still reads (see [`Inst::sets_live_flags`]).
     ///
@@ -90,7 +91,7 @@ impl MachInstEmitState<Inst> for EmitState {
             ctrl_plane,
             frame_layout: abi.frame_layout().clone(),
             post_call_debug_tag_offset: None,
-            vfp_args: VfpArgs::from_params(&abi.signature().params),
+            vfp: VfpSig::new(abi.signature()),
             flags_live: false,
             branches: BranchSizes::default(),
         }
@@ -114,7 +115,7 @@ impl MachInstEmitState<Inst> for EmitState {
             ctrl_plane: ControlPlane::default(),
             frame_layout: core::mem::take(&mut self.frame_layout),
             post_call_debug_tag_offset: None,
-            vfp_args: self.vfp_args,
+            vfp: self.vfp,
             flags_live: false,
             branches: BranchSizes {
                 count: 0,
@@ -615,6 +616,7 @@ fn emit_call_epilogue<T>(
     emit_info: &EmitInfo,
     state: &mut EmitState,
     info: &crate::machinst::CallInfo<T>,
+    vfp_rets: VfpArgs,
 ) {
     use crate::isa::arm32::abi::Arm32MachineDeps;
     use crate::machinst::ABIMachineSpec;
@@ -639,6 +641,8 @@ fn emit_call_epilogue<T>(
             inst.emit(sink, emit_info, state);
         }
     }
+
+    emit_vfp_unpack(sink, emit_info, vfp_rets);
 
     info.emit_retval_loads::<Arm32MachineDeps, _, _>(
         state.frame_layout().stackslots_size,
@@ -767,8 +771,8 @@ fn emit_return_call_common_sequence<T>(
     target
 }
 
-/// Moves a call's float arguments from their staging registers into their
-/// AAPCS-VFP registers, in increasing order (see `VfpArgs`).
+/// Moves a call's float arguments, or a function's float return values, from
+/// their staging registers into their AAPCS-VFP registers, in increasing order (see `VfpArgs`).
 fn emit_vfp_pack(sink: &mut MachBuffers<Inst>, emit_info: &EmitInfo, vfp: VfpArgs) {
     for m in vfp.moves().iter().filter(|m| !m.is_nop()) {
         let (d, m) = vfp_move_regs(m);
@@ -776,8 +780,8 @@ fn emit_vfp_pack(sink: &mut MachBuffers<Inst>, emit_info: &EmitInfo, vfp: VfpArg
     }
 }
 
-/// Moves a function's incoming float arguments from their AAPCS-VFP registers
-/// into their staging registers, in decreasing order (see `VfpArgs`).
+/// Moves a function's incoming float arguments, or the float return values of a
+/// call, from their AAPCS-VFP registers into their staging registers, in decreasing order (see `VfpArgs`).
 fn emit_vfp_unpack(sink: &mut MachBuffers<Inst>, emit_info: &EmitInfo, vfp: VfpArgs) {
     for m in vfp.moves().iter().rev().filter(|m| !m.is_nop()) {
         let (d, m) = vfp_move_regs(m);
@@ -814,7 +818,10 @@ impl MachInstEmit for Inst {
             Inst::Nop0 | Inst::DummyUse { .. } => {}
             Inst::Unwind { inst } => sink.add_unwind(inst.clone()),
             Inst::Nop4 => put(sink, mode, asm::dp::Nop),
-            Inst::Ret => put(sink, mode, asm::branch::Bx { rm: Gpr::LR }),
+            Inst::Ret => {
+                emit_vfp_pack(sink, emit_info, state.vfp.rets);
+                put(sink, mode, asm::branch::Bx { rm: Gpr::LR })
+            }
 
             Inst::MovImm { rd, imm } => {
                 let rd = machreg_to_gpr(rd.to_reg());
@@ -1926,13 +1933,19 @@ impl MachInstEmit for Inst {
                     reg_list: (*reg_list) as u16,
                 },
             ),
-            Inst::Pop { reg_list } => put(
-                sink,
-                mode,
-                asm::mem::Pop {
-                    reg_list: (*reg_list) as u16,
-                },
-            ),
+            Inst::Pop { reg_list } => {
+                if reg_list & (1 << 15) != 0 {
+                    // This pops `pc`, so it returns.
+                    emit_vfp_pack(sink, emit_info, state.vfp.rets);
+                }
+                put(
+                    sink,
+                    mode,
+                    asm::mem::Pop {
+                        reg_list: (*reg_list) as u16,
+                    },
+                )
+            }
             Inst::FpuPush { first, count } => put(
                 sink,
                 mode,
@@ -1951,7 +1964,7 @@ impl MachInstEmit for Inst {
             ),
 
             Inst::ReturnCall { info, vfp } => {
-                emit_return_call_common_sequence(sink, emit_info, state, info, *vfp, None);
+                emit_return_call_common_sequence(sink, emit_info, state, info, vfp.args, None);
                 // A plain branch (with the call's relocation) to the callee.
                 let reloc = match mode.isa() {
                     asm::Isa::A32 => Reloc::Arm32Call,
@@ -1967,7 +1980,7 @@ impl MachInstEmit for Inst {
                     emit_info,
                     state,
                     info,
-                    *vfp,
+                    vfp.args,
                     Some(info.dest),
                 )
                 .expect("an indirect tail call has a target");
@@ -2055,7 +2068,7 @@ impl MachInstEmit for Inst {
                 put(sink, mode, asm::dp::AddPc { rd });
             }
             Inst::Call { info, vfp } => {
-                emit_vfp_pack(sink, emit_info, *vfp);
+                emit_vfp_pack(sink, emit_info, vfp.args);
                 let reloc = match mode.isa() {
                     asm::Isa::A32 => Reloc::Arm32Call,
                     asm::Isa::T32 => Reloc::Arm32ThumbCall,
@@ -2066,13 +2079,13 @@ impl MachInstEmit for Inst {
                     // The `bl` has 4 bytes in both modes.
                     sink.add_patchable_call_site(4);
                 }
-                emit_call_epilogue(sink, emit_info, state, info);
+                emit_call_epilogue(sink, emit_info, state, info, vfp.rets);
             }
             Inst::CallInd { info, vfp } => {
-                emit_vfp_pack(sink, emit_info, *vfp);
+                emit_vfp_pack(sink, emit_info, vfp.args);
                 let rm = machreg_to_gpr(info.dest);
                 put(sink, mode, asm::branch::Blx { rm });
-                emit_call_epilogue(sink, emit_info, state, info);
+                emit_call_epilogue(sink, emit_info, state, info, vfp.rets);
             }
             Inst::LoadExtName { rd, name, offset } => {
                 let rd = machreg_to_gpr(rd.to_reg());
@@ -2129,7 +2142,7 @@ impl MachInstEmit for Inst {
                         ExternalName::LibCall(LibCall::ElfTlsGetAddr),
                         CallConv::SystemV,
                     )),
-                    vfp: VfpArgs::default(),
+                    vfp: VfpSig::default(),
                 }
                 .emit(sink, emit_info, state);
             }
@@ -2292,7 +2305,7 @@ impl MachInstEmit for Inst {
                 // Move the incoming float arguments from their AAPCS-VFP
                 // registers into the staging registers the register allocator
                 // expects them in (see `VfpArgs`).
-                emit_vfp_unpack(sink, emit_info, state.vfp_args);
+                emit_vfp_unpack(sink, emit_info, state.vfp.args);
             }
             Inst::Rets { .. } => {
                 // Pseudo-instruction: no machine code.

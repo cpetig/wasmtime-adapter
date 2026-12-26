@@ -1390,7 +1390,7 @@
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
         (info BoxCallInfo (gen_call_info abi name uses defs (try_call_none) patchable))
-        (_ Unit (emit_side_effect (call_impl info (vfp_args_for_sig_ref sig_ref)))))
+        (_ Unit (emit_side_effect (call_impl info (vfp_sig sig_ref)))))
     output))
 
 ;; Direct call to a far/non-colocated function: materialize the callee's
@@ -1402,7 +1402,7 @@
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
         (info BoxCallIndInfo (gen_call_ind_info abi target uses defs (try_call_none)))
-        (_ Unit (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
+        (_ Unit (emit_side_effect (call_ind_impl info (vfp_sig sig_ref)))))
     output))
 
 ;; Indirect call through a register (`blx`).
@@ -1413,7 +1413,7 @@
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_call_rets abi output))
         (info BoxCallIndInfo (gen_call_ind_info abi target uses defs (try_call_none)))
-        (_ Unit (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
+        (_ Unit (emit_side_effect (call_ind_impl info (vfp_sig sig_ref)))))
     output))
 
 ;;;; `return_call` and `return_call_indirect` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1423,7 +1423,7 @@
   (let ((abi Sig (abi_sig sig_ref))
         (uses CallArgList (gen_return_call_args abi args))
         (info BoxReturnCallInfo (gen_return_call_info abi name uses)))
-    (side_effect (return_call_impl info (vfp_args_for_sig_ref sig_ref)))))
+    (side_effect (return_call_impl info (vfp_sig sig_ref)))))
 
 ;; Direct tail call to a far function: materialize its address first.
 (rule (lower (return_call (func_ref_data sig_ref name _dist false) args))
@@ -1431,14 +1431,14 @@
         (target Reg (load_ext_name name 0))
         (uses CallArgList (gen_return_call_args abi args))
         (info BoxReturnCallIndInfo (gen_return_call_ind_info abi target uses)))
-    (side_effect (return_call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
+    (side_effect (return_call_ind_impl info (vfp_sig sig_ref)))))
 
 (rule (lower (return_call_indirect sig_ref ptr args))
   (let ((abi Sig (abi_sig sig_ref))
         (target Reg (put_in_reg ptr))
         (uses CallArgList (gen_return_call_args abi args))
         (info BoxReturnCallIndInfo (gen_return_call_ind_info abi target uses)))
-    (side_effect (return_call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
+    (side_effect (return_call_ind_impl info (vfp_sig sig_ref)))))
 
 ;;;; Exception handlers ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -1524,7 +1524,7 @@
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_try_call_rets abi))
         (info BoxCallInfo (gen_call_info abi name uses defs trycall patchable)))
-    (emit_side_effect (call_impl info (vfp_args_for_sig_ref sig_ref)))))
+    (emit_side_effect (call_impl info (vfp_sig sig_ref)))))
 
 ;; Direct call to a far function (implicitly via a pointer).
 (rule (lower_branch (try_call (func_ref_data sig_ref name _dist false) args et) targets)
@@ -1534,7 +1534,7 @@
         (defs CallRetList (gen_try_call_rets abi))
         (target Reg (load_ext_name name 0))
         (info BoxCallIndInfo (gen_call_ind_info abi target uses defs trycall)))
-    (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
+    (emit_side_effect (call_ind_impl info (vfp_sig sig_ref)))))
 
 ;; Indirect call.
 (rule (lower_branch (try_call_indirect ptr args et) targets)
@@ -1545,7 +1545,7 @@
         (uses CallArgList (gen_call_args abi args))
         (defs CallRetList (gen_try_call_rets abi))
         (info BoxCallIndInfo (gen_call_ind_info abi target uses defs trycall)))
-    (emit_side_effect (call_ind_impl info (vfp_args_for_sig_ref sig_ref)))))
+    (emit_side_effect (call_ind_impl info (vfp_sig sig_ref)))))
 
 ;; Generic `brif`: branch when the value is non-zero.
 (rule (lower_branch (brif v _ _) (two_targets taken not_taken))
