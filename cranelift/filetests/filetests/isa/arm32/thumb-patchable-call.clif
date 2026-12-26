@@ -1,0 +1,183 @@
+test compile precise-output
+target armv7 thumb_mode
+
+function %patchable_call(i32) system_v {
+    fn0 = colocated patchable %f(i32, i32, i32, i32) preserve_all
+block0(v0: i32):
+    call fn0(v0, v0, v0, v0)
+    call fn0(v0, v0, v0, v0)
+    return
+}
+
+; VCode:
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   mov r4, r0
+;   mov r1, r4
+;   mov r2, r4
+;   mov r3, r4
+;   bl %f
+;   mov r3, r4
+;   mov r0, r3
+;   mov r1, r3
+;   mov r2, r3
+;   bl %f
+;   add sp, sp, #4
+;   pop {r4, r7, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r7, lr}
+;   add r7, sp, #4
+;   sub sp, #4
+; block1: ; offset 0x6
+;   mov r4, r0
+;   mov r1, r4
+;   mov r2, r4
+;   mov r3, r4
+;   bl #0x12 ; reloc_external Call %f 0 ; patchable call: NOP out last 4 bytes
+;   mov r3, r4
+;   mov r0, r3
+;   mov r1, r3
+;   mov r2, r3
+;   bl #0x1e ; reloc_external Call %f 0 ; patchable call: NOP out last 4 bytes
+;   add sp, #4
+;   pop {r4, r7, pc}
+
+function %patchable_call_stack_args(i32) system_v {
+    fn0 = colocated patchable %f(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) preserve_all
+block0(v0: i32):
+    call fn0(v0, v0, v0, v0, v0, v0, v0, v0, v0, v0)
+    call fn0(v0, v0, v0, v0, v0, v0, v0, v0, v0, v0)
+    return
+}
+
+; VCode:
+;   push {r7, lr}
+;   mov r7, sp
+;   push {r9}
+;   sub sp, sp, #28
+; block0:
+;   str r0, [sp, #0]
+;   str r0, [sp, #4]
+;   str r0, [sp, #8]
+;   str r0, [sp, #12]
+;   str r0, [sp, #16]
+;   str r0, [sp, #20]
+;   mov r9, r0
+;   mov r1, r9
+;   mov r2, r9
+;   mov r3, r9
+;   bl %f
+;   str r9, [sp, #0]
+;   str r9, [sp, #4]
+;   str r9, [sp, #8]
+;   str r9, [sp, #12]
+;   str r9, [sp, #16]
+;   str r9, [sp, #20]
+;   mov r3, r9
+;   mov r0, r3
+;   mov r1, r3
+;   mov r2, r3
+;   bl %f
+;   add sp, sp, #28
+;   pop {r9}
+;   pop {r7, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r7, lr}
+;   mov r7, sp
+;   str sb, [sp, #-0x4]!
+;   sub sp, #0x1c
+; block1: ; offset 0xa
+;   str r0, [sp]
+;   str r0, [sp, #4]
+;   str r0, [sp, #8]
+;   str r0, [sp, #0xc]
+;   str r0, [sp, #0x10]
+;   str r0, [sp, #0x14]
+;   mov sb, r0
+;   mov r1, sb
+;   mov r2, sb
+;   mov r3, sb
+;   bl #0x22 ; reloc_external Call %f 0 ; patchable call: NOP out last 4 bytes
+;   str.w sb, [sp]
+;   str.w sb, [sp, #4]
+;   str.w sb, [sp, #8]
+;   str.w sb, [sp, #0xc]
+;   str.w sb, [sp, #0x10]
+;   str.w sb, [sp, #0x14]
+;   mov r3, sb
+;   mov r0, r3
+;   mov r1, r3
+;   mov r2, r3
+;   bl #0x46 ; reloc_external Call %f 0 ; patchable call: NOP out last 4 bytes
+;   add sp, #0x1c
+;   ldr sb, [sp], #4
+;   pop {r7, pc}
+
+function %patchable_try_call(i32) -> i32 system_v {
+    sig0 = (i32, i32, i32, i32) preserve_all
+    fn0 = colocated patchable %f(i32, i32, i32, i32) preserve_all
+block0(v0: i32):
+    try_call fn0(v0, v0, v0, v0), sig0, block1(), [ default: block2(exn0) ]
+
+block1():
+    return v0
+
+block2(v1: i32):
+    return v1
+}
+
+; VCode:
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #12
+;   push {r8, r9, r10, fp}
+;   vpush {d8-d15}
+;   sub sp, sp, #12
+; block0:
+;   str r0, [slot, #0]
+;   ldr r1, [slot, #0]
+;   ldr r2, [slot, #0]
+;   ldr r3, [slot, #0]
+;   bl %f; b MachLabel(1); catch [default: MachLabel(2)]
+; block1:
+;   ldr r0, [slot, #0]
+;   add sp, sp, #12
+;   vpop {d8-d15}
+;   pop {r8, r9, r10, fp}
+;   pop {r4, r5, r6, r7, pc}
+; block2:
+;   add sp, sp, #12
+;   vpop {d8-d15}
+;   pop {r8, r9, r10, fp}
+;   pop {r4, r5, r6, r7, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, r6, r7, lr}
+;   add r7, sp, #0xc
+;   push.w {r8, sb, sl, fp}
+;   vpush {d8, d9, d10, d11, d12, d13, d14, d15}
+;   sub sp, #0xc
+; block1: ; offset 0xe
+;   str r0, [sp]
+;   ldr r1, [sp]
+;   ldr r2, [sp]
+;   ldr r3, [sp]
+;   bl #0x1a ; reloc_external Call %f 0 ; patchable call: NOP out last 4 bytes
+; block2: ; offset 0x1a
+;   ldr r0, [sp]
+;   add sp, #0xc
+;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
+;   pop.w {r8, sb, sl, fp}
+;   pop {r4, r5, r6, r7, pc}
+; block3: ; offset 0x28
+;   add sp, #0xc
+;   vpop {d8, d9, d10, d11, d12, d13, d14, d15}
+;   pop.w {r8, sb, sl, fp}
+;   pop {r4, r5, r6, r7, pc}
+
