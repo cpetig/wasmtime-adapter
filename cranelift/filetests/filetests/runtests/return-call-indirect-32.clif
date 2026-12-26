@@ -1,3 +1,4 @@
+test interpret
 test run
 
 set preserve_frame_pointers=true

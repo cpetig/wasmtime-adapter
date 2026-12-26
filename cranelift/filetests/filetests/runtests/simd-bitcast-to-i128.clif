@@ -1,0 +1,25 @@
+test interpret
+test run
+set enable_multi_ret_implicit_sret
+set enable_llvm_abi_extensions
+target x86_64
+target aarch64
+target riscv64 has_v
+target s390x
+target armv7
+target armv7 thumb_mode
+
+function %i64x2_to_i128(i64x2) -> i128 {
+block0(v0: i64x2):
+    v1 = bitcast.i128 little v0
+    return v1
+}
+; run: %i64x2_to_i128([0xBEEF 0xC0FFEE]) == 0x0000000000c0ffee_000000000000beef
+; run: %i64x2_to_i128([127 -1]) == 0xffffffffffffffff_000000000000007f
+
+function %i8x16_to_i128(i8x16) -> i128 {
+block0(v0: i8x16):
+    v1 = bitcast.i128 little v0
+    return v1
+}
+; run: %i8x16_to_i128([1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 -1]) == 0xff0f0e0d0c0b0a09_0807060504030201
