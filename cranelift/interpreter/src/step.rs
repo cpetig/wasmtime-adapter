@@ -223,6 +223,17 @@ where
             Ok(sum_unsigned(imm, args)? as u64)
         };
 
+    // Like `calculate_addr`, but wraps around at the size of the address in `args`.
+    let calculate_mem_addr = |imm: DataValue, args: SmallVec<[DataValue; 1]>| -> ValueResult<u64> {
+        let is_32bit = args.iter().all(|arg| arg.ty() == types::I32);
+        let addr = calculate_addr(types::I64, imm, args)?;
+        Ok(if is_32bit {
+            u64::from(addr as u32)
+        } else {
+            addr
+        })
+    };
+
     // Interpret a unary instruction with the given `op`, assigning the resulting value to the
     // instruction's results.
     let unary =
@@ -424,7 +435,8 @@ where
         }
         Opcode::CallIndirect | Opcode::ReturnCallIndirect => {
             let args = args();
-            let addr_dv = DataValue::I64(arg(0).into_int_unsigned()? as i64);
+            // Function addresses have the size of a pointer: 32 or 64 bits.
+            let addr_dv = arg(0);
             let addr = Address::try_from(addr_dv.clone()).map_err(StepError::MemoryError)?;
 
             let func = state
@@ -484,8 +496,15 @@ where
                 Opcode::Sload8 => (types::I8, Some(ValueConversionKind::SignExtend(ctrl_ty))),
                 Opcode::Uload16 => (types::I16, Some(ValueConversionKind::ZeroExtend(ctrl_ty))),
                 Opcode::Sload16 => (types::I16, Some(ValueConversionKind::SignExtend(ctrl_ty))),
-                Opcode::Uload32 => (types::I32, Some(ValueConversionKind::ZeroExtend(ctrl_ty))),
-                Opcode::Sload32 => (types::I32, Some(ValueConversionKind::SignExtend(ctrl_ty))),
+                // The controlling type of these is the type of the address.
+                Opcode::Uload32 => (
+                    types::I32,
+                    Some(ValueConversionKind::ZeroExtend(types::I64)),
+                ),
+                Opcode::Sload32 => (
+                    types::I32,
+                    Some(ValueConversionKind::SignExtend(types::I64)),
+                ),
                 Opcode::Uload8x8
                 | Opcode::Sload8x8
                 | Opcode::Uload16x4
@@ -495,7 +514,7 @@ where
                 _ => unreachable!(),
             };
 
-            let addr_value = calculate_addr(types::I64, imm(), args())?;
+            let addr_value = calculate_mem_addr(imm(), args())?;
             let mem_flags = resolve_memflags();
             let loaded = assign_or_memtrap(
                 Address::try_from(addr_value)
@@ -520,7 +539,7 @@ where
                 _ => unreachable!(),
             };
 
-            let addr_value = calculate_addr(types::I64, imm(), args_range(1..)?)?;
+            let addr_value = calculate_mem_addr(imm(), args_range(1..)?)?;
             let mem_flags = resolve_memflags();
             let reduced = if let Some(c) = kind {
                 arg(0).convert(c)?
@@ -1477,6 +1496,8 @@ pub(crate) fn extractlanes(
         types::I16 | types::F16 => 2,
         types::I32 | types::F32 => 4,
         types::I64 | types::F64 => 8,
+        // The result of a `bitcast` of a vector to a scalar.
+        types::I128 => 16,
         _ => unimplemented!("vectors with lanes wider than 64-bits are currently unsupported."),
     };
 
