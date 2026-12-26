@@ -470,7 +470,8 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
                 collector.reg_fixed_use(vreg, *preg);
             }
         }
-        Inst::StackLimitJump { .. } => {}
+        // These are only used in prologues, after register allocation.
+        Inst::StackLimitJump { .. } | Inst::StackProbeLoop { .. } => {}
         Inst::LabelAddress { dst, .. } => collector.reg_def(dst),
         Inst::LoadExtName { rd, .. }
         | Inst::LoadExtNameNear { rd, .. }
@@ -1248,6 +1249,9 @@ impl Inst {
             }
             Inst::StackLimitJump { limit, handler } => {
                 alloc::format!("cmp sp, {} ; blo {:?}", r(*limit), handler)
+            }
+            Inst::StackProbeLoop { limit, guard_size } => {
+                alloc::format!("stack_probe_loop {}, #{guard_size}", r(*limit))
             }
             Inst::LabelAddress { dst, label } => {
                 alloc::format!("label_address {}, {}", r(dst.to_reg()), label.to_string())

@@ -474,12 +474,60 @@ impl ABIMachineSpec for Arm32MachineDeps {
     }
 
     fn gen_inline_probestack(
-        _insts: &mut SmallInstVec<Self::I>,
+        insts: &mut SmallInstVec<Self::I>,
         _call_conv: isa::CallConv,
-        _frame_size: u32,
-        _guard_size: u32,
+        frame_size: u32,
+        guard_size: u32,
     ) {
-        unimplemented!("arm32: inline probestack not yet implemented")
+        // Up to this many probes the unrolled code isn't bigger than the loop.
+        const PROBE_MAX_UNROLL: u32 = 3;
+
+        // Round down, as only whole guard regions could be skipped.
+        let probe_count = frame_size / guard_size;
+        if probe_count == 0 {
+            return;
+        }
+
+        // Valgrind expects no writes below the stack pointer, so move it along
+        // with the probes and restore it at the end. This also means that a
+        // single temporary is enough. That matters because the arguments are
+        // live and callee-saved registers may not have been saved yet, which
+        // only leaves `ip`.
+        if probe_count <= PROBE_MAX_UNROLL {
+            for _ in 0..probe_count {
+                insts.extend(Self::gen_sp_reg_adjust(-(guard_size as i32)));
+                insts.push(Inst::Store {
+                    // The value doesn't matter.
+                    rt: spilltmp_reg(),
+                    mem: AMode::SPOffset { offset: 0 },
+                    kind: StoreKind::Word,
+                });
+            }
+        } else {
+            let limit = Writable::from_reg(spilltmp_reg());
+            let probed = guard_size * probe_count;
+            insts.push(Inst::Movw {
+                rd: limit,
+                imm16: probed & 0xffff,
+            });
+            if probed >> 16 != 0 {
+                insts.push(Inst::Movt {
+                    rd: limit,
+                    imm16: probed >> 16,
+                });
+            }
+            insts.push(Inst::AluRRR {
+                op: ALUOp::Sub,
+                rd: limit,
+                rn: stack_reg(),
+                rm: limit.to_reg(),
+            });
+            insts.push(Inst::StackProbeLoop {
+                limit: limit.to_reg(),
+                guard_size,
+            });
+        }
+        insts.extend(Self::gen_sp_reg_adjust((guard_size * probe_count) as i32));
     }
 
     fn gen_clobber_save(

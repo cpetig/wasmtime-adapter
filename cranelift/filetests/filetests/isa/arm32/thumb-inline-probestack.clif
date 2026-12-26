@@ -1,0 +1,169 @@
+test compile precise-output
+set enable_probestack=true
+set probestack_strategy=inline
+; The default, for pages of 4096 bytes.
+set probestack_size_log2=12
+target armv7 thumb_mode
+
+; No probe is needed for less than a page.
+function %single_page(i32) -> i32 system_v {
+    ss0 = explicit_slot 2048
+block0(v0: i32):
+    v1 = stack_addr.i32 ss0
+    store.i32 v0, v1
+    v2 = load.i32 v1
+    return v2
+}
+
+; VCode:
+;   push {r7, lr}
+;   mov r7, sp
+;   sub sp, sp, #2048
+; block0:
+;   str r0, [slot, #0]
+;   ldr r0, [slot, #0]
+;   add sp, sp, #2048
+;   pop {r7, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r7, lr}
+;   mov r7, sp
+;   sub.w sp, sp, #0x800
+; block1: ; offset 0x8
+;   str r0, [sp]
+;   ldr r0, [sp]
+;   add.w sp, sp, #0x800
+;   pop {r7, pc}
+
+function %unrolled(i32) -> i32 system_v {
+    ss0 = explicit_slot 12288
+block0(v0: i32):
+    v1 = stack_addr.i32 ss0
+    store.i32 v0, v1
+    v2 = load.i32 v1
+    return v2
+}
+
+; VCode:
+;   push {r7, lr}
+;   mov r7, sp
+;   sub sp, sp, #4096
+;   str ip, [sp, #0]
+;   sub sp, sp, #4096
+;   str ip, [sp, #0]
+;   sub sp, sp, #4096
+;   str ip, [sp, #0]
+;   add sp, sp, #12288
+;   sub sp, sp, #12288
+; block0:
+;   str r0, [slot, #0]
+;   ldr r0, [slot, #0]
+;   add sp, sp, #12288
+;   pop {r7, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r7, lr}
+;   mov r7, sp
+;   sub.w sp, sp, #0x1000
+;   str.w ip, [sp]
+;   sub.w sp, sp, #0x1000
+;   str.w ip, [sp]
+;   sub.w sp, sp, #0x1000
+;   str.w ip, [sp]
+;   add.w sp, sp, #0x3000
+;   sub.w sp, sp, #0x3000
+; block1: ; offset 0x24
+;   str r0, [sp]
+;   ldr r0, [sp]
+;   add.w sp, sp, #0x3000
+;   pop {r7, pc}
+
+function %large(i32) -> i32 system_v {
+    ss0 = explicit_slot 100000
+block0(v0: i32):
+    v1 = stack_addr.i32 ss0
+    store.i32 v0, v1
+    v2 = load.i32 v1
+    return v2
+}
+
+; VCode:
+;   push {r7, lr}
+;   mov r7, sp
+;   movw ip, #32768
+;   movt ip, #1
+;   sub ip, sp, ip
+;   stack_probe_loop ip, #4096
+;   add sp, sp, #98304
+;   sub sp, sp, #100000
+; block0:
+;   str r0, [slot, #0]
+;   ldr r0, [slot, #0]
+;   add sp, sp, #100000
+;   pop {r7, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r7, lr}
+;   mov r7, sp
+;   movw ip, #0x8000
+;   movt ip, #1
+;   sub.w ip, sp, ip
+;   sub.w sp, sp, #0x1000
+;   str.w ip, [sp]
+;   cmp sp, ip
+;   bne #0x10
+;   add.w sp, sp, #0x18000
+;   movw ip, #0x86a0
+;   movt ip, #1
+;   sub.w sp, sp, ip
+; block1: ; offset 0x2c
+;   str r0, [sp]
+;   ldr r0, [sp]
+;   movw ip, #0x86a0
+;   movt ip, #1
+;   add.w sp, sp, ip
+;   pop {r7, pc}
+
+function %preserve_all(i32) preserve_all {
+    ss0 = explicit_slot 20480
+block0(v0: i32):
+    v1 = stack_addr.i32 ss0
+    store.i32 v0, v1
+    return
+}
+
+; VCode:
+;   push {r0, r7, lr}
+;   add r7, sp, #4
+;   movw ip, #20480
+;   sub ip, sp, ip
+;   stack_probe_loop ip, #4096
+;   add sp, sp, #20480
+;   sub sp, sp, #20484
+; block0:
+;   str r0, [slot, #0]
+;   add sp, sp, #20484
+;   pop {r0, r7, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r0, r7, lr}
+;   add r7, sp, #4
+;   movw ip, #0x5000
+;   sub.w ip, sp, ip
+;   sub.w sp, sp, #0x1000
+;   str.w ip, [sp]
+;   cmp sp, ip
+;   bne #0xc
+;   add.w sp, sp, #0x5000
+;   movw ip, #0x5004
+;   sub.w sp, sp, ip
+; block1: ; offset 0x24
+;   str r0, [sp]
+;   movw ip, #0x5004
+;   add.w sp, sp, ip
+;   pop {r0, r7, pc}
+
