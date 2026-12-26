@@ -56,20 +56,21 @@ impl ABIMachineSpec for Arm32MachineDeps {
 
         // Integer arguments/returns go in r0-r3 (r0-r1 for most returns), the rest on
         // the stack. This is a simplified AAPCS.
-        let (x_start, x_end, d_end): (u8, u8, u8) = match args_or_rets {
-            ArgsOrRets::Args => (0, 3, 7),
+        let (x_start, x_end): (u8, u8) = match args_or_rets {
+            ArgsOrRets::Args => (0, 3),
             // LLVM returns an i128 or f128 in r0-r3.
             ArgsOrRets::Rets if matches!(params, [ret] if matches!(ret.value_type, I128 | F128)) => {
-                (0, 3, 1)
+                (0, 3)
             }
-            ArgsOrRets::Rets => (0, 1, 1),
+            ArgsOrRets::Rets => (0, 1),
         };
         let mut next_x_reg = x_start;
         // Float arguments follow AAPCS-VFP, through staging registers (see
-        // `VfpArgs`). Float return values go in d0 and d1 (`s0` for a single
-        // `f32`, as AAPCS-VFP requires).
-        let mut vfp_args = AapcsVfpAllocator::default();
-        let mut next_d_reg = 0u8;
+        // `VfpArgs`), and so do float return values.
+        let mut vfp_args = match args_or_rets {
+            ArgsOrRets::Args => AapcsVfpAllocator::for_args(),
+            ArgsOrRets::Rets => AapcsVfpAllocator::for_rets(),
+        };
         let mut next_stack: u32 = 0;
 
         // The pointer to the return area comes first, except for tail calls, where
@@ -122,20 +123,13 @@ impl ABIMachineSpec for Arm32MachineDeps {
             let mut slots = ABIArgSlotVec::new();
             for (rc, reg_ty) in rcs.iter().zip(reg_tys.iter()) {
                 let reg = match rc {
-                    RegClass::Float if args_or_rets == ArgsOrRets::Args => {
-                        vfp_args.alloc(*reg_ty == F64).map(dreg)
-                    }
-                    RegClass::Float if next_d_reg <= d_end => {
-                        let r = dreg(next_d_reg);
-                        next_d_reg += 1;
-                        Some(r)
-                    }
+                    RegClass::Float => vfp_args.alloc(*reg_ty == F64).map(dreg),
                     RegClass::Int if next_x_reg <= x_end => {
                         let r = xreg(next_x_reg);
                         next_x_reg += 1;
                         Some(r)
                     }
-                    RegClass::Int | RegClass::Float => None,
+                    RegClass::Int => None,
                     RegClass::Vector => unreachable!("arm32 has no vector registers"),
                 };
                 if let Some(reg) = reg {

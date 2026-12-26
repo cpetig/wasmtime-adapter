@@ -1211,14 +1211,14 @@ impl Inst {
             }
             Inst::Call { info, vfp } => alloc::format!(
                 "{}bl {}{}",
-                pretty_print_vfp_pack(*vfp),
+                pretty_print_vfp_pack(vfp.args),
                 info.dest.display(None),
                 pretty_print_try_call(info.try_call_info.as_ref()),
             ),
             Inst::CallInd { info, vfp } => {
                 alloc::format!(
                     "{}blx {}{}",
-                    pretty_print_vfp_pack(*vfp),
+                    pretty_print_vfp_pack(vfp.args),
                     r(info.dest),
                     pretty_print_try_call(info.try_call_info.as_ref()),
                 )
@@ -1226,7 +1226,7 @@ impl Inst {
             Inst::ReturnCall { info, vfp } => {
                 let mut s = alloc::format!(
                     "{}return_call {:?} new_stack_arg_size:{}",
-                    pretty_print_vfp_pack(*vfp),
+                    pretty_print_vfp_pack(vfp.args),
                     info.dest,
                     info.new_stack_arg_size
                 );
@@ -1238,7 +1238,7 @@ impl Inst {
             Inst::ReturnCallInd { info, vfp } => {
                 let mut s = alloc::format!(
                     "{}return_call_ind {} new_stack_arg_size:{}",
-                    pretty_print_vfp_pack(*vfp),
+                    pretty_print_vfp_pack(vfp.args),
                     r(info.dest),
                     info.new_stack_arg_size
                 );

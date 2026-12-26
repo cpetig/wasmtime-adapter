@@ -622,8 +622,8 @@ impl FpuOp2 {
     }
 }
 
-/// How the floating-point arguments of a call are passed in VFP registers
-/// under the AAPCS-VFP (hard-float) procedure call standard.
+/// How the floating-point arguments, or return values, of a call are passed in
+/// VFP registers under the AAPCS-VFP (hard-float) procedure call standard.
 ///
 /// AAPCS-VFP passes up to sixteen `f32`s in `s0`-`s15` and `f64`s in the
 /// aliasing `d0`-`d7`, back-filling a single-precision register left free
@@ -632,7 +632,9 @@ impl FpuOp2 {
 /// float arguments are allocated to *staging* registers instead: the `k`th
 /// register-passed float argument lives in `d<k>` (an `f32` in its low half,
 /// `s<2k>`). Calls move the staging registers into the AAPCS-VFP positions
-/// right before the branch, and function entry moves them back.
+/// right before the branch, and function entry moves them back. Return values
+/// work in the same way, with at most four of them in registers: that is how
+/// structures of up to four `f32`s or `f64`s are returned.
 ///
 /// The position of the `k`th argument is never above `s<2k>`, so moving
 /// arguments in increasing order (and back in decreasing order) never
@@ -667,21 +669,57 @@ impl VfpArgMove {
     }
 }
 
-/// Assigns AAPCS-VFP argument registers, in argument order.
-#[derive(Default)]
+/// The float arguments and return values of a call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VfpSig {
+    pub args: VfpArgs,
+    pub rets: VfpArgs,
+}
+
+impl VfpSig {
+    /// The float arguments and return values of a signature.
+    pub fn new(signature: &crate::ir::Signature) -> Self {
+        VfpSig {
+            args: VfpArgs::new(AapcsVfpAllocator::for_args(), &signature.params),
+            rets: VfpArgs::new(AapcsVfpAllocator::for_rets(), &signature.returns),
+        }
+    }
+}
+
+/// Assigns AAPCS-VFP argument or return value registers, in argument order.
 pub(crate) struct AapcsVfpAllocator {
     /// Bit `n` is set when `s<n>` is taken.
     used: u16,
     /// Set once an argument did not fit: AAPCS-VFP then passes all further
     /// float arguments on the stack (no back-filling after that).
     exhausted: bool,
+    /// The number of arguments that are passed in registers at most.
+    max_count: u8,
     args: VfpArgs,
 }
 
 impl AapcsVfpAllocator {
+    pub(crate) fn for_args() -> Self {
+        Self::with_max_count(16)
+    }
+
+    pub(crate) fn for_rets() -> Self {
+        Self::with_max_count(4)
+    }
+
+    fn with_max_count(max_count: u8) -> Self {
+        AapcsVfpAllocator {
+            used: 0,
+            exhausted: false,
+            max_count,
+            args: VfpArgs::default(),
+        }
+    }
+
     /// Allocates the next float argument. Returns its staging register
     /// `d<k>`, or `None` if it is passed on the stack.
     pub(crate) fn alloc(&mut self, is_f64: bool) -> Option<u8> {
+        self.exhausted |= self.args.count == self.max_count;
         if self.exhausted {
             return None;
         }
@@ -718,9 +756,8 @@ fn first_free(used: u16, is_f64: bool) -> Option<u8> {
 }
 
 impl VfpArgs {
-    /// The float arguments of a signature with these parameters.
-    pub fn from_params(params: &[crate::ir::AbiParam]) -> Self {
-        let mut alloc = AapcsVfpAllocator::default();
+    /// The floats of these parameters or return values.
+    fn new(mut alloc: AapcsVfpAllocator, params: &[crate::ir::AbiParam]) -> Self {
         for param in params {
             match param.value_type {
                 crate::ir::types::F32 => {
@@ -770,7 +807,7 @@ mod vfp_args_tests {
 
     fn targets(tys: &[crate::ir::Type]) -> alloc::vec::Vec<(u8, u8, bool)> {
         let params: alloc::vec::Vec<_> = tys.iter().map(|t| AbiParam::new(*t)).collect();
-        VfpArgs::from_params(&params)
+        VfpArgs::new(AapcsVfpAllocator::for_args(), &params)
             .moves()
             .iter()
             .map(|m| (m.staging, m.target_s, m.is_f64))
@@ -801,6 +838,20 @@ mod vfp_args_tests {
         let mut tys = alloc::vec![F64; 9];
         tys.push(F32);
         assert_eq!(targets(&tys).len(), 8);
+    }
+
+    #[test]
+    fn return_values() {
+        let rets = |tys: &[crate::ir::Type]| {
+            let tys: alloc::vec::Vec<_> = tys.iter().map(|t| AbiParam::new(*t)).collect();
+            let moves = VfpArgs::new(AapcsVfpAllocator::for_rets(), &tys).moves();
+            moves
+                .iter()
+                .map(|m| m.target_s)
+                .collect::<alloc::vec::Vec<_>>()
+        };
+        assert_eq!(rets(&[F32; 5]), [0, 1, 2, 3]);
+        assert_eq!(rets(&[F64; 5]), [0, 2, 4, 6]);
     }
 
     #[test]

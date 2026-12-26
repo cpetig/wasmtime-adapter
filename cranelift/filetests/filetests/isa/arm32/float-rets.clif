@@ -1,0 +1,93 @@
+test compile precise-output
+target armv7
+
+; Up to four floats are returned in consecutive registers, like a structure in C.
+function %swap_f32(f32, f32, f32, f32) -> f32, f32, f32, f32 {
+block0(v0: f32, v1: f32, v2: f32, v3: f32):
+    return v3, v2, v1, v0
+}
+
+; VCode:
+; block0:
+;   vmov.f64 d4, d1
+;   vmov.f64 d1, d2
+;   vmov.f64 d2, d4
+;   vmov.f64 d4, d0
+;   vmov.f64 d0, d3
+;   vmov.f64 d3, d4
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f32 s6, s3
+;   vmov.f32 s4, s2
+;   vmov.f32 s2, s1
+;   vmov.f64 d4, d1
+;   vmov.f64 d1, d2
+;   vmov.f64 d2, d4
+;   vmov.f64 d4, d0
+;   vmov.f64 d0, d3
+;   vmov.f64 d3, d4
+;   vmov.f32 s1, s2
+;   vmov.f32 s2, s4
+;   vmov.f32 s3, s6
+;   bx lr
+
+function %call_f32() -> f32 {
+    fn0 = %f() -> f32, f32, f32, f32
+block0:
+    v0, v1, v2, v3 = call fn0()
+    v4 = fadd v1, v3
+    return v4
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+; block0:
+;   load_ext_name r0, TestCase(%f) + 0
+;   blx r0
+;   vadd.f32 d0, d1, d3
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {fp, lr}
+;   mov fp, sp
+; block1: ; offset 0x8
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %f 0
+;   movt r0, #0
+;   blx r0
+;   vmov.f32 s6, s3
+;   vmov.f32 s4, s2
+;   vmov.f32 s2, s1
+;   vadd.f32 s0, s2, s6
+;   pop {fp, pc}
+
+function %call_f64() -> f64 {
+    fn0 = %f() -> f64, f64, f64, f64
+block0:
+    v0, v1, v2, v3 = call fn0()
+    return v3
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+; block0:
+;   load_ext_name r0, TestCase(%f) + 0
+;   blx r0
+;   vmov.f64 d0, d3
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {fp, lr}
+;   mov fp, sp
+; block1: ; offset 0x8
+;   movw r0, #0 ; reloc_external Arm32AbsAddr %f 0
+;   movt r0, #0
+;   blx r0
+;   vmov.f64 d0, d3
+;   pop {fp, pc}
+

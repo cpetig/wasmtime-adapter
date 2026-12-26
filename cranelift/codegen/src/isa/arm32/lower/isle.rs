@@ -17,7 +17,7 @@ use crate::isa::arm32::Arm32Backend;
 use crate::isa::arm32::abi::Arm32MachineDeps;
 use crate::isa::arm32::inst::{
     ALUOp, AMode, BfxOp, BitOp, CmpOp, Cond, DspMul3Op, ExtAddOp, ExtOp, FpuOp2, FpuOp3, FpuSize,
-    LoadKind, ParAluOp, PkhOp, QAluOp, ReturnCallInfo, SatOp, ShiftOp, StoreKind, VfpArgs,
+    LoadKind, ParAluOp, PkhOp, QAluOp, ReturnCallInfo, SatOp, ShiftOp, StoreKind, VfpSig,
 };
 #[expect(
     unused_imports,
@@ -1024,7 +1024,7 @@ impl Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         let call_conv =
             CallConv::for_libcall(flags, CallConv::triple_default(&self.backend.triple));
         let signature = libcall.signature(call_conv, I32);
-        let vfp = VfpArgs::from_params(&signature.params);
+        let vfp = VfpSig::new(&signature);
         let outputs = self.lower_ctx.gen_call_output(&signature);
         if !self.lower_ctx.sigs().have_abi_sig_for_signature(&signature) {
             self.lower_ctx
@@ -1128,8 +1128,8 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         self.backend.flags.is_pic()
     }
 
-    fn vfp_args_for_sig_ref(&mut self, sig_ref: SigRef) -> VfpArgs {
-        VfpArgs::from_params(&self.lower_ctx.dfg().signatures[sig_ref].params)
+    fn vfp_sig(&mut self, sig_ref: SigRef) -> VfpSig {
+        VfpSig::new(&self.lower_ctx.dfg().signatures[sig_ref])
     }
 
     fn gen_call_ind_info(
