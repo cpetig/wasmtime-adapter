@@ -443,6 +443,10 @@
     ;; overflow: `cmp sp, limit; blo handler` (in Thumb `it lo; b.w handler`).
     (StackLimitJump (limit Reg) (handler BoxExternalName))
 
+    ;; Move `sp` down to `limit` in steps of `guard_size` (a power of two), and
+    ;; write to the stack at each step.
+    (StackProbeLoop (limit Reg) (guard_size u32))
+
     ;; Compute the address of a label (an exception handler) into `dst`, as a
     ;; position-independent `movw; movt; add dst, dst, pc`. In Thumb mode the
     ;; result has bit 0 set so that it can be jumped to with `bx`.

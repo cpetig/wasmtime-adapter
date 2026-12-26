@@ -2011,6 +2011,37 @@ impl MachInstEmit for Inst {
                     asm::Isa::T32 => put(sink, mode, asm::branch::B { offset: 0 }),
                 }
             }
+            Inst::StackProbeLoop { limit, guard_size } => {
+                // loop: sub sp, sp, #guard_size
+                //       str limit, [sp]
+                //       cmp sp, limit
+                //       bne loop
+                let limit = *limit;
+                let loop_start = sink.get_label();
+                sink.bind_label(loop_start, state.ctrl_plane_mut());
+                put(sink, mode, sp_adjust(-(*guard_size as i32)));
+                emit_load_store(
+                    sink,
+                    mode,
+                    machreg_to_gpr(limit),
+                    &AMode::SPOffset { offset: 0 },
+                    state,
+                    LoadStore::Store(StoreKind::Word),
+                );
+                put(
+                    sink,
+                    mode,
+                    asm::dp::DpReg {
+                        op: DpOp::Cmp,
+                        s: true,
+                        rd: Gpr(0),
+                        rn: Gpr::SP,
+                        rm: machreg_to_gpr(limit),
+                        shift: asm::dp::Shift::NONE,
+                    },
+                );
+                put_branch(sink, mode, state, Some(Cond::Ne), loop_start);
+            }
             Inst::LabelAddress { dst, label } => {
                 let rd = machreg_to_gpr(dst.to_reg());
                 let cur = sink.cur_offset();
