@@ -476,12 +476,7 @@ information about this check\
             // runtime.
             "libcall_call_conv" => *value == FlagValue::Enum("isa_default"),
             "preserve_frame_pointers" => *value == FlagValue::Bool(true),
-            // Cranelift's arm32 backend has no stack probes (yet); Wasm stack
-            // overflow is detected by explicit limit checks regardless.
-            "enable_probestack" => {
-                *value == FlagValue::Bool(true)
-                    || (cfg!(target_arch = "arm") && *value == FlagValue::Bool(false))
-            }
+            "enable_probestack" => *value == FlagValue::Bool(true),
             "probestack_strategy" => *value == FlagValue::Enum("inline"),
             "enable_multi_ret_implicit_sret" => *value == FlagValue::Bool(true),
 
