@@ -175,6 +175,10 @@ impl BranchKind {
     }
 }
 
+/// The largest jump table that uses `tbh`: its 16-bit entries must reach the end
+/// of the table, plus a `b.w` for each entry.
+const MAX_TBH_ENTRIES: u32 = u16::MAX as u32 / 3;
+
 /// Identifies a Thumb branch of a function: its number in the order of
 /// emission, which is the same each time that the function is emitted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -248,6 +252,7 @@ impl BranchSizes {
             .pending_label_uses()
             .filter_map(|(start, target, kind)| {
                 let (id, kind) = match kind {
+                    LabelUse::T32Branch24(BranchId::FIXED, _) => return None,
                     LabelUse::T32Branch24(id, kind) => (id, kind),
                     LabelUse::T32BranchCond20(id) => (id, BranchKind::Conditional),
                     _ => return None,
@@ -2173,6 +2178,37 @@ impl MachInstEmit for Inst {
                         for target in entries {
                             let cur = sink.cur_offset();
                             sink.use_label_at_offset(cur, *target, LabelUse::Branch26);
+                            put(sink, mode, asm::branch::B { offset: 0 });
+                        }
+                    }
+                    asm::Isa::T32 if n > MAX_TBH_ENTRIES => {
+                        // Jump into a table of `b.w`, 4 bytes each. `pc` reads
+                        // as the address of the `add` plus 4, which is the start
+                        // of the table. `bx` needs bit 0 set to stay in Thumb
+                        // mode.
+                        let tmp = machreg_to_gpr(tmp.to_reg());
+                        put(sink, mode, asm::mov::Movw { rd: tmp, imm16: 1 });
+                        put(
+                            sink,
+                            mode,
+                            asm::dp::DpReg {
+                                op: DpOp::Add,
+                                s: false,
+                                rd: tmp,
+                                rn: tmp,
+                                rm: index,
+                                shift: asm::dp::Shift {
+                                    kind: asm::dp::ShiftKind::Lsl,
+                                    amount: 2,
+                                },
+                            },
+                        ); // add tmp, tmp, index, lsl #2
+                        put(sink, mode, asm::dp::AddPc { rd: tmp });
+                        put(sink, mode, asm::branch::Bx { rm: tmp });
+                        for target in entries {
+                            let cur = sink.cur_offset();
+                            let kind = LabelUse::T32Branch24(BranchId::FIXED, BranchKind::Always);
+                            sink.use_label_at_offset(cur, *target, kind);
                             put(sink, mode, asm::branch::B { offset: 0 });
                         }
                     }
