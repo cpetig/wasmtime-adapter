@@ -1320,8 +1320,8 @@ pub enum LabelUse {
     T32Branch24(BranchId, BranchKind),
     /// The 21-bit signed PC-relative offset of the Thumb-2 `B<cond>.W`
     /// (encoding T3), in units of 2 bytes, relative to the instruction's
-    /// address plus 4 (+/-1 MiB). There are no veneers: a conditional branch
-    /// over more than 1 MiB of code is an error.
+    /// address plus 4 (+/-1 MiB). Longer branches use a veneer: a `B.W`
+    /// ([`LabelUse::T32Branch24`]) in an island.
     T32BranchCond20(BranchId),
     /// The 12-bit signed PC-relative offset of the 16-bit Thumb `B`
     /// (encoding T2), in units of 2 bytes, relative to the instruction's
@@ -1504,23 +1504,36 @@ impl MachInstLabelUse for LabelUse {
     }
 
     fn supports_veneer(self) -> bool {
-        false
+        matches!(self, LabelUse::T32BranchCond20(_))
     }
 
     fn veneer_size(self) -> CodeOffset {
-        0
+        match self {
+            LabelUse::T32BranchCond20(_) => Self::worst_case_veneer_size(),
+            _ => unreachable!("{self:?} has no veneer"),
+        }
     }
 
     fn worst_case_veneer_size() -> CodeOffset {
-        0
+        4
     }
 
     fn generate_veneer(
         self,
-        _buffer: &mut [u8],
-        _veneer_offset: CodeOffset,
+        buffer: &mut [u8],
+        veneer_offset: CodeOffset,
     ) -> (CodeOffset, LabelUse) {
-        panic!("arm32 does not support branch veneers yet");
+        let LabelUse::T32BranchCond20(_) = self else {
+            unreachable!("{self:?} has no veneer");
+        };
+        // An unconditional `b.w`, which has a longer range.
+        let mut sink = HalfwordSink::default();
+        asm::branch::B { offset: 0 }.encode(asm::Mode::T32, &mut sink);
+        for (bytes, half) in buffer.chunks_exact_mut(2).zip(sink.0) {
+            bytes.copy_from_slice(&half.to_le_bytes());
+        }
+        let kind = LabelUse::T32Branch24(BranchId::FIXED, BranchKind::Always);
+        (veneer_offset, kind)
     }
 
     fn from_reloc(reloc: Reloc, _addend: Addend) -> Option<LabelUse> {
