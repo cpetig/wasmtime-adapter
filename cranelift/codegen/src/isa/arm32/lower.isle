@@ -638,6 +638,22 @@
 (rule (lower (ineg (fits_in_32 _) x))
   (rsb_imm (put_in_reg x) 0))
 
+;;;; `iabs` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; `(x ^ s) - s`, with `s` the sign of `x`. The mid-end also creates `iabs` from
+;; a `select` between a value and its negation.
+(rule (lower (iabs (fits_in_32 ty) x))
+  (let ((x Reg (extend_narrow ty true (put_in_reg x)))
+        (s Reg (gen_shift_imm (ShiftOp.Asr) x 31)))
+    (sub_reg (alu_rrr (ALUOp.Eor) x s) s)))
+(rule 4 (lower (iabs $I64 x)) (i64_abs (put_in_regs x)))
+(rule 4 (lower (iabs $I128 x))
+  (let ((x ValueRegs (put_in_regs x))
+        (s Reg (gen_shift_imm (ShiftOp.Asr) (value_regs_get x 3) 31))
+        (s64 ValueRegs (value_regs s s))
+        (s128 ValueRegs (i128_from_halves s64 s64)))
+    (sub_i128 (logical_i128 (ALUOp.Eor) x s128) s128)))
+
 ;;;; Logical `band` / `bor` / `bxor` / `band_not` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule 1 (lower (band (fits_in_32 _) x (iconst _ (u64_from_imm64 n))))

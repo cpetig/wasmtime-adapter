@@ -1,0 +1,77 @@
+test run
+set opt_level=speed
+target armv7
+target armv7 thumb_mode
+
+; The mid-end turns these into `iabs`.
+
+function %abs_i8(i8) -> i8 {
+block0(v0: i8):
+    v2 = iconst.i8 0
+    v3 = icmp sgt v0, v2
+    v4 = ineg v0
+    v5 = select v3, v0, v4
+    return v5
+}
+; run: %abs_i8(0) == 0
+; run: %abs_i8(-5) == 5
+; run: %abs_i8(127) == 127
+; run: %abs_i8(-127) == 127
+; run: %abs_i8(-128) == -128
+
+function %abs_i16(i16) -> i16 {
+block0(v0: i16):
+    v2 = iconst.i16 0
+    v3 = icmp sgt v0, v2
+    v4 = ineg v0
+    v5 = select v3, v0, v4
+    return v5
+}
+; run: %abs_i16(0) == 0
+; run: %abs_i16(-5) == 5
+; run: %abs_i16(32767) == 32767
+; run: %abs_i16(-32767) == 32767
+; run: %abs_i16(-32768) == -32768
+
+function %abs_i32(i32) -> i32 {
+block0(v0: i32):
+    v2 = iconst.i32 0
+    v3 = icmp sgt v0, v2
+    v4 = ineg v0
+    v5 = select v3, v0, v4
+    return v5
+}
+; run: %abs_i32(0) == 0
+; run: %abs_i32(-5) == 5
+; run: %abs_i32(2147483647) == 2147483647
+; run: %abs_i32(-2147483647) == 2147483647
+; run: %abs_i32(-2147483648) == -2147483648
+
+function %abs_i64(i64) -> i64 {
+block0(v0: i64):
+    v2 = iconst.i64 0
+    v3 = icmp sgt v0, v2
+    v4 = ineg v0
+    v5 = select v3, v0, v4
+    return v5
+}
+; run: %abs_i64(0) == 0
+; run: %abs_i64(-5) == 5
+; run: %abs_i64(9223372036854775807) == 9223372036854775807
+; run: %abs_i64(-9223372036854775807) == 9223372036854775807
+; run: %abs_i64(-9223372036854775808) == -9223372036854775808
+
+function %abs_i128(i128) -> i128 {
+block0(v0: i128):
+    v1 = iconst.i64 0
+    v2 = uextend.i128 v1
+    v3 = icmp sgt v0, v2
+    v4 = ineg v0
+    v5 = select v3, v0, v4
+    return v5
+}
+; run: %abs_i128(0) == 0
+; run: %abs_i128(-5) == 5
+; run: %abs_i128(170141183460469231731687303715884105727) == 170141183460469231731687303715884105727
+; run: %abs_i128(-170141183460469231731687303715884105727) == 170141183460469231731687303715884105727
+; run: %abs_i128(-170141183460469231731687303715884105728) == -170141183460469231731687303715884105728
