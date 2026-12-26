@@ -661,10 +661,10 @@ impl MachInst for Inst {
         Inst::Nop4
     }
 
-    // This is an A32 instruction also when emitting Thumb code, as the mode is
-    // not known here. Thumb code never contains it: the units only replace
-    // patchable calls, which this backend does not support, and separate stack
-    // maps at the same offset, which it only records after a call.
+    // The mode is not known here, so this is the A32 instruction:
+    // `compile_function` replaces it in the finished buffer of Thumb code. It is
+    // also used to separate stack maps at the same offset, but they are only
+    // recorded after a call here.
     fn gen_nop_units() -> Vec<Vec<u8>> {
         vec![0xe320f000u32.to_le_bytes().to_vec()]
     }
@@ -1311,12 +1311,14 @@ impl Inst {
 pub enum LabelUse {
     /// A 24-bit signed PC-relative branch offset, as used by the A32 `B`/`BL`
     /// instructions. The stored immediate is the offset in units of 4 bytes,
-    /// relative to the branch instruction's address plus 8.
+    /// relative to the branch instruction's address plus 8 (+/-32 MiB). Longer
+    /// branches use a veneer that computes the address.
     Branch26,
     /// The 25-bit signed PC-relative offset of the Thumb-2 `B.W` (encoding T4)
     /// and `BL` (T1) instructions, in units of 2 bytes, relative to the
     /// instruction's address plus 4 (+/-16 MiB). Only the offset fields are
-    /// patched, so it serves both opcodes.
+    /// patched, so it serves both opcodes. Longer branches use a veneer that
+    /// computes the address.
     T32Branch24(BranchId, BranchKind),
     /// The 21-bit signed PC-relative offset of the Thumb-2 `B<cond>.W`
     /// (encoding T3), in units of 2 bytes, relative to the instruction's
@@ -1367,6 +1369,19 @@ impl asm::CodeSink for HalfwordSink {
     }
     fn put2(&mut self, half: u16) {
         self.0.push(half);
+    }
+}
+
+/// A `CodeSink` collecting bytes.
+#[derive(Default)]
+struct ByteSink(SmallVec<[u8; 16]>);
+
+impl asm::CodeSink for ByteSink {
+    fn put4(&mut self, word: u32) {
+        self.0.extend_from_slice(&word.to_le_bytes());
+    }
+    fn put2(&mut self, half: u16) {
+        self.0.extend_from_slice(&half.to_le_bytes());
     }
 }
 
@@ -1504,18 +1519,23 @@ impl MachInstLabelUse for LabelUse {
     }
 
     fn supports_veneer(self) -> bool {
-        matches!(self, LabelUse::T32BranchCond20(_))
+        matches!(
+            self,
+            LabelUse::Branch26 | LabelUse::T32Branch24(..) | LabelUse::T32BranchCond20(_)
+        )
     }
 
     fn veneer_size(self) -> CodeOffset {
         match self {
-            LabelUse::T32BranchCond20(_) => Self::worst_case_veneer_size(),
+            LabelUse::Branch26 => 16,
+            LabelUse::T32Branch24(..) => 12,
+            LabelUse::T32BranchCond20(_) => 4,
             _ => unreachable!("{self:?} has no veneer"),
         }
     }
 
     fn worst_case_veneer_size() -> CodeOffset {
-        4
+        16
     }
 
     fn generate_veneer(
@@ -1523,16 +1543,30 @@ impl MachInstLabelUse for LabelUse {
         buffer: &mut [u8],
         veneer_offset: CodeOffset,
     ) -> (CodeOffset, LabelUse) {
-        let LabelUse::T32BranchCond20(_) = self else {
-            unreachable!("{self:?} has no veneer");
+        let mut sink = ByteSink::default();
+        let kind = match self {
+            // An unconditional `b.w`, which has a longer range.
+            LabelUse::T32BranchCond20(_) => {
+                asm::branch::B { offset: 0 }.encode(asm::Mode::T32, &mut sink);
+                LabelUse::T32Branch24(BranchId::FIXED, BranchKind::Always)
+            }
+            // Compute the address in `ip`: the register allocator doesn't use
+            // it, and the ABI allows such veneers to change it in calls.
+            LabelUse::Branch26 | LabelUse::T32Branch24(..) => {
+                let (mode, kind) = match self {
+                    LabelUse::Branch26 => (asm::Mode::A32, LabelUse::A32LabelAddress),
+                    _ => (asm::Mode::T32, LabelUse::T32LabelAddress),
+                };
+                let ip = asm::Gpr(12);
+                asm::mov::Movw { rd: ip, imm16: 0 }.encode(mode, &mut sink);
+                asm::mov::Movt { rd: ip, imm16: 0 }.encode(mode, &mut sink);
+                asm::dp::AddPc { rd: ip }.encode(mode, &mut sink);
+                asm::branch::Bx { rm: ip }.encode(mode, &mut sink);
+                kind
+            }
+            _ => unreachable!("{self:?} has no veneer"),
         };
-        // An unconditional `b.w`, which has a longer range.
-        let mut sink = HalfwordSink::default();
-        asm::branch::B { offset: 0 }.encode(asm::Mode::T32, &mut sink);
-        for (bytes, half) in buffer.chunks_exact_mut(2).zip(sink.0) {
-            bytes.copy_from_slice(&half.to_le_bytes());
-        }
-        let kind = LabelUse::T32Branch24(BranchId::FIXED, BranchKind::Always);
+        buffer.copy_from_slice(&sink.0);
         (veneer_offset, kind)
     }
 
