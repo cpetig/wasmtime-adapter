@@ -454,13 +454,13 @@ block0:
 ;   push rbp
 ;   mov rbp, rsp
 ; block0:
-;   mov r9d, 0xffff2222
-;   mov esi, 0x55
-;   mov r8d, 0xb
-;   mov qword ptr [rdi+0x8], r9
-;   movzx r9, sil
-;   mov qword ptr [rdi], rsi
-;   movzx rax, r8b
+;   mov r8d, 0xffff2222
+;   mov r9d, 0x55
+;   mov esi, 0xb
+;   mov qword ptr [rdi+0x8], r8
+;   movzx r8, r9b
+;   mov qword ptr [rdi], r8
+;   movzx rax, sil
 ;   mov rsp, rbp
 ;   pop rbp
 ;   ret
@@ -470,13 +470,13 @@ block0:
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl $0xffff2222, %r9d
-;   movl $0x55, %esi
-;   movl $0xb, %r8d
-;   movq %r9, 8(%rdi)
-;   movzbq %sil, %r9
-;   movq %rsi, (%rdi)
-;   movzbq %r8b, %rax
+;   movl $0xffff2222, %r8d
+;   movl $0x55, %r9d
+;   movl $0xb, %esi
+;   movq %r8, 8(%rdi)
+;   movzbq %r9b, %r8
+;   movq %r8, (%rdi)
+;   movzbq %sil, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

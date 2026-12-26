@@ -1834,7 +1834,7 @@ impl<M: ABIMachineSpec> Callee<M> {
                                 extension,
                                 ABIArgLocation::Stack,
                             );
-                            // Trash the from_reg; it should be its last use.
+                            let mut from_reg = from_reg;
                             match (ext, from_bits) {
                                 (ir::ArgumentExtension::Uext, n)
                                 | (ir::ArgumentExtension::Sext, n)
@@ -1851,6 +1851,7 @@ impl<M: ABIMachineSpec> Callee<M> {
                                         /* to_bits = */ word_bits,
                                     ));
                                     // Store the extended version.
+                                    from_reg = dst.to_reg();
                                     ty = M::word_type();
                                 }
                                 _ => {}
