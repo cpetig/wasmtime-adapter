@@ -167,10 +167,10 @@ impl ABIMachineSpec for Arm32MachineDeps {
         Ok((next_stack, pos))
     }
 
-    fn gen_load_stack(mem: StackAMode, into_reg: Writable<Reg>, _ty: Type) -> Inst {
+    fn gen_load_stack(mem: StackAMode, into_reg: Writable<Reg>, ty: Type) -> Inst {
         if into_reg.to_reg().class() == RegClass::Float {
             Inst::FpuLoad {
-                size: FpuSize::F64,
+                size: stack_fpu_size(ty),
                 rd: into_reg,
                 mem: amode_from_stack(mem),
             }
@@ -183,10 +183,10 @@ impl ABIMachineSpec for Arm32MachineDeps {
         }
     }
 
-    fn gen_store_stack(mem: StackAMode, from_reg: Reg, _ty: Type) -> Inst {
+    fn gen_store_stack(mem: StackAMode, from_reg: Reg, ty: Type) -> Inst {
         if from_reg.class() == RegClass::Float {
             Inst::FpuStore {
-                size: FpuSize::F64,
+                size: stack_fpu_size(ty),
                 rt: from_reg,
                 mem: amode_from_stack(mem),
             }
@@ -310,12 +310,12 @@ impl ABIMachineSpec for Arm32MachineDeps {
         into_reg: Writable<Reg>,
         base: Reg,
         offset: i32,
-        _ty: Type,
+        ty: Type,
     ) -> SmallInstVec<Inst> {
         let mem = AMode::RegOffset { rn: base, offset };
         smallvec![if into_reg.to_reg().class() == RegClass::Float {
             Inst::FpuLoad {
-                size: FpuSize::F64,
+                size: stack_fpu_size(ty),
                 rd: into_reg,
                 mem,
             }
@@ -332,12 +332,12 @@ impl ABIMachineSpec for Arm32MachineDeps {
         base: Reg,
         offset: i32,
         from_reg: Reg,
-        _ty: Type,
+        ty: Type,
     ) -> SmallInstVec<Inst> {
         let mem = AMode::RegOffset { rn: base, offset };
         smallvec![if from_reg.class() == RegClass::Float {
             Inst::FpuStore {
-                size: FpuSize::F64,
+                size: stack_fpu_size(ty),
                 rt: from_reg,
                 mem,
             }
@@ -680,6 +680,16 @@ impl ABIMachineSpec for Arm32MachineDeps {
             }
             _ => &[],
         }
+    }
+}
+
+/// The access size for a floating-point value of type `ty` in memory. Arguments
+/// and return values narrower than 64 bits have slots of only 4 bytes.
+fn stack_fpu_size(ty: Type) -> FpuSize {
+    if ty.bytes() <= 4 {
+        FpuSize::F32
+    } else {
+        FpuSize::F64
     }
 }
 
