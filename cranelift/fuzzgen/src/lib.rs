@@ -294,8 +294,15 @@ where
                 max_builder
             }
             // Use `cranelift-native` to do feature detection for us.
-            IsaFlagGen::Host => builder_with_options(true)
-                .expect("Unable to build a TargetIsa for the current host"),
+            IsaFlagGen::Host => {
+                let mut max_builder = builder_with_options(true)
+                    .expect("Unable to build a TargetIsa for the current host");
+                // The CPUs of 32-bit Arm hosts run both instruction sets.
+                if let Architecture::Arm(_) = max_builder.triple().architecture {
+                    max_builder.enable("thumb_mode")?;
+                }
+                max_builder
+            }
         };
         // Cranelift has a somewhat weird API for this, but we need to build the final `TargetIsa` to be able
         // to extract the values for the ISA flags. We need that to use the `string_value()` that formats

@@ -715,6 +715,86 @@ fn valid_for_target(triple: &Triple, op: Opcode, args: &[Type], rets: &[Type]) -
             )
         }
 
+        // None of these are implemented, except in combination with other instructions.
+        Architecture::Arm(_) => {
+            exceptions!(
+                op,
+                args,
+                rets,
+                (Opcode::UmulOverflow | Opcode::SmulOverflow),
+                (Opcode::SaddOverflow | Opcode::SsubOverflow),
+                (
+                    Opcode::UaddOverflow,
+                    &([I8, I8] | [I16, I16] | [I128, I128])
+                ),
+                (Opcode::UsubOverflow),
+                (
+                    Opcode::Udiv | Opcode::Sdiv | Opcode::Urem | Opcode::Srem,
+                    &[I128, I128]
+                ),
+                (Opcode::Cls),
+                (Opcode::SelectSpectreGuard),
+                (
+                    Opcode::Bitselect,
+                    &[_, _, _],
+                    &[I8 | I16 | I32 | I64 | I128 | F32 | F64]
+                ),
+                (Opcode::Bnot, &[F32 | F64]),
+                (
+                    Opcode::Band | Opcode::Bor | Opcode::Bxor,
+                    &([F32, F32] | [F64, F64])
+                ),
+                // Bitcasts between values of the same type.
+                (Opcode::Bitcast, &[I8 | I16 | I128]),
+                (Opcode::Bitcast, &[I32], &[I32]),
+                (Opcode::Bitcast, &[I64], &[I64]),
+                (Opcode::Bitcast, &[F32], &[F32]),
+                (Opcode::Bitcast, &[F64], &[F64]),
+                (
+                    Opcode::FcvtToUint | Opcode::FcvtToSint,
+                    &[F32 | F64],
+                    &[I8 | I16 | I128]
+                ),
+                (
+                    Opcode::FcvtToUintSat | Opcode::FcvtToSintSat,
+                    &[F32 | F64],
+                    &[I128]
+                ),
+                (
+                    Opcode::FcvtFromUint | Opcode::FcvtFromSint,
+                    &[I128],
+                    &[F32 | F64]
+                ),
+                (
+                    Opcode::UaddSat | Opcode::SaddSat | Opcode::UsubSat | Opcode::SsubSat,
+                    &([I32X4, I32X4] | [I64X2, I64X2])
+                ),
+                (Opcode::Imul, &[I8X16, I8X16]),
+                (
+                    Opcode::Umulhi | Opcode::Smulhi,
+                    &([I8X16, I8X16] | [I16X8, I16X8] | [I32X4, I32X4] | [I64X2, I64X2])
+                ),
+                (Opcode::SqmulRoundSat, &[I32X4, I32X4]),
+                (Opcode::Popcnt, &[I16X8 | I32X4 | I64X2]),
+                (Opcode::VhighBits, _, &[I64]),
+                (
+                    Opcode::Rotr | Opcode::Rotl,
+                    &[I8X16 | I16X8 | I32X4 | I64X2, _]
+                ),
+                (Opcode::Uunarrow),
+                (Opcode::Snarrow | Opcode::Unarrow, &[I64X2, I64X2]),
+                (
+                    Opcode::Ceil | Opcode::Floor | Opcode::Trunc | Opcode::Nearest,
+                    &[F32X4 | F64X2]
+                ),
+                (Opcode::Fcopysign, &([F32X4, F32X4] | [F64X2, F64X2])),
+                (
+                    Opcode::Fma,
+                    &([F32X4, F32X4, F32X4] | [F64X2, F64X2, F64X2])
+                ),
+            )
+        }
+
         _ => true,
     }
 }
@@ -1235,6 +1315,7 @@ where
     ) -> Result<(Value, u32, AACategory)> {
         // TODO: Currently our only source of addresses is stack_addr, but we
         // should add global_value, symbol_value eventually
+        let addr_ty = self.isa.pointer_type();
         let (addr, available_size, category) = {
             let (ss, slot_size, _align, category) = self.stack_slot_with_size(min_size)?;
 
@@ -1246,7 +1327,7 @@ where
                 self.u.int_in_range(0..=max_offset)?
             };
 
-            let base_addr = builder.ins().stack_addr(I64, ss, offset as i32);
+            let base_addr = builder.ins().stack_addr(addr_ty, ss, offset as i32);
             let available_size = slot_size.saturating_sub(offset);
             (base_addr, available_size, category)
         };
@@ -1270,9 +1351,10 @@ where
         // Some backends have issues with unaligned atomics.
         // AArch64: https://github.com/bytecodealliance/wasmtime/issues/5483
         // RISCV: https://github.com/bytecodealliance/wasmtime/issues/5882
+        // Arm: `ldrex` and friends trap.
         let requires_aligned_atomics = matches!(
             self.isa.triple().architecture,
-            Architecture::Aarch64(_) | Architecture::Riscv64(_)
+            Architecture::Aarch64(_) | Architecture::Riscv64(_) | Architecture::Arm(_)
         );
         let aligned = if is_atomic && requires_aligned_atomics {
             true
@@ -1549,7 +1631,12 @@ where
     fn generate_stack_slots(&mut self, builder: &mut FunctionBuilder) -> Result<()> {
         for _ in 0..self.param(&self.config.static_stack_slots_per_function)? {
             let bytes = self.param(&self.config.static_stack_slot_size)? as u32;
-            let alignment = self.param(&self.config.stack_slot_alignment_log2)? as u8;
+            let mut alignment = self.param(&self.config.stack_slot_alignment_log2)? as u8;
+            // Aligned accesses rely on slots being aligned to 8 bytes, but on 32-bit Arm that is
+            // only the case on request. It is also the maximum, the alignment of the stack.
+            if let Architecture::Arm(_) = self.isa.triple().architecture {
+                alignment = 3;
+            }
             let alignment_bytes = 1 << alignment;
 
             let ss_data = StackSlotData::new(StackSlotKind::ExplicitSlot, bytes, alignment);
@@ -1577,6 +1664,7 @@ where
         let i32_zero = builder.ins().iconst(I32, 0);
         let i64_zero = builder.ins().iconst(I64, 0);
         let i128_zero = builder.ins().uextend(I128, i64_zero);
+        let addr_ty = self.isa.pointer_type();
 
         for &(slot, init_size, _align, category) in self.resources.stack_slots.iter() {
             let mut size = init_size;
@@ -1591,7 +1679,7 @@ where
                     sz if sz / 2 > 0 => (i16_zero, 2),
                     _ => (i8_zero, 1),
                 };
-                let addr = builder.ins().stack_addr(I64, slot, offset);
+                let addr = builder.ins().stack_addr(addr_ty, slot, offset);
 
                 // Each stack slot has an associated category, that means we have to set the
                 // correct memflags for it. So we can't use `stack_store` directly.
@@ -1707,7 +1795,9 @@ where
                 let is_tail_caller = self.signature.call_conv == CallConv::Tail;
 
                 let supports_tail_calls = match self.isa.triple().architecture {
-                    Architecture::Aarch64(_) | Architecture::Riscv64(_) => true,
+                    Architecture::Aarch64(_) | Architecture::Riscv64(_) | Architecture::Arm(_) => {
+                        true
+                    }
                     // TODO: x64 currently requires frame pointers for tail calls.
                     Architecture::X86_64 => self.isa.flags().preserve_frame_pointers(),
                     // TODO: Other platforms do not support tail calls yet.
@@ -1832,13 +1922,20 @@ where
             vars.push((ty, value));
         }
 
+        // Values in stack maps are spilled to naturally-aligned stack slots, which can't be aligned
+        // more than the stack.
+        let max_stack_map_bytes = match self.isa.triple().architecture {
+            Architecture::Arm(_) => 8,
+            _ => 16,
+        };
+
         for (ty, value) in vars.into_iter() {
             let var = builder.declare_var(ty);
 
             // Randomly declare variables as needing a stack map.
             // We limit these to only types that have fewer than 16 bytes
             // since the stack map mechanism does not support larger types.
-            if ty.bytes() <= 16 && self.u.arbitrary()? {
+            if ty.bytes() <= max_stack_map_bytes && self.u.arbitrary()? {
                 builder.declare_var_needs_stack_map(var);
             }
 
