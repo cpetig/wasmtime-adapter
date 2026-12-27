@@ -715,48 +715,26 @@ fn valid_for_target(triple: &Triple, op: Opcode, args: &[Type], rets: &[Type]) -
             )
         }
 
-        // None of these are implemented, except in combination with other instructions.
+        // The others aren't implemented.
         Architecture::Arm(_) => {
             exceptions!(
                 op,
                 args,
                 rets,
-                (Opcode::UmulOverflow | Opcode::SmulOverflow),
-                (Opcode::SaddOverflow | Opcode::SsubOverflow),
-                (
-                    Opcode::UaddOverflow,
-                    &([I8, I8] | [I16, I16] | [I128, I128])
-                ),
-                (Opcode::UsubOverflow),
+                // The interpreter gets these wrong:
+                // https://github.com/bytecodealliance/wasmtime/issues/6104
+                (Opcode::Bitcast, &[I128], &[_]),
+                (Opcode::Bitcast, &[_], &[I128]),
+                (Opcode::UmulOverflow | Opcode::SmulOverflow, &[I128, I128]),
                 (
                     Opcode::Udiv | Opcode::Sdiv | Opcode::Urem | Opcode::Srem,
                     &[I128, I128]
                 ),
-                (Opcode::Cls),
-                (Opcode::SelectSpectreGuard),
                 (
-                    Opcode::Bitselect,
-                    &[_, _, _],
-                    &[I8 | I16 | I32 | I64 | I128 | F32 | F64]
-                ),
-                (Opcode::Bnot, &[F32 | F64]),
-                (
-                    Opcode::Band | Opcode::Bor | Opcode::Bxor,
-                    &([F32, F32] | [F64, F64])
-                ),
-                // Bitcasts between values of the same type.
-                (Opcode::Bitcast, &[I8 | I16 | I128]),
-                (Opcode::Bitcast, &[I32], &[I32]),
-                (Opcode::Bitcast, &[I64], &[I64]),
-                (Opcode::Bitcast, &[F32], &[F32]),
-                (Opcode::Bitcast, &[F64], &[F64]),
-                (
-                    Opcode::FcvtToUint | Opcode::FcvtToSint,
-                    &[F32 | F64],
-                    &[I8 | I16 | I128]
-                ),
-                (
-                    Opcode::FcvtToUintSat | Opcode::FcvtToSintSat,
+                    Opcode::FcvtToUint
+                        | Opcode::FcvtToSint
+                        | Opcode::FcvtToUintSat
+                        | Opcode::FcvtToSintSat,
                     &[F32 | F64],
                     &[I128]
                 ),
@@ -766,31 +744,8 @@ fn valid_for_target(triple: &Triple, op: Opcode, args: &[Type], rets: &[Type]) -
                     &[F32 | F64]
                 ),
                 (
-                    Opcode::UaddSat | Opcode::SaddSat | Opcode::UsubSat | Opcode::SsubSat,
-                    &([I32X4, I32X4] | [I64X2, I64X2])
-                ),
-                (Opcode::Imul, &[I8X16, I8X16]),
-                (
-                    Opcode::Umulhi | Opcode::Smulhi,
-                    &([I8X16, I8X16] | [I16X8, I16X8] | [I32X4, I32X4] | [I64X2, I64X2])
-                ),
-                (Opcode::SqmulRoundSat, &[I32X4, I32X4]),
-                (Opcode::Popcnt, &[I16X8 | I32X4 | I64X2]),
-                (Opcode::VhighBits, _, &[I64]),
-                (
                     Opcode::Rotr | Opcode::Rotl,
                     &[I8X16 | I16X8 | I32X4 | I64X2, _]
-                ),
-                (Opcode::Uunarrow),
-                (Opcode::Snarrow | Opcode::Unarrow, &[I64X2, I64X2]),
-                (
-                    Opcode::Ceil | Opcode::Floor | Opcode::Trunc | Opcode::Nearest,
-                    &[F32X4 | F64X2]
-                ),
-                (Opcode::Fcopysign, &([F32X4, F32X4] | [F64X2, F64X2])),
-                (
-                    Opcode::Fma,
-                    &([F32X4, F32X4, F32X4] | [F64X2, F64X2, F64X2])
                 ),
             )
         }
