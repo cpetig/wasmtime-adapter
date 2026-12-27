@@ -12,6 +12,8 @@ target pulley64
 target pulley64be
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 
 ;; This tests that vconst correctly loads large offsets into the constant pool

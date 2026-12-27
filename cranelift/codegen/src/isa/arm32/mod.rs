@@ -125,6 +125,11 @@ impl Arm32Backend {
         self.has_dsp
     }
 
+    /// Whether NEON instructions may be used.
+    pub(crate) fn has_neon(&self) -> bool {
+        self.isa_flags.has_neon() && !self.isa_flags.soft_float()
+    }
+
     /// Whether code is emitted as Thumb-2 (code addresses then carry the
     /// interworking bit 0 when used as branch targets).
     pub(crate) fn is_thumb(&self) -> bool {
@@ -304,7 +309,8 @@ impl TargetIsa for Arm32Backend {
     fn supports_vector_load_store(&self, ty: Type) -> bool {
         // Loads and stores work on all cores, but frontends take them as a sign
         // that the arithmetic does too.
-        self.has_dsp && !self.isa_flags.soft_float() && ty.is_vector() && ty.bits() <= 128
+        let has_simd = self.has_neon() || (self.has_dsp && !self.isa_flags.soft_float());
+        has_simd && ty.is_vector() && ty.bits() <= 128
     }
 
     fn has_blendv_lowering(&self, _: Type) -> bool {

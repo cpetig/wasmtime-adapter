@@ -8,6 +8,8 @@ target s390x
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
 target armv7 thumb_mode has_idiv has_fp64=false
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 ;; Tests the deterministic lowering of the wasm relaxed-simd instruction
 ;; `i32x4.relaxed_dot_i8x16_i7x16_add_s`

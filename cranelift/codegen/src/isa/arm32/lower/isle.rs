@@ -2,7 +2,7 @@
 
 // Pull in the ISLE generated code.
 pub mod generated_code;
-use generated_code::MInst;
+use generated_code::{MInst, NeonInst};
 
 // Types that the generated ISLE code refers to via `use super::*`.
 use crate::ir::condcodes::{FloatCC, IntCC};
@@ -32,6 +32,9 @@ use crate::machinst::{
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use cranelift_assembler_arm32 as asm;
+use cranelift_assembler_arm32::neon::{
+    Neon2Op, Neon3Op, NeonNarrowOp, NeonPermuteOp, NeonShiftOp, NeonSize, NeonVmovImm,
+};
 use regalloc2::PReg;
 use smallvec::SmallVec;
 
@@ -54,6 +57,153 @@ where
 }
 
 impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
+    /// Emit a NEON instruction that has a new D register as its result.
+    fn neon_raw(&mut self, inst: impl FnOnce(Writable<Reg>) -> NeonInst) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::Neon { inst: inst(rd) });
+        rd.to_reg()
+    }
+
+    /// `vtbl` with a table of one to four registers.
+    fn neon_vtbl(&mut self, table: &[Reg], rm: Reg) -> Reg {
+        let entry = |i: usize| *table.get(i).unwrap_or(&table[0]);
+        self.neon_raw(|rd| NeonInst::Vtbl {
+            len: table.len() as u8,
+            rd,
+            rn0: entry(0),
+            rn1: entry(1),
+            rn2: entry(2),
+            rn3: entry(3),
+            rm,
+        })
+    }
+
+    /// `shuffle` with NEON.
+    fn neon_shuffle_halves(&mut self, sources: &[Reg; 4], mask: u128) -> ValueRegs {
+        // Both halves of the result often need the same instruction or constant.
+        let mut permuted = None;
+        let mut index_reg = None;
+        let mut half = |mask: u64| {
+            // The register and the number of each byte.
+            let bytes = mask
+                .to_le_bytes()
+                .map(|b| (sources[usize::from(b / 8)], b % 8));
+            let first = bytes[0];
+            let selects =
+                |byte: &dyn Fn(u8) -> (Reg, u8)| (0..8).zip(bytes).all(|(i, b)| byte(i) == b);
+
+            // Consecutive bytes of one or two registers.
+            let (rn, amount) = first;
+            let rm = bytes[7].0;
+            let consecutive = |i| {
+                let byte = amount + i;
+                (if byte < 8 { rn } else { rm }, byte % 8)
+            };
+            if selects(&consecutive) {
+                if amount == 0 {
+                    return rn;
+                }
+                return self.neon_raw(|rd| NeonInst::Vext { rd, rn, rm, amount });
+            }
+
+            for (size, len) in [(NeonSize::S32, 4), (NeonSize::S16, 2), (NeonSize::S8, 1)] {
+                // The same lane everywhere.
+                let (rm, byte) = first;
+                if byte % len == 0 && selects(&|i| (rm, byte + i % len)) {
+                    let lane = byte / len;
+                    return self.neon_raw(|rd| NeonInst::VdupLane { size, rd, rm, lane });
+                }
+                // The lanes in reverse order.
+                if selects(&|i| (rm, 8 - len - i / len * len + i % len)) {
+                    let op = Neon2Op::Vrev64;
+                    return self.neon_raw(|rd| NeonInst::Rr { op, size, rd, rm });
+                }
+                // The first or the second result of a permutation of two registers.
+                for op in [
+                    NeonPermuteOp::Vtrn,
+                    NeonPermuteOp::Vuzp,
+                    NeonPermuteOp::Vzip,
+                ] {
+                    if size == NeonSize::S32 && op != NeonPermuteOp::Vtrn {
+                        continue;
+                    }
+                    let lanes = 8 / len;
+                    for result in 0..2 {
+                        // Lane `i` of the result is this lane of `rn` or `rm`.
+                        let lane = |i: u8| match op {
+                            NeonPermuteOp::Vtrn => (i % 2, i - i % 2 + result),
+                            NeonPermuteOp::Vuzp => (2 * i / lanes, 2 * i % lanes + result),
+                            NeonPermuteOp::Vzip => (i % 2, (i + result * lanes) / 2),
+                        };
+                        let source = |register| {
+                            let i = (0..lanes).find(|&i| lane(i).0 == register).unwrap();
+                            bytes[usize::from(i * len)].0
+                        };
+                        let (rn, rm) = (source(0), source(1));
+                        let permutation = |i| {
+                            let (register, lane) = lane(i / len);
+                            (if register == 0 { rn } else { rm }, lane * len + i % len)
+                        };
+                        if !selects(&permutation) {
+                            continue;
+                        }
+                        let key = (op, size, rn, rm);
+                        let results = match permuted {
+                            Some((other, results)) if other == key => results,
+                            _ => {
+                                let rd_m = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+                                let rd_n = self.neon_raw(|rd_n| NeonInst::Permute {
+                                    op,
+                                    size,
+                                    rd_n,
+                                    rd_m,
+                                    rn,
+                                    rm,
+                                });
+                                [rd_n, rd_m.to_reg()]
+                            }
+                        };
+                        permuted = Some((key, results));
+                        return results[usize::from(result)];
+                    }
+                }
+            }
+
+            // All others look up each byte in a table of the registers that are needed.
+            let mut table: SmallVec<[Reg; 4]> = SmallVec::new();
+            let indices = bytes.map(|(reg, byte)| {
+                let entry = table.iter().position(|&other| other == reg);
+                let entry = entry.unwrap_or_else(|| {
+                    table.push(reg);
+                    table.len() - 1
+                });
+                entry as u8 * 8 + byte
+            });
+            let indices = u64::from_le_bytes(indices);
+            let rm = match index_reg {
+                Some((other, reg)) if other == indices => reg,
+                _ => self.neon_const(indices),
+            };
+            index_reg = Some((indices, rm));
+            self.neon_vtbl(&table, rm)
+        };
+        let lo = half(mask as u64);
+        let hi = half((mask >> 64) as u64);
+        ValueRegs::two(lo, hi)
+    }
+
+    /// Any constant in a D register.
+    fn neon_const(&mut self, value: u64) -> Reg {
+        if NeonVmovImm::is_encodable(value) {
+            return self.neon_raw(|rd| NeonInst::Imm { rd, value });
+        }
+        let rt_lo = self.gen_u32(value as u32);
+        let rt_hi = self.gen_u32((value >> 32) as u32);
+        let rd = self.lower_ctx.alloc_tmp(F64).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::MovToFpu64 { rd, rt_lo, rt_hi });
+        rd.to_reg()
+    }
+
     /// Reserve `size` bytes of scratch memory at `[sp, #0]`, for byte
     /// permutations. This is the bottom of the frame, the outgoing-argument
     /// area: below the spill slots, so the register allocator never uses it,
@@ -1606,6 +1756,79 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
     /// A result half that is a whole half of `x` or `y` is that D register,
     /// and one made of whole 32-bit words is assembled in integer registers.
     /// Anything else copies the bytes through scratch memory.
+    fn use_neon(&mut self) -> bool {
+        self.backend.has_neon()
+    }
+
+    fn neon_size(&mut self, ty: Type) -> NeonSize {
+        match ty.lane_bits() {
+            8 => NeonSize::S8,
+            16 => NeonSize::S16,
+            32 => NeonSize::S32,
+            64 => NeonSize::S64,
+            bits => unreachable!("lanes of {bits} bits"),
+        }
+    }
+
+    fn ty_vec128_int_fits_32(&mut self, ty: Type) -> Option<Type> {
+        (ty.is_vector() && ty.bits() == 128 && ty.lane_type().is_int() && ty.lane_bits() <= 32)
+            .then_some(ty)
+    }
+
+    fn neon_imm_half(&mut self, value: u128, half: u8) -> Option<u64> {
+        let value = (value >> (64 * u32::from(half))) as u64;
+        NeonVmovImm::is_encodable(value).then_some(value)
+    }
+
+    fn shift_amount_mask(&mut self, ty: Type) -> u32 {
+        ty.lane_bits() - 1
+    }
+
+    fn lane_half(&mut self, ty: Type, lane: u8) -> u8 {
+        lane / (ty.lane_count() / 2) as u8
+    }
+
+    fn lane_in_half(&mut self, ty: Type, lane: u8) -> u8 {
+        lane % (ty.lane_count() / 2) as u8
+    }
+
+    fn neon_vec_shift_const(
+        &mut self,
+        op: &NeonShiftOp,
+        ty: Type,
+        x: ValueRegs,
+        n: u64,
+    ) -> ValueRegs {
+        let amount = (n % u64::from(ty.lane_bits())) as u8;
+        if amount == 0 {
+            return x;
+        }
+        let size = self.neon_size(ty);
+        let mut half = |rm| {
+            self.neon_raw(|rd| NeonInst::ShiftImm {
+                op: *op,
+                size,
+                rd,
+                rm,
+                amount,
+            })
+        };
+        ValueRegs::two(half(x.regs()[0]), half(x.regs()[1]))
+    }
+
+    fn neon_swizzle(&mut self, x: ValueRegs, idx: ValueRegs) -> ValueRegs {
+        let table = [x.regs()[0], x.regs()[1]];
+        // `vtbl` returns zero for all other indices, too.
+        let lo = self.neon_vtbl(&table, idx.regs()[0]);
+        let hi = self.neon_vtbl(&table, idx.regs()[1]);
+        ValueRegs::two(lo, hi)
+    }
+
+    fn neon_shuffle(&mut self, x: ValueRegs, y: ValueRegs, mask: u128) -> ValueRegs {
+        let sources = [x.regs()[0], x.regs()[1], y.regs()[0], y.regs()[1]];
+        self.neon_shuffle_halves(&sources, mask)
+    }
+
     fn vec_shuffle(&mut self, x: ValueRegs, y: ValueRegs, mask: u128) -> ValueRegs {
         let m = mask.to_le_bytes();
         let halves = [x.regs()[0], x.regs()[1], y.regs()[0], y.regs()[1]];

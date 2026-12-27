@@ -5,6 +5,8 @@ target x86_64 has_avx has_avx512f has_avx512vl has_avx512vnni
 target aarch64
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 ;; Signed*unsigned i8 widening dot-accumulate — the form x64 AVX-VNNI
 ;; `vpdpbusd` computes: `a` sign-extended, `b` zero-extended. On a host with

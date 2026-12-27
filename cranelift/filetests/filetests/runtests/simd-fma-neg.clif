@@ -11,6 +11,8 @@ target pulley64
 target pulley64be
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 ;; This file is not enabled in the interpreter since SIMD fneg is currently broken
 ;; there.

@@ -207,6 +207,7 @@ pub fn infer_native_flags(isa_builder: &mut dyn Configurable) -> Result<(), &'st
     {
         // From the Linux kernel's `arch/arm/include/uapi/asm/hwcap.h`.
         const HWCAP_VFP: libc::c_ulong = 1 << 6;
+        const HWCAP_NEON: libc::c_ulong = 1 << 12;
         const HWCAP_IDIVA: libc::c_ulong = 1 << 17;
         const HWCAP_IDIVT: libc::c_ulong = 1 << 18;
 
@@ -215,6 +216,9 @@ pub fn infer_native_flags(isa_builder: &mut dyn Configurable) -> Result<(), &'st
         // instructions (`has_fp64` is on by default; this is only explicit).
         if hwcap & HWCAP_VFP != 0 {
             isa_builder.enable("has_fp64").unwrap();
+        }
+        if hwcap & HWCAP_NEON != 0 {
+            isa_builder.enable("has_neon").unwrap();
         }
         // Hardware divide in the instruction set the code is generated for.
         let idiv = if cfg!(target_feature = "thumb-mode") {

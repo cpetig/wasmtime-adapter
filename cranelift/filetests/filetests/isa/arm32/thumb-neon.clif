@@ -1,0 +1,133 @@
+test compile precise-output
+target armv7 has_idiv has_neon thumb_mode
+
+function %load_add_store(i32, i32) {
+block0(v0: i32, v1: i32):
+  v2 = load.i32x4 v0
+  v3 = load.i32x4 v1+16
+  v4 = iadd v2, v3
+  store v4, v0+32
+  return
+}
+
+; VCode:
+; block0:
+;   add r2, r0, #8
+;   vld1.8 {d1}, [r0]
+;   vld1.8 {d0}, [r2]
+;   addr r2, [r1, #16]
+;   add r1, r2, #8
+;   vld1.8 {d3}, [r2]
+;   vld1.8 {d2}, [r1]
+;   vadd.32 d1, d1, d3
+;   vadd.32 d0, d0, d2
+;   addr r1, [r0, #32]
+;   add r0, r1, #8
+;   vst1.8 {d1}, [r1]
+;   vst1.8 {d0}, [r0]
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   add.w r2, r0, #8
+;   vld1.8 {d1}, [r0]
+;   vld1.8 {d0}, [r2]
+;   add.w r2, r1, #0x10
+;   add.w r1, r2, #8
+;   vld1.8 {d3}, [r2]
+;   vld1.8 {d2}, [r1]
+;   vadd.i32 d1, d1, d3
+;   vadd.i32 d0, d0, d2
+;   add.w r1, r0, #0x20
+;   add.w r0, r1, #8
+;   vst1.8 {d1}, [r1]
+;   vst1.8 {d0}, [r0]
+;   bx lr
+
+function %extract_i8(i8x16) -> i32 {
+block0(v0: i8x16):
+  v1 = extractlane v0, 11
+  v2 = sextend.i32 v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vmov.s8 r0, d1[3]
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.s8 r0, d1[3]
+;   bx lr
+
+function %swizzle(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = swizzle v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vtbl.8 d5, {d0, d1}, d2
+;   vtbl.8 d1, {d0, d1}, d3
+;   vmov.f64 d0, d5
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f64 d16, d0
+;   vmov.f64 d17, d1
+;   vtbl.8 d5, {d16, d17}, d2
+;   vmov.f64 d16, d0
+;   vmov.f64 d17, d1
+;   vtbl.8 d1, {d16, d17}, d3
+;   vmov.f64 d0, d5
+;   bx lr
+
+function %shift_reg(i8x16, i32) -> i8x16 {
+block0(v0: i8x16, v1: i32):
+  v2 = ushr v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   and r0, r0, #7
+;   rsb r0, r0, #0
+;   vdup.8 d2, r0
+;   vshl.u8 d0, d0, d2
+;   vshl.u8 d1, d1, d2
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   and r0, r0, #7
+;   rsbs r0, r0, #0
+;   vdup.8 d2, r0
+;   vshl.u8 d0, d0, d2
+;   vshl.u8 d1, d1, d2
+;   bx lr
+
+function %narrow(i16x8, i16x8) -> i8x16 {
+block0(v0: i16x8, v1: i16x8):
+  v2 = unarrow v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vqmovun.8 d0, {d0, d1}
+;   vqmovun.8 d1, {d2, d3}
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f64 d16, d0
+;   vmov.f64 d17, d1
+;   vqmovun.s16 d0, q8
+;   vmov.f64 d16, d2
+;   vmov.f64 d17, d3
+;   vqmovun.s16 d1, q8
+;   bx lr
+

@@ -340,7 +340,7 @@ impl asm::CodeSink for BufSink<'_, '_> {
 }
 
 /// Encode one instruction into the buffer, in the given instruction set.
-fn put(sink: &mut MachBuffers<Inst>, mode: asm::Mode, inst: impl asm::Encode) {
+pub(super) fn put(sink: &mut MachBuffers<Inst>, mode: asm::Mode, inst: impl asm::Encode) {
     inst.encode(mode, &mut BufSink(sink));
 }
 
@@ -535,7 +535,7 @@ fn emit_udivrem32(
 }
 
 /// The core register of a real register.
-fn machreg_to_gpr(reg: Reg) -> Gpr {
+pub(super) fn machreg_to_gpr(reg: Reg) -> Gpr {
     Gpr(reg.to_real_reg().unwrap().hw_enc() & 0xf)
 }
 
@@ -549,7 +549,7 @@ fn machreg_to_sreg(reg: Reg) -> SReg {
     SReg(2 * vfp_num(reg))
 }
 
-fn machreg_to_dreg(reg: Reg) -> DReg {
+pub(super) fn machreg_to_dreg(reg: Reg) -> DReg {
     DReg(vfp_num(reg))
 }
 
@@ -818,6 +818,7 @@ impl MachInstEmit for Inst {
             Inst::Nop0 | Inst::DummyUse { .. } => {}
             Inst::Unwind { inst } => sink.add_unwind(inst.clone()),
             Inst::Nop4 => put(sink, mode, asm::dp::Nop),
+            Inst::Neon { inst } => inst.emit(sink, mode),
             Inst::Ret => {
                 emit_vfp_pack(sink, emit_info, state.vfp.rets);
                 put(sink, mode, asm::branch::Bx { rm: Gpr::LR })

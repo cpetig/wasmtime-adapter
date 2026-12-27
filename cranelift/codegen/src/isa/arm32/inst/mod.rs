@@ -20,6 +20,7 @@ pub use self::args::*;
 pub mod regs;
 pub use self::regs::*;
 pub mod emit;
+pub mod neon;
 pub use self::emit::*;
 
 #[cfg(test)]
@@ -75,6 +76,7 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
         | Inst::FpuPop { .. }
         | Inst::Unwind { .. } => {}
         Inst::DummyUse { reg } => collector.reg_use(reg),
+        Inst::Neon { inst } => inst.get_operands(collector),
 
         Inst::BrTable { index, tmp, .. } => {
             use_if_virtual(collector, index);
@@ -739,6 +741,7 @@ impl Inst {
         match self {
             Inst::Nop0 => "nop-zero-len".to_string(),
             Inst::Nop4 => "nop".to_string(),
+            Inst::Neon { inst } => inst.print(),
             Inst::DummyUse { reg } => alloc::format!("dummy_use {}", r(*reg)),
             Inst::Unwind { inst } => alloc::format!("unwind {inst:?}"),
             Inst::Ret => "bx lr".to_string(),

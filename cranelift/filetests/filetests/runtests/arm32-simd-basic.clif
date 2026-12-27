@@ -2,6 +2,8 @@ test run
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
 target armv7 thumb_mode has_idiv has_fp64=false
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 ;; 128-bit vectors in D-register pairs, with integer lanes computed by the
 ;; ARMv6 SIMD instructions.

@@ -6,6 +6,8 @@ target s390x
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
 target armv7 thumb_mode has_idiv has_fp64=false
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 ;; A complete `i32x4` horizontal-add reduction, expressed as two pairwise adds
 ;; plus a lane-0 extract. On aarch64 this lowers to a single `addv`.

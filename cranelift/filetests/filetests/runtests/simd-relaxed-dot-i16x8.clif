@@ -7,6 +7,8 @@ target s390x
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
 target armv7 thumb_mode has_idiv has_fp64=false
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 ;; Test the wasm `i16x8.relaxed_dot_i8x16_i7x16_s` deterministic lowering
 function %relaxed_dot_i16x8(i8x16, i8x16) -> i16x8 {

@@ -14,6 +14,8 @@ target pulley64
 target pulley64be
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 function %i64x2_make0() -> i64x2 {
 block0:

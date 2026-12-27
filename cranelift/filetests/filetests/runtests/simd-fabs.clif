@@ -12,6 +12,8 @@ target pulley64be
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
 target armv7 thumb_mode has_idiv has_fp64=false
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 function %fabs_f32x4(f32x4) -> f32x4 {
 block0(v0: f32x4):

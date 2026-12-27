@@ -660,6 +660,7 @@ information about this check\
             // single-precision-only FPU) runs on any host, as `false` flags
             // aren't checked.
             "has_fp64" => "fp64",
+            "has_neon" => "neon",
             // Interworking (`bx`/`blx`) lets A32 and T32 code freely call each
             // other, and Wasmtime enters all compiled code through such
             // calls, so either code mode works regardless of the host's own.
