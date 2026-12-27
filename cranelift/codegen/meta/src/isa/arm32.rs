@@ -33,5 +33,14 @@ pub(crate) fn define() -> TargetIsa {
         true,
     );
 
+    settings.add_bool(
+        "soft_float",
+        "Don't use floating-point registers: floats are held and passed in \
+         integer registers, as in the base variant of the AAPCS, and arithmetic \
+         calls library functions. Vectors aren't supported.",
+        "",
+        false,
+    );
+
     TargetIsa::new("arm32", settings.build())
 }

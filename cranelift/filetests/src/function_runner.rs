@@ -98,8 +98,19 @@ impl TestFileCompiler {
     /// host machine, this [TargetIsa] must match the host machine's ISA (see
     /// [TestFileCompiler::with_host_isa]).
     pub fn new(isa: OwnedTargetIsa) -> Self {
+        #[cfg(target_arch = "arm")]
+        let builder_isa_flags: Vec<_> = isa
+            .isa_flags()
+            .iter()
+            .map(|flag| flag.to_string())
+            .collect();
         let mut builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
         builder.symbol_lookup_fn(Box::new(lookup_libcall));
+        #[cfg(target_arch = "arm")]
+        if builder_isa_flags.iter().any(|flag| flag == "soft_float=1") {
+            // This is tried before the functions above.
+            builder.symbol_lookup_fn(Box::new(lookup_soft_float_libcall));
+        }
 
         // On Unix platforms force `libm` to get linked into this executable
         // because tests that use libcalls rely on this library being present.
@@ -796,6 +807,109 @@ fn lookup_libcall(name: &str) -> Option<*const u8> {
 
         _ => panic!("unknown libcall {name}"),
     }
+}
+
+/// The functions for the `soft_float` setting of 32-bit Arm. They get floats in integer registers,
+/// also if this program uses floating-point registers.
+#[cfg(target_arch = "arm")]
+fn lookup_soft_float_libcall(name: &str) -> Option<*const u8> {
+    macro_rules! soft {
+        (($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr) => {{
+            extern "aapcs" fn soft($($arg: $ty),*) -> $ret {
+                $body
+            }
+            soft as *const u8
+        }};
+    }
+    /// Whether truncating `x` results in a value between `min` and `max`.
+    fn in_range(x: f64, min: f64, max: f64) -> Option<()> {
+        (x.trunc() >= min && x.trunc() <= max).then_some(())
+    }
+    Some(match name {
+        "__addsf3" => soft!((a: f32, b: f32) -> f32 => a + b),
+        "__subsf3" => soft!((a: f32, b: f32) -> f32 => a - b),
+        "__mulsf3" => soft!((a: f32, b: f32) -> f32 => a * b),
+        "__divsf3" => soft!((a: f32, b: f32) -> f32 => a / b),
+        "sqrtf" => soft!((a: f32) -> f32 => a.sqrt()),
+        "ceilf" => soft!((a: f32) -> f32 => a.ceil()),
+        "floorf" => soft!((a: f32) -> f32 => a.floor()),
+        "truncf" => soft!((a: f32) -> f32 => a.trunc()),
+        "nearbyintf" => soft!((a: f32) -> f32 => a.round_ties_even()),
+        "fmaf" => soft!((a: f32, b: f32, c: f32) -> f32 => a.mul_add(b, c)),
+        "__eqsf2" => soft!((a: f32, b: f32) -> i32 => i32::from(a != b)),
+        "__ltsf2" => {
+            soft!((a: f32, b: f32) -> i32 => a.partial_cmp(&b).map_or(1, |order| order as i32))
+        }
+        "__lesf2" => {
+            soft!((a: f32, b: f32) -> i32 => a.partial_cmp(&b).map_or(1, |order| order as i32))
+        }
+        "__gtsf2" => {
+            soft!((a: f32, b: f32) -> i32 => a.partial_cmp(&b).map_or(-1, |order| order as i32))
+        }
+        "__gesf2" => {
+            soft!((a: f32, b: f32) -> i32 => a.partial_cmp(&b).map_or(-1, |order| order as i32))
+        }
+        "__unordsf2" => soft!((a: f32, b: f32) -> i32 => i32::from(a.is_nan() || b.is_nan())),
+        "__fixsfsi" => {
+            soft!((a: f32) -> i32 => in_range(a.into(), i32::MIN as f64, i32::MAX as f64).map_or(0x55, |()| a as i32))
+        }
+        "__floatsisf" => soft!((a: i32) -> f32 => a as f32),
+        "__fixunssfsi" => {
+            soft!((a: f32) -> u32 => in_range(a.into(), u32::MIN as f64, u32::MAX as f64).map_or(0x55, |()| a as u32))
+        }
+        "__floatunsisf" => soft!((a: u32) -> f32 => a as f32),
+        "__fixsfdi" => {
+            soft!((a: f32) -> i64 => in_range(a.into(), i64::MIN as f64, i64::MAX as f64).map_or(0x55, |()| a as i64))
+        }
+        "__floatdisf" => soft!((a: i64) -> f32 => a as f32),
+        "__fixunssfdi" => {
+            soft!((a: f32) -> u64 => in_range(a.into(), u64::MIN as f64, u64::MAX as f64).map_or(0x55, |()| a as u64))
+        }
+        "__floatundisf" => soft!((a: u64) -> f32 => a as f32),
+        "__adddf3" => soft!((a: f64, b: f64) -> f64 => a + b),
+        "__subdf3" => soft!((a: f64, b: f64) -> f64 => a - b),
+        "__muldf3" => soft!((a: f64, b: f64) -> f64 => a * b),
+        "__divdf3" => soft!((a: f64, b: f64) -> f64 => a / b),
+        "sqrt" => soft!((a: f64) -> f64 => a.sqrt()),
+        "ceil" => soft!((a: f64) -> f64 => a.ceil()),
+        "floor" => soft!((a: f64) -> f64 => a.floor()),
+        "trunc" => soft!((a: f64) -> f64 => a.trunc()),
+        "nearbyint" => soft!((a: f64) -> f64 => a.round_ties_even()),
+        "fma" => soft!((a: f64, b: f64, c: f64) -> f64 => a.mul_add(b, c)),
+        "__eqdf2" => soft!((a: f64, b: f64) -> i32 => i32::from(a != b)),
+        "__ltdf2" => {
+            soft!((a: f64, b: f64) -> i32 => a.partial_cmp(&b).map_or(1, |order| order as i32))
+        }
+        "__ledf2" => {
+            soft!((a: f64, b: f64) -> i32 => a.partial_cmp(&b).map_or(1, |order| order as i32))
+        }
+        "__gtdf2" => {
+            soft!((a: f64, b: f64) -> i32 => a.partial_cmp(&b).map_or(-1, |order| order as i32))
+        }
+        "__gedf2" => {
+            soft!((a: f64, b: f64) -> i32 => a.partial_cmp(&b).map_or(-1, |order| order as i32))
+        }
+        "__unorddf2" => soft!((a: f64, b: f64) -> i32 => i32::from(a.is_nan() || b.is_nan())),
+        "__fixdfsi" => {
+            soft!((a: f64) -> i32 => in_range(a.into(), i32::MIN as f64, i32::MAX as f64).map_or(0x55, |()| a as i32))
+        }
+        "__floatsidf" => soft!((a: i32) -> f64 => a as f64),
+        "__fixunsdfsi" => {
+            soft!((a: f64) -> u32 => in_range(a.into(), u32::MIN as f64, u32::MAX as f64).map_or(0x55, |()| a as u32))
+        }
+        "__floatunsidf" => soft!((a: u32) -> f64 => a as f64),
+        "__fixdfdi" => {
+            soft!((a: f64) -> i64 => in_range(a.into(), i64::MIN as f64, i64::MAX as f64).map_or(0x55, |()| a as i64))
+        }
+        "__floatdidf" => soft!((a: i64) -> f64 => a as f64),
+        "__fixunsdfdi" => {
+            soft!((a: f64) -> u64 => in_range(a.into(), u64::MIN as f64, u64::MAX as f64).map_or(0x55, |()| a as u64))
+        }
+        "__floatundidf" => soft!((a: u64) -> f64 => a as f64),
+        "__extendsfdf2" => soft!((a: f32) -> f64 => a.into()),
+        "__truncdfsf2" => soft!((a: f64) -> f32 => a as f32),
+        _ => return None,
+    })
 }
 
 #[cfg(target_arch = "x86_64")]

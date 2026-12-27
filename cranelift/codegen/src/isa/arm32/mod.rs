@@ -4,7 +4,7 @@ use crate::dominator_tree::DominatorTree;
 use crate::ir::{self, Function, Type};
 use crate::isa::arm32::settings as arm32_settings;
 use crate::isa::{
-    Builder as IsaBuilder, FunctionAlignment, IsaFlagsHashKey, OwnedTargetIsa, TargetIsa,
+    Builder as IsaBuilder, CallConv, FunctionAlignment, IsaFlagsHashKey, OwnedTargetIsa, TargetIsa,
 };
 use crate::loop_analysis::LoopAnalysis;
 use crate::machinst::CompiledCode;
@@ -25,6 +25,7 @@ mod abi;
 pub(crate) mod inst;
 mod lower;
 mod settings;
+mod soft_float;
 
 use self::inst::EmitInfo;
 
@@ -177,6 +178,15 @@ impl TargetIsa for Arm32Backend {
         want_disasm: bool,
         ctrl_plane: &mut ControlPlane,
     ) -> CodegenResult<CompiledCodeStencil> {
+        // This doesn't change the control flow, so `domtree` and `loop_analysis` remain valid.
+        let without_floats;
+        let func = if self.isa_flags.soft_float() {
+            let call_conv = CallConv::triple_default(&self.triple);
+            without_floats = soft_float::run(func, &self.flags, call_conv)?;
+            &without_floats
+        } else {
+            func
+        };
         let vcode = self.compile_vcode(func, domtree, loop_analysis, regalloc_ctx, ctrl_plane)?;
 
         let want_disasm = want_disasm || log::log_enabled!(log::Level::Debug);
@@ -283,7 +293,8 @@ impl TargetIsa for Arm32Backend {
     }
 
     fn has_native_f64(&self) -> bool {
-        self.isa_flags.has_fp64()
+        // The library calls for `soft_float` include those for `f64`.
+        self.isa_flags.has_fp64() || self.isa_flags.soft_float()
     }
 
     fn has_round(&self) -> bool {
@@ -293,7 +304,7 @@ impl TargetIsa for Arm32Backend {
     fn supports_vector_load_store(&self, ty: Type) -> bool {
         // Loads and stores work on all cores, but frontends take them as a sign
         // that the arithmetic does too.
-        self.has_dsp && ty.is_vector() && ty.bits() <= 128
+        self.has_dsp && !self.isa_flags.soft_float() && ty.is_vector() && ty.bits() <= 128
     }
 
     fn has_blendv_lowering(&self, _: Type) -> bool {
@@ -361,7 +372,6 @@ mod test {
     use crate::cursor::{Cursor, FuncCursor};
     use crate::ir::types::{I8X16, I32};
     use crate::ir::{AbiParam, ArgumentPurpose, InstBuilder, Signature, UserFuncName};
-    use crate::isa::CallConv;
     use alloc::string::ToString;
     use core::str::FromStr;
 

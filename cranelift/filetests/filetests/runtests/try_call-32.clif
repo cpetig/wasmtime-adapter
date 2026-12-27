@@ -2,6 +2,8 @@ test run
 set enable_multi_ret_implicit_sret
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
 
 ;; The 32-bit variant of `try_call.clif` (pointers are `i32`s), plus return
 ;; values of other kinds.

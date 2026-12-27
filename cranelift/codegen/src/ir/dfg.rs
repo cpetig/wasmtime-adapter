@@ -1538,6 +1538,16 @@ impl<'a> fmt::Display for DisplayInst<'a> {
     }
 }
 
+impl DataFlowGraph {
+    /// Change the types of all values. This can make instructions invalid.
+    #[cfg(feature = "arm32")]
+    pub(crate) fn map_value_types(&mut self, f: impl Fn(Type) -> Type) {
+        for value in self.values.values_mut() {
+            value.set_type(f(value.ty()));
+        }
+    }
+}
+
 /// Parser routines. These routines should not be used outside the parser.
 impl DataFlowGraph {
     /// Set the type of a value. This is only for use in the parser, which needs
