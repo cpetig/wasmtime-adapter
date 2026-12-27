@@ -1,6 +1,8 @@
 test run
 target x86_64 has_avx has_fma
 target aarch64
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %fma_fneg_rec(f64x2, f64x2, f64x2) -> f64x2 {
 block0(v1: f64x2, v2: f64x2, v3: f64x2):

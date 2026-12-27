@@ -5,6 +5,8 @@ target aarch64
 set enable_multi_ret_implicit_sret
 target riscv64 has_v
 target riscv64 has_v has_c has_zcb
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %snarrow_i64x2(i64x2, i64x2) -> i32x4 {
 block0(v0: i64x2, v1: i64x2):

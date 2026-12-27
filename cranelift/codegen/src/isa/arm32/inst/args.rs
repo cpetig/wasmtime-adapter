@@ -453,6 +453,7 @@ impl BarrierOp {
             BarrierOp::Dsb => "dsb sy",
             BarrierOp::Isb => "isb sy",
             BarrierOp::Clrex => "clrex",
+            BarrierOp::Csdb => "csdb",
         }
     }
 
@@ -463,6 +464,7 @@ impl BarrierOp {
             BarrierOp::Dsb => asm::sync::BarrierOp::Dsb,
             BarrierOp::Isb => asm::sync::BarrierOp::Isb,
             BarrierOp::Clrex => asm::sync::BarrierOp::Clrex,
+            BarrierOp::Csdb => asm::sync::BarrierOp::Csdb,
         }
     }
 }

@@ -125,6 +125,8 @@ impl_encode!(StoreEx, a1, t1);
 /// - `Dsb`: data synchronization barrier (waits for them to complete).
 /// - `Isb`: instruction synchronization barrier (flushes the pipeline).
 /// - `Clrex`: clears the local exclusive monitor.
+/// - `Csdb`: consumption of speculative data barrier (a hint, `nop` on older
+///   cores).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum BarrierOp {
@@ -132,9 +134,10 @@ pub enum BarrierOp {
     Dsb,
     Isb,
     Clrex,
+    Csdb,
 }
 
-/// `dmb sy` / `dsb sy` / `isb sy` / `clrex` -- DMB, DSB, ISB, CLREX,
+/// `dmb sy` / `dsb sy` / `isb sy` / `clrex` / `csdb` -- DMB, DSB, ISB, CLREX, CSDB,
 /// encodings A1 and T1 (full-system option).
 ///
 /// Executes the barrier (`sy` = full system, all access types)
@@ -153,6 +156,7 @@ impl Barrier {
             BarrierOp::Dsb => 0xf57f_f04f,
             BarrierOp::Isb => 0xf57f_f06f,
             BarrierOp::Clrex => 0xf57f_f01f,
+            BarrierOp::Csdb => 0xe320_f014,
         }
     }
 }
@@ -164,6 +168,7 @@ impl Barrier {
             BarrierOp::Dsb => wide(0xf3bf, 0x8f4f),
             BarrierOp::Isb => wide(0xf3bf, 0x8f6f),
             BarrierOp::Clrex => wide(0xf3bf, 0x8f2f),
+            BarrierOp::Csdb => wide(0xf3af, 0x8014),
         }
     }
 }

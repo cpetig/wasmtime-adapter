@@ -286,6 +286,100 @@ impl<'a, 'b> Arm32IsleContext<'a, 'b, MInst, Arm32Backend> {
         rd.to_reg()
     }
 
+    /// `op{s} rd, rn, rm`, which sets the NZCV flags.
+    fn alu_flags_raw(&mut self, op: ALUOp, rn: Reg, rm: Reg) -> Reg {
+        let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(MInst::AluRRRFlags { op, rd, rn, rm });
+        rd.to_reg()
+    }
+
+    /// The full product of two 32-bit integers.
+    fn mul_long_raw(&mut self, signed: bool, rn: Reg, rm: Reg) -> (Reg, Reg) {
+        let rd_lo = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        let rd_hi = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
+        self.lower_ctx.emit(if signed {
+            MInst::Smull {
+                rd_lo,
+                rd_hi,
+                rn,
+                rm,
+            }
+        } else {
+            MInst::Umull {
+                rd_lo,
+                rd_hi,
+                rn,
+                rm,
+            }
+        });
+        (rd_lo.to_reg(), rd_hi.to_reg())
+    }
+
+    /// Apply `f` to each pair of corresponding 64-bit halves of two vectors,
+    /// each as two words.
+    fn vec_map_halves(
+        &mut self,
+        a: ValueRegs,
+        b: ValueRegs,
+        mut f: impl FnMut(&mut Self, [Reg; 2], [Reg; 2]) -> [Reg; 2],
+    ) -> ValueRegs {
+        let mut words = [a.regs()[0]; 4];
+        for (h, words) in words.chunks_mut(2).enumerate() {
+            let (a0, a1) = self.vec_half_words(a, h as u8);
+            let (b0, b1) = self.vec_half_words(b, h as u8);
+            words.copy_from_slice(&f(self, [a0, a1], [b0, b1]));
+        }
+        self.vec_from_words(words)
+    }
+
+    /// A saturating add or subtract of integers of `N` words, least significant
+    /// word first.
+    fn sat_add_sub_words<const N: usize>(
+        &mut self,
+        signed: bool,
+        sub: bool,
+        x: [Reg; N],
+        y: [Reg; N],
+    ) -> [Reg; N] {
+        // The result in case of an overflow. For signed integers that depends on
+        // the sign of `x`.
+        let mut limit = if signed {
+            let sign = self.shift_raw(ShiftOp::Asr, x[N - 1], 31);
+            let mut limit = [self.mvn(sign); N];
+            let max = self.gen_u32(0x7fff_ffff);
+            limit[N - 1] = self.alu_rrr_raw(ALUOp::Eor, sign, max);
+            limit
+        } else {
+            [self.gpr_const(!sub); N]
+        };
+        let (op, op_carry) = if sub {
+            (ALUOp::Sub, ALUOp::Sbc)
+        } else {
+            (ALUOp::Add, ALUOp::Adc)
+        };
+        let mut result = x;
+        for i in 0..N {
+            let op = if i == 0 { op } else { op_carry };
+            result[i] = self.alu_flags_raw(op, x[i], y[i]);
+        }
+        let overflow = match (signed, sub) {
+            (true, _) => Cond::Vs,
+            (false, false) => Cond::Hs,
+            (false, true) => Cond::Lo,
+        };
+        for (limit, result) in limit.iter_mut().zip(result) {
+            *limit = self.csel_reg(overflow, *limit, result);
+        }
+        limit
+    }
+
+    /// Multiply the 16-bit lanes of a word.
+    fn mul_word_16(&mut self, x: Reg, y: Reg) -> Reg {
+        let lo = self.mul_raw(x, y);
+        let hi = self.dsp_mul_raw(DspMul3Op::Smultt, x, y);
+        self.pack_lo_halves(lo, hi)
+    }
+
     fn mul_raw(&mut self, rn: Reg, rm: Reg) -> Reg {
         let rd = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
         self.lower_ctx.emit(MInst::Mul { rd, rn, rm });
@@ -1844,17 +1938,24 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         })
     }
 
-    /// `imul` of 16-bit lanes (per word: `mul` gives the low lane, `smultt`
-    /// the high one) or of 32-bit lanes.
+    /// `imul` of 8-bit lanes (as two multiplies of 16-bit lanes per word), of
+    /// 16-bit lanes (per word: `mul` gives the low lane, `smultt` the high one)
+    /// or of 32-bit lanes.
     fn vec_imul(&mut self, ty: Type, a: ValueRegs, b: ValueRegs) -> ValueRegs {
-        let bits = ty.lane_bits();
-        self.vec_map_words(a, b, |this, x, y| {
-            let lo = this.mul_raw(x, y);
-            if bits == 32 {
-                return lo;
+        self.vec_map_words(a, b, |this, x, y| match ty.lane_bits() {
+            8 => {
+                // The low byte of a 16-bit product only depends on the low bytes.
+                let even = this.mul_word_16(x, y);
+                let x = this.shift_raw(ShiftOp::Lsr, x, 8);
+                let y = this.shift_raw(ShiftOp::Lsr, y, 8);
+                let odd = this.mul_word_16(x, y);
+                let even = this.ext_raw(ExtOp::Uxtb16, even);
+                let odd = this.ext_raw(ExtOp::Uxtb16, odd);
+                let odd = this.shift_raw(ShiftOp::Lsl, odd, 8);
+                this.alu_rrr_raw(ALUOp::Orr, even, odd)
             }
-            let hi = this.dsp_mul_raw(DspMul3Op::Smultt, x, y);
-            this.pack_lo_halves(lo, hi)
+            16 => this.mul_word_16(x, y),
+            _ => this.mul_raw(x, y),
         })
     }
 
@@ -1882,24 +1983,8 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         }
         let mut halves = [a0; 2];
         for (half, (x, y)) in halves.iter_mut().zip([(a0, b0), (a1, b1)]) {
-            let lo = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
-            let hi = self.lower_ctx.alloc_tmp(I32).only_reg().unwrap();
-            self.lower_ctx.emit(if signed {
-                MInst::Smull {
-                    rd_lo: lo,
-                    rd_hi: hi,
-                    rn: x,
-                    rm: y,
-                }
-            } else {
-                MInst::Umull {
-                    rd_lo: lo,
-                    rd_hi: hi,
-                    rn: x,
-                    rm: y,
-                }
-            });
-            *half = self.mov_to_d(lo.to_reg(), hi.to_reg());
+            let (lo, hi) = self.mul_long_raw(signed, x, y);
+            *half = self.mov_to_d(lo, hi);
         }
         ValueRegs::two(halves[0], halves[1])
     }
@@ -2083,24 +2168,177 @@ impl generated_code::Context for Arm32IsleContext<'_, '_, MInst, Arm32Backend> {
         })
     }
 
-    /// `popcnt` of 8-bit lanes, per word by the usual bit-parallel sums
-    /// (of bit pairs, then nibbles, then bytes; no sum crosses a byte).
-    fn vec_popcnt_i8x16(&mut self, x: ValueRegs) -> ValueRegs {
+    /// `popcnt`: count the bits of each byte by the usual bit-parallel sums (of
+    /// bit pairs, then nibbles, then bytes; no sum crosses a byte), then add the
+    /// bytes of each lane.
+    fn vec_popcnt(&mut self, ty: Type, x: ValueRegs) -> ValueRegs {
+        let bits = ty.lane_bits();
         let m1 = self.gen_u32(0x5555_5555);
         let m2 = self.gen_u32(0x3333_3333);
         let m4 = self.gen_u32(0x0f0f_0f0f);
-        self.vec_map_words1(x, |this, w| {
-            let t = this.shift_raw(ShiftOp::Lsr, w, 1);
-            let t = this.alu_rrr_raw(ALUOp::And, t, m1);
-            let w = this.alu_rrr_raw(ALUOp::Sub, w, t);
-            let t = this.shift_raw(ShiftOp::Lsr, w, 2);
-            let t = this.alu_rrr_raw(ALUOp::And, t, m2);
-            let w = this.alu_rrr_raw(ALUOp::And, w, m2);
-            let w = this.alu_rrr_raw(ALUOp::Add, w, t);
-            let t = this.shift_raw(ShiftOp::Lsr, w, 4);
-            let w = this.alu_rrr_raw(ALUOp::Add, w, t);
-            this.alu_rrr_raw(ALUOp::And, w, m4)
+        // What to combine the bytes of wider lanes with.
+        let combine = match bits {
+            8 => None,
+            16 => Some(self.gen_u32(0x00ff_00ff)),
+            _ => Some(self.gen_u32(0x0101_0101)),
+        };
+        let mut words = self.vec_words(x);
+        for word in &mut words {
+            let w = *word;
+            let t = self.shift_raw(ShiftOp::Lsr, w, 1);
+            let t = self.alu_rrr_raw(ALUOp::And, t, m1);
+            let w = self.alu_rrr_raw(ALUOp::Sub, w, t);
+            let t = self.shift_raw(ShiftOp::Lsr, w, 2);
+            let t = self.alu_rrr_raw(ALUOp::And, t, m2);
+            let w = self.alu_rrr_raw(ALUOp::And, w, m2);
+            let w = self.alu_rrr_raw(ALUOp::Add, w, t);
+            let t = self.shift_raw(ShiftOp::Lsr, w, 4);
+            let w = self.alu_rrr_raw(ALUOp::Add, w, t);
+            let w = self.alu_rrr_raw(ALUOp::And, w, m4);
+            *word = match combine {
+                None => w,
+                Some(mask) if bits == 16 => {
+                    // The sums are in the high byte of each lane.
+                    let t = self.shift_raw(ShiftOp::Lsl, w, 8);
+                    let w = self.alu_rrr_raw(ALUOp::Add, w, t);
+                    let w = self.shift_raw(ShiftOp::Lsr, w, 8);
+                    self.alu_rrr_raw(ALUOp::And, w, mask)
+                }
+                Some(ones) => {
+                    let w = self.mul_raw(w, ones);
+                    self.shift_raw(ShiftOp::Lsr, w, 24)
+                }
+            };
+        }
+        if bits == 64 {
+            let zero = self.gpr_const(false);
+            for lane in words.chunks_mut(2) {
+                lane[0] = self.alu_rrr_raw(ALUOp::Add, lane[0], lane[1]);
+                lane[1] = zero;
+            }
+        }
+        self.vec_from_words(words)
+    }
+
+    /// `{s,u}{add,sub}_sat` of 32- and 64-bit lanes.
+    fn vec_sat_wide(
+        &mut self,
+        ty: Type,
+        signed: bool,
+        sub: bool,
+        a: ValueRegs,
+        b: ValueRegs,
+    ) -> ValueRegs {
+        if ty.lane_bits() == 32 {
+            self.vec_map_words(a, b, |this, x, y| {
+                this.sat_add_sub_words(signed, sub, [x], [y])[0]
+            })
+        } else {
+            self.vec_map_halves(a, b, |this, x, y| this.sat_add_sub_words(signed, sub, x, y))
+        }
+    }
+
+    /// `snarrow`/`unarrow`/`uunarrow` of 64-bit lanes: the low word of each lane,
+    /// or the closest value if that isn't the whole lane.
+    fn vec_narrow_i64x2(
+        &mut self,
+        from_signed: bool,
+        to_signed: bool,
+        a: ValueRegs,
+        b: ValueRegs,
+    ) -> ValueRegs {
+        let mut out = [a.regs()[0]; 4];
+        for (i, out) in out.iter_mut().enumerate() {
+            let (lo, hi) = self.vec_half_words(if i < 2 { a } else { b }, i as u8 % 2);
+            let limit = if from_signed {
+                let sign = self.shift_raw(ShiftOp::Asr, hi, 31);
+                if to_signed {
+                    let max = self.gen_u32(0x7fff_ffff);
+                    self.alu_rrr_raw(ALUOp::Eor, sign, max)
+                } else {
+                    self.mvn(sign)
+                }
+            } else {
+                self.gpr_const(true)
+            };
+            let extension = if to_signed {
+                self.shift_raw(ShiftOp::Asr, lo, 31)
+            } else {
+                self.gpr_const(false)
+            };
+            self.cmp_rr(hi, extension);
+            *out = self.csel_reg(Cond::Eq, lo, limit);
+        }
+        self.vec_from_words(out)
+    }
+
+    /// `smulhi`/`umulhi`.
+    fn vec_mulhi(&mut self, ty: Type, signed: bool, a: ValueRegs, b: ValueRegs) -> ValueRegs {
+        match ty.lane_bits() {
+            8 => {
+                let ext = if signed { ExtOp::Sxtb16 } else { ExtOp::Uxtb16 };
+                let mask = self.gen_u32(0xff00_ff00);
+                self.vec_map_words(a, b, |this, x, y| {
+                    // The 16-bit products of the bytes 0 and 2, then 1 and 3.
+                    let [even, odd] = [0, 8].map(|rotation| {
+                        let x = this.ext_ror_raw(ext, x, rotation);
+                        let y = this.ext_ror_raw(ext, y, rotation);
+                        this.mul_word_16(x, y)
+                    });
+                    let even = this.ext_ror_raw(ExtOp::Uxtb16, even, 8);
+                    let odd = this.alu_rrr_raw(ALUOp::And, odd, mask);
+                    this.alu_rrr_raw(ALUOp::Orr, even, odd)
+                })
+            }
+            16 => self.vec_map_words(a, b, |this, x, y| {
+                let (lo, hi) = if signed {
+                    (
+                        this.dsp_mul_raw(DspMul3Op::Smulbb, x, y),
+                        this.dsp_mul_raw(DspMul3Op::Smultt, x, y),
+                    )
+                } else {
+                    let [x0, y0] = [x, y].map(|r| this.ext_raw(ExtOp::Uxth, r));
+                    let [x1, y1] = [x, y].map(|r| this.shift_raw(ShiftOp::Lsr, r, 16));
+                    (this.mul_raw(x0, y0), this.mul_raw(x1, y1))
+                };
+                this.pkh_raw(PkhOp::Pkhtb, hi, lo, 16)
+            }),
+            32 => self.vec_map_words(a, b, |this, x, y| this.mul_long_raw(signed, x, y).1),
+            _ => self.vec_map_halves(a, b, |this, x, y| {
+                let x = ValueRegs::two(x[0], x[1]);
+                let y = ValueRegs::two(y[0], y[1]);
+                let hi = if signed {
+                    generated_code::constructor_smulhi_i64(this, x, y)
+                } else {
+                    generated_code::constructor_umulhi_i64(this, x, y)
+                };
+                [hi.regs()[0], hi.regs()[1]]
+            }),
+        }
+    }
+
+    /// `sqmul_round_sat` of 32-bit lanes: `(a * b + 2^30) >> 31`. That only
+    /// overflows, to `i32::MIN`, for the square of `i32::MIN`, and has no other way
+    /// to get that result.
+    fn vec_sqmul_round_sat_i32x4(&mut self, a: ValueRegs, b: ValueRegs) -> ValueRegs {
+        let round = self.gen_u32(1 << 30);
+        let zero = self.gpr_const(false);
+        let min = self.gen_u32(1 << 31);
+        let max = self.mvn(min);
+        self.vec_map_words(a, b, |this, x, y| {
+            let (lo, hi) = this.mul_long_raw(true, x, y);
+            let lo = this.alu_flags_raw(ALUOp::Add, lo, round);
+            let hi = this.alu_rrr_raw(ALUOp::Adc, hi, zero);
+            let lo = this.shift_raw(ShiftOp::Lsr, lo, 31);
+            let hi = this.shift_raw(ShiftOp::Lsl, hi, 1);
+            let result = this.alu_rrr_raw(ALUOp::Orr, hi, lo);
+            this.cmp_rr(result, min);
+            this.csel_reg(Cond::Eq, max, result)
         })
+    }
+
+    fn lane_32_or_64(&mut self, ty: Type) -> bool {
+        ty.lane_bits() >= 32
     }
 
     /// Whether the ARMv6 SIMD / DSP instructions may be used.

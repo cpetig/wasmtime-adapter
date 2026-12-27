@@ -1063,6 +1063,12 @@ fn synchronization() {
         },
         "clrex",
     );
+    check(
+        Barrier {
+            op: BarrierOp::Csdb,
+        },
+        "csdb",
+    );
 }
 
 #[test]
@@ -2560,6 +2566,12 @@ fn t32_synchronization() {
             op: BarrierOp::Clrex,
         },
         "clrex",
+    );
+    ct(
+        Barrier {
+            op: BarrierOp::Csdb,
+        },
+        "csdb",
     );
 }
 

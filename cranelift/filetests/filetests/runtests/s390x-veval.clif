@@ -2,6 +2,8 @@ test interpret
 test run
 target pulley64
 target s390x arch15
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %band_band_i64x2(i64x2, i64x2, i64x2) -> i64x2 {
 block0(v0: i64x2, v1: i64x2, v2: i64x2):

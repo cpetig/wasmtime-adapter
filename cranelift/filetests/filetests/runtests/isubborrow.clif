@@ -3,6 +3,9 @@ test run
 target x86_64
 target aarch64
 target riscv64
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %ssub_overflow_bin_i8(i8, i8, i8) -> i8, i8 {
 block0(v0: i8, v1: i8, v2: i8):

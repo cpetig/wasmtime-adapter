@@ -2,6 +2,9 @@ test interpret
 test run
 target x86_64
 target riscv64
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 ;; These tests execute the folded lowerings of `usub_overflow`,
 ;; `sadd_overflow` and `ssub_overflow` where the flags output is consumed
