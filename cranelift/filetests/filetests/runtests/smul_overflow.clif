@@ -4,6 +4,9 @@ target x86_64
 target x86_64 has_bmi2
 target s390x
 target aarch64
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
 
 function %smulof_i64(i64, i64) -> i64, i8 {
 block0(v0: i64, v1: i64):

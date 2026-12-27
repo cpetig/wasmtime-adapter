@@ -1,0 +1,298 @@
+test compile precise-output
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+
+function %uadd_overflow_i64(i64, i64) -> i64, i8 {
+block0(v0: i64, v1: i64):
+    v2, v3 = uadd_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+;   push {r9, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   mov r9, r0
+;   ldr r0, [incoming_arg, #8]
+;   ldr r1, [incoming_arg, #4]
+;   adds r0, r2, r0
+;   adcs r1, r3, r1
+;   mov r2, #0; movhs r2, #1
+;   mov r3, r9
+;   str r2, [r3, #0]
+;   add sp, sp, #4
+;   pop {r9, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {sb, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov sb, r0
+;   ldr r0, [sp, #0x10]
+;   ldr r1, [sp, #0x14]
+;   adds r0, r2, r0
+;   adcs r1, r3, r1
+;   mov r2, #0
+;   movhs r2, #1
+;   mov r3, sb
+;   str r2, [r3]
+;   add sp, sp, #4
+;   pop {sb, fp, pc}
+
+function %sadd_overflow_i32(i32, i32) -> i32, i8 {
+block0(v0: i32, v1: i32):
+    v2, v3 = sadd_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   adds r0, r0, r1
+;   mov r1, #0; movvs r1, #1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   adds r0, r0, r1
+;   mov r1, #0
+;   movvs r1, #1
+;   bx lr
+
+function %usub_overflow_i16(i16, i16) -> i16, i8 {
+block0(v0: i16, v1: i16):
+    v2, v3 = usub_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   uxth r3, r0
+;   uxth r0, r1
+;   sub r0, r3, r0
+;   uxth r1, r0
+;   cmp r0, r1
+;   mov r1, #0; movne r1, #1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   uxth r3, r0
+;   uxth r0, r1
+;   sub r0, r3, r0
+;   uxth r1, r0
+;   cmp r0, r1
+;   mov r1, #0
+;   movne r1, #1
+;   bx lr
+
+function %umul_overflow_i32(i32, i32) -> i32, i8 {
+block0(v0: i32, v1: i32):
+    v2, v3 = umul_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   umull r0, r1, r0, r1
+;   cmp r1, #0
+;   mov r1, #0; movne r1, #1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   umull r0, r1, r0, r1
+;   cmp r1, #0
+;   mov r1, #0
+;   movne r1, #1
+;   bx lr
+
+function %smul_overflow_i32(i32, i32) -> i32, i8 {
+block0(v0: i32, v1: i32):
+    v2, v3 = smul_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   smull r0, r1, r0, r1
+;   asr r2, r0, #31
+;   cmp r1, r2
+;   mov r1, #0; movne r1, #1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   smull r0, r1, r0, r1
+;   asr r2, r0, #0x1f
+;   cmp r1, r2
+;   mov r1, #0
+;   movne r1, #1
+;   bx lr
+
+function %smul_overflow_i8(i8, i8) -> i8, i8 {
+block0(v0: i8, v1: i8):
+    v2, v3 = smul_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   sxtb r3, r0
+;   sxtb r0, r1
+;   mul r0, r3, r0
+;   sxtb r1, r0
+;   cmp r0, r1
+;   mov r1, #0; movne r1, #1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   sxtb r3, r0
+;   sxtb r0, r1
+;   mul r0, r3, r0
+;   sxtb r1, r0
+;   cmp r0, r1
+;   mov r1, #0
+;   movne r1, #1
+;   bx lr
+
+function %uadd_overflow_cin_i64(i64, i64, i8) -> i64, i8 {
+block0(v0: i64, v1: i64, v2: i8):
+    v3, v4 = uadd_overflow_cin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+;   push {r4, r5, fp, lr}
+;   add fp, sp, #8
+; block0:
+;   mov r5, r0
+;   ldr r4, [incoming_arg, #16]
+;   ldr r1, [incoming_arg, #12]
+;   ldr r0, [incoming_arg, #8]
+;   uxtb r0, r0
+;   cmp r0, #1
+;   adcs r0, r2, r4
+;   adcs r1, r3, r1
+;   mov r2, #0; movhs r2, #1
+;   mov r3, r5
+;   str r2, [r3, #0]
+;   pop {r4, r5, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, fp, lr}
+;   add fp, sp, #8
+; block1: ; offset 0x8
+;   mov r5, r0
+;   ldr r4, [sp, #0x10]
+;   ldr r1, [sp, #0x14]
+;   ldr r0, [sp, #0x18]
+;   uxtb r0, r0
+;   cmp r0, #1
+;   adcs r0, r2, r4
+;   adcs r1, r3, r1
+;   mov r2, #0
+;   movhs r2, #1
+;   mov r3, r5
+;   str r2, [r3]
+;   pop {r4, r5, fp, pc}
+
+function %usub_overflow_bin_i64(i64, i64, i8) -> i64, i8 {
+block0(v0: i64, v1: i64, v2: i8):
+    v3, v4 = usub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+;   push {r4, r5, r6, r7, fp, lr}
+;   add fp, sp, #16
+; block0:
+;   mov r6, r0
+;   ldr r4, [incoming_arg, #16]
+;   ldr r1, [incoming_arg, #12]
+;   ldr r7, [incoming_arg, #8]
+;   mov r0, #0
+;   uxtb r5, r7
+;   cmp r0, r5
+;   sbcs r0, r2, r4
+;   sbcs r1, r3, r1
+;   mov r2, #0; movlo r2, #1
+;   mov r3, r6
+;   str r2, [r3, #0]
+;   pop {r4, r5, r6, r7, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, r6, r7, fp, lr}
+;   add fp, sp, #0x10
+; block1: ; offset 0x8
+;   mov r6, r0
+;   ldr r4, [sp, #0x18]
+;   ldr r1, [sp, #0x1c]
+;   ldr r7, [sp, #0x20]
+;   mov r0, #0
+;   uxtb r5, r7
+;   cmp r0, r5
+;   sbcs r0, r2, r4
+;   sbcs r1, r3, r1
+;   mov r2, #0
+;   movlo r2, #1
+;   mov r3, r6
+;   str r2, [r3]
+;   pop {r4, r5, r6, r7, fp, pc}
+
+function %spectre_guard(i32, i32, i32) -> i32 {
+block0(v0: i32, v1: i32, v2: i32):
+    v3 = icmp ugt v0, v1
+    v4 = iconst.i32 0
+    v5 = select_spectre_guard v3, v4, v2
+    return v5
+}
+
+; VCode:
+; block0:
+;   mov r3, r0
+;   mov r0, #0
+;   cmp r3, r1
+;   mov r1, r2; movhi r1, r0
+;   csdb
+;   mov r0, r1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   mov r3, r0
+;   mov r0, #0
+;   cmp r3, r1
+;   mov r1, r2
+;   movhi r1, r0
+;   csdb
+;   mov r0, r1
+;   bx lr
+
+function %cls(i32) -> i32 {
+block0(v0: i32):
+    v1 = cls v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   asr r2, r0, #31
+;   eor r0, r0, r2
+;   clz r0, r0
+;   sub r0, r0, #1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   asr r2, r0, #0x1f
+;   eor r0, r0, r2
+;   clz r0, r0
+;   sub r0, r0, #1
+;   bx lr
+

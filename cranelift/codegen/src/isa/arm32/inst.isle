@@ -116,7 +116,8 @@
     (Dmb)
     (Dsb)
     (Isb)
-    (Clrex)))
+    (Clrex)
+    (Csdb)))
 
 ;; Access width for exclusive / acquire-release memory operations. `DWord`
 ;; (64-bit) uses an even/odd register pair and is only valid on the paired
@@ -1090,10 +1091,38 @@
 (extern constructor vec_iabs vec_iabs)
 (decl vec_avg_round (Type ValueRegs ValueRegs) ValueRegs)
 (extern constructor vec_avg_round vec_avg_round)
-(decl vec_popcnt_i8x16 (ValueRegs) ValueRegs)
-(extern constructor vec_popcnt_i8x16 vec_popcnt_i8x16)
+(decl vec_popcnt (Type ValueRegs) ValueRegs)
+(extern constructor vec_popcnt vec_popcnt)
 (decl vec_sqmul_round_sat (ValueRegs ValueRegs) ValueRegs)
 (extern constructor vec_sqmul_round_sat vec_sqmul_round_sat)
+(decl vec_sqmul_round_sat_i32x4 (ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_sqmul_round_sat_i32x4 vec_sqmul_round_sat_i32x4)
+;; `signed`, then `sub`.
+(decl vec_sat_wide (Type bool bool ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_sat_wide vec_sat_wide)
+;; Whether the source and the result are signed.
+(decl vec_narrow_i64x2 (bool bool ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_narrow_i64x2 vec_narrow_i64x2)
+(decl vec_mulhi (Type bool ValueRegs ValueRegs) ValueRegs)
+(extern constructor vec_mulhi vec_mulhi)
+;; `umin` with a constant.
+(decl vec_umin_const (Type u128 Value) ValueRegs)
+(rule (vec_umin_const ty n x) (vec_minmax ty false false (put_in_regs x) (vec_const n)))
+(decl pure lane_32_or_64 (Type) bool)
+(extern constructor lane_32_or_64 lane_32_or_64)
+;; Call a library function for each lane.
+(decl f32x4_libcall_1 (LibCall Value) ValueRegs)
+(rule (f32x4_libcall_1 call x)
+  (let ((x ValueRegs (put_in_regs x)))
+    (f32x4_from_lanes (libcall_1 call (f32x4_lane x 0)) (libcall_1 call (f32x4_lane x 1))
+                      (libcall_1 call (f32x4_lane x 2)) (libcall_1 call (f32x4_lane x 3)))))
+(decl f64x2_libcall_1 (LibCall Value) ValueRegs)
+(rule (f64x2_libcall_1 call x)
+  (let ((x ValueRegs (put_in_regs x)))
+    (value_regs (libcall_1 call (vr_lo x)) (libcall_1 call (vr_hi x)))))
+(decl f32x4_fma_lane (ValueRegs ValueRegs ValueRegs u8) Reg)
+(rule (f32x4_fma_lane x y z n)
+  (libcall_3 (LibCall.FmaF32) (f32x4_lane x n) (f32x4_lane y n) (f32x4_lane z n)))
 
 ;; An operation on the two 64-bit halves of a vector, as `(lo, hi)` pairs.
 (decl vec_i64x2_mul (ValueRegs ValueRegs) ValueRegs)

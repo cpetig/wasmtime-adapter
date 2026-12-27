@@ -228,12 +228,21 @@
   (store_i128 (put_in_regs val) addr offset))
 
 ;; Vectors are held in two floating-point registers.
+(decl vec_to_i128 (ValueRegs) ValueRegs)
+(rule (vec_to_i128 x)
+  (i128_from_halves (mov_from_fpu64 (vr_lo x)) (mov_from_fpu64 (vr_hi x))))
+(decl vec_from_i128 (ValueRegs) ValueRegs)
+(rule (vec_from_i128 x)
+  (value_regs (mov_to_fpu64 (i128_lo x)) (mov_to_fpu64 (i128_hi x))))
 (rule 4 (lower (bitcast $I128 _ x @ (value_type (ty_vec128 _))))
-  (let ((regs ValueRegs (put_in_regs x)))
-    (i128_from_halves (mov_from_fpu64 (vr_lo regs)) (mov_from_fpu64 (vr_hi regs)))))
+  (vec_to_i128 (put_in_regs x)))
 (rule 6 (lower (bitcast (ty_vec128 _) _ x @ (value_type $I128)))
-  (let ((regs ValueRegs (put_in_regs x)))
-    (value_regs (mov_to_fpu64 (i128_lo regs)) (mov_to_fpu64 (i128_hi regs)))))
+  (vec_from_i128 (put_in_regs x)))
+;; An `f128` is held in the same registers as an `i128`.
+(rule 4 (lower (bitcast $F128 _ x @ (value_type (ty_vec128 _))))
+  (vec_to_i128 (put_in_regs x)))
+(rule 6 (lower (bitcast (ty_vec128 _) _ x @ (value_type $F128)))
+  (vec_from_i128 (put_in_regs x)))
 
 ;;;; `iadd` / `isub` / `ineg` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -368,17 +377,11 @@
 (rule 7 (lower (bitselect (ty_vec128 _) c x y))
   (vec_bitselect (put_in_regs c) (put_in_regs x) (put_in_regs y)))
 
-;; `select` of whole vectors: a conditional move of each D half.
-(rule 7 (lower (select (ty_vec128 _) c a b))
-  (let ((av ValueRegs (put_in_regs a))
-        (bv ValueRegs (put_in_regs b))
-        (cond Cond (is_nonzero_cmp c)))
-    (value_regs (fpu_csel (FpuSize.F64) cond (vr_lo av) (vr_lo bv))
-                (fpu_csel (FpuSize.F64) cond (vr_hi av) (vr_hi bv)))))
-
 ;; `vhigh_bits` (Wasm `bitmask`), see `vec_high_bits` in Rust.
 (rule 7 (lower (vhigh_bits (fits_in_32 _) x @ (value_type (ty_vec128 ty))))
   (vec_high_bits ty (put_in_regs x)))
+(rule 8 (lower (vhigh_bits $I64 x @ (value_type (ty_vec128 ty))))
+  (value_regs (vec_high_bits ty (put_in_regs x)) (gen_constant 0)))
 
 ;; Negation: `0 - x`.
 (rule 7 (lower (ineg $I8X16 x))
@@ -418,9 +421,34 @@
   (if-let true (use_dsp))
   (vec_par_op (ParAluOp.Uqsub16) (put_in_regs x) (put_in_regs y)))
 
+;; There are none for wider lanes (see `sat_add_sub_words` in Rust).
+(rule 6 (lower (sadd_sat (ty_vec128_int ty) x y))
+  (if-let true (lane_32_or_64 ty))
+  (vec_sat_wide ty true false (put_in_regs x) (put_in_regs y)))
+(rule 6 (lower (ssub_sat (ty_vec128_int ty) x y))
+  (if-let true (lane_32_or_64 ty))
+  (vec_sat_wide ty true true (put_in_regs x) (put_in_regs y)))
+(rule 6 (lower (uadd_sat (ty_vec128_int ty) x y))
+  (if-let true (lane_32_or_64 ty))
+  (vec_sat_wide ty false false (put_in_regs x) (put_in_regs y)))
+(rule 6 (lower (usub_sat (ty_vec128_int ty) x y))
+  (if-let true (lane_32_or_64 ty))
+  (vec_sat_wide ty false true (put_in_regs x) (put_in_regs y)))
+
+;; High halves of the products.
+(rule 7 (lower (smulhi (ty_vec128_int ty) x y))
+  (if-let true (use_dsp))
+  (vec_mulhi ty true (put_in_regs x) (put_in_regs y)))
+(rule 7 (lower (umulhi (ty_vec128_int ty) x y))
+  (if-let true (use_dsp))
+  (vec_mulhi ty false (put_in_regs x) (put_in_regs y)))
+
 ;; Multiplies (see `vec_imul`/`vec_extmul` in Rust). Wasm's extended
 ;; multiplies are `imul`s of widened halves; those of 16/32-bit lanes map to
 ;; single multiplies per lane.
+(rule 7 (lower (imul $I8X16 x y))
+  (if-let true (use_dsp))
+  (vec_imul $I8X16 (put_in_regs x) (put_in_regs y)))
 (rule 7 (lower (imul $I16X8 x y))
   (if-let true (use_dsp))
   (vec_imul $I16X8 (put_in_regs x) (put_in_regs y)))
@@ -462,6 +490,20 @@
 (rule 7 (lower (unarrow (ty_vec128_int ty) x @ (value_type (lane_fits_in_32 _)) y))
   (if-let true (use_dsp))
   (vec_narrow ty false (put_in_regs x) (put_in_regs y)))
+
+;; `uunarrow` has an unsigned source, so apply the upper bound before the
+;; saturation of a signed one.
+(rule 7 (lower (uunarrow $I16X8 x @ (value_type $I32X4) y))
+  (if-let true (use_dsp))
+  (vec_narrow $I16X8 false (vec_umin_const $I32X4 0x0000ffff0000ffff0000ffff0000ffff x)
+                           (vec_umin_const $I32X4 0x0000ffff0000ffff0000ffff0000ffff y)))
+(rule 7 (lower (uunarrow $I8X16 x @ (value_type $I16X8) y))
+  (if-let true (use_dsp))
+  (vec_narrow $I8X16 false (vec_umin_const $I16X8 0x00ff00ff00ff00ff00ff00ff00ff00ff x)
+                           (vec_umin_const $I16X8 0x00ff00ff00ff00ff00ff00ff00ff00ff y)))
+(rule (lower (snarrow $I32X4 x y)) (vec_narrow_i64x2 true true (put_in_regs x) (put_in_regs y)))
+(rule (lower (unarrow $I32X4 x y)) (vec_narrow_i64x2 true false (put_in_regs x) (put_in_regs y)))
+(rule (lower (uunarrow $I32X4 x y)) (vec_narrow_i64x2 false false (put_in_regs x) (put_in_regs y)))
 
 ;; Extending loads: two word loads, widened.
 (rule 7 (lower (sload8x8 _ flags addr offset))
@@ -548,11 +590,13 @@
 (rule 7 (lower (avg_round (ty_vec128_int (lane_fits_in_32 ty)) x y))
   (if-let true (use_dsp))
   (vec_avg_round ty (put_in_regs x) (put_in_regs y)))
-(rule 7 (lower (popcnt $I8X16 x))
-  (vec_popcnt_i8x16 (put_in_regs x)))
+(rule 7 (lower (popcnt (ty_vec128_int ty) x))
+  (vec_popcnt ty (put_in_regs x)))
 (rule 7 (lower (sqmul_round_sat $I16X8 x y))
   (if-let true (use_dsp))
   (vec_sqmul_round_sat (put_in_regs x) (put_in_regs y)))
+(rule 7 (lower (sqmul_round_sat $I32X4 x y))
+  (vec_sqmul_round_sat_i32x4 (put_in_regs x) (put_in_regs y)))
 
 ;; Byte permutations (see `vec_swizzle` and `vec_shuffle` in Rust).
 (rule 5 (lower (swizzle $I8X16 x idx))
@@ -611,28 +655,127 @@
   (if-let true (use_dsp))
   (vec_par_op (ParAluOp.Usub16) (put_in_regs x) (put_in_regs y)))
 
-;;;; `uadd_overflow` / `uadd_overflow_trap` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;; Arithmetic with overflow ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; `adds` (and `adcs` for the high half of an i64) leaves the unsigned
-;; overflow in the carry flag.
-(decl uadd_with_carry (Type Value Value) ValueRegs)
-(rule (uadd_with_carry $I32 x y)
-  (value_reg (alu_rrr_flags (ALUOp.Add) (put_in_reg x) (put_in_reg y))))
-(rule (uadd_with_carry $I64 x y)
-  (let ((a ValueRegs (put_in_regs x))
-        (b ValueRegs (put_in_regs y))
-        (lo Reg (alu_rrr_flags (ALUOp.Add) (vr_lo a) (vr_lo b)))
-        (hi Reg (alu_rrr_flags (ALUOp.Adc) (vr_hi a) (vr_hi b))))
+;; `op1` on the lowest words, then `op2` on the others, all setting the flags:
+;; `adds`/`adcs` leave the unsigned overflow in the carry flag, `subs`/`sbcs` its
+;; inverse, and all of them the signed overflow in the overflow flag.
+(decl rec carry_chain (Type ALUOp ALUOp ValueRegs ValueRegs) ValueRegs)
+(rule (carry_chain $I32 op1 _ x y)
+  (value_reg (alu_rrr_flags op1 (value_regs_get x 0) (value_regs_get y 0))))
+(rule (carry_chain $I64 op1 op2 x y)
+  (let ((lo Reg (alu_rrr_flags op1 (vr_lo x) (vr_lo y)))
+        (hi Reg (alu_rrr_flags op2 (vr_hi x) (vr_hi y))))
     (value_regs lo hi)))
+(rule (carry_chain $I128 op1 op2 x y)
+  (let ((lo ValueRegs (carry_chain $I64 op1 op2 (i128_lo x) (i128_lo y)))
+        (hi ValueRegs (carry_chain $I64 op2 op2 (i128_hi x) (i128_hi y))))
+    (i128_from_halves lo hi)))
 
-(rule (lower (uadd_overflow (ty_32_or_64 ty) x y))
-  (let ((sum ValueRegs (uadd_with_carry ty x y)))
-    (output_pair sum (value_reg (csetv (Cond.Hs))))))
+;; Set the carry flag for a following `adc` if `c` isn't zero.
+(decl set_carry_in (Value) Unit)
+(rule (set_carry_in c @ (value_type $I8))
+  (emit_side_effect (cmp_imm (ext_rr (ExtOp.Uxtb) (put_in_reg c)) 1)))
+;; Clear the carry flag for a following `sbc` if `b` isn't zero.
+(decl set_borrow_in (Value) Unit)
+(rule (set_borrow_in b @ (value_type $I8))
+  (emit_side_effect (cmp_rr (gen_constant 0) (ext_rr (ExtOp.Uxtb) (put_in_reg b)))))
+
+;; The result of a narrow operation that was done on extended operands in 32 bits,
+;; where it can't overflow, and whether it doesn't fit in the narrow type.
+(decl narrow_overflow (Type bool Reg) InstOutput)
+(rule (narrow_overflow ty signed x)
+  (let ((_ Unit (emit_side_effect (cmp_rr x (extend_narrow ty signed x)))))
+    (output_pair (value_reg x) (value_reg (csetv (Cond.Ne))))))
+
+;; `op1` and `op2` as in `carry_chain`, and the condition for an overflow.
+(decl overflow_op (Type bool ALUOp ALUOp Cond Value Value) InstOutput)
+(rule 1 (overflow_op (ty_8_or_16 ty) signed op _ _ x y)
+  (narrow_overflow ty signed (alu_rrr op (extend_narrow ty signed (put_in_reg x))
+                                         (extend_narrow ty signed (put_in_reg y)))))
+(rule (overflow_op ty _ op1 op2 cond x y)
+  (let ((result ValueRegs (carry_chain ty op1 op2 (put_in_regs x) (put_in_regs y))))
+    (output_pair result (value_reg (csetv cond)))))
+
+(rule (lower (uadd_overflow ty x y))
+  (overflow_op ty false (ALUOp.Add) (ALUOp.Adc) (Cond.Hs) x y))
+(rule (lower (sadd_overflow ty x y))
+  (overflow_op ty true (ALUOp.Add) (ALUOp.Adc) (Cond.Vs) x y))
+(rule (lower (usub_overflow ty x y))
+  (overflow_op ty false (ALUOp.Sub) (ALUOp.Sbc) (Cond.Lo) x y))
+(rule (lower (ssub_overflow ty x y))
+  (overflow_op ty true (ALUOp.Sub) (ALUOp.Sbc) (Cond.Vs) x y))
+
+;; The same with a carry flag that is already set. The operands have to be extended
+;; before that.
+(decl overflow_op_add_cin (Type bool Cond Value Value Value) InstOutput)
+(rule 1 (overflow_op_add_cin (ty_8_or_16 ty) signed _ x y c)
+  (let ((x Reg (extend_narrow ty signed (put_in_reg x)))
+        (y Reg (extend_narrow ty signed (put_in_reg y)))
+        (_ Unit (set_carry_in c)))
+    (narrow_overflow ty signed (alu_rrr (ALUOp.Adc) x y))))
+(rule (overflow_op_add_cin ty _ cond x y c)
+  (let ((x ValueRegs (put_in_regs x))
+        (y ValueRegs (put_in_regs y))
+        (_ Unit (set_carry_in c))
+        (result ValueRegs (carry_chain ty (ALUOp.Adc) (ALUOp.Adc) x y)))
+    (output_pair result (value_reg (csetv cond)))))
+(decl overflow_op_sub_bin (Type bool Cond Value Value Value) InstOutput)
+(rule 1 (overflow_op_sub_bin (ty_8_or_16 ty) signed _ x y b)
+  (let ((x Reg (extend_narrow ty signed (put_in_reg x)))
+        (y Reg (extend_narrow ty signed (put_in_reg y)))
+        (_ Unit (set_borrow_in b)))
+    (narrow_overflow ty signed (alu_rrr (ALUOp.Sbc) x y))))
+(rule (overflow_op_sub_bin ty _ cond x y b)
+  (let ((x ValueRegs (put_in_regs x))
+        (y ValueRegs (put_in_regs y))
+        (_ Unit (set_borrow_in b))
+        (result ValueRegs (carry_chain ty (ALUOp.Sbc) (ALUOp.Sbc) x y)))
+    (output_pair result (value_reg (csetv cond)))))
+
+(rule (lower (uadd_overflow_cin ty x y c)) (overflow_op_add_cin ty false (Cond.Hs) x y c))
+(rule (lower (sadd_overflow_cin ty x y c)) (overflow_op_add_cin ty true (Cond.Vs) x y c))
+(rule (lower (usub_overflow_bin ty x y b)) (overflow_op_sub_bin ty false (Cond.Lo) x y b))
+(rule (lower (ssub_overflow_bin ty x y b)) (overflow_op_sub_bin ty true (Cond.Vs) x y b))
 
 (rule (lower (uadd_overflow_trap (ty_32_or_64 ty) x y code))
-  (let ((sum ValueRegs (uadd_with_carry ty x y))
+  (let ((sum ValueRegs (carry_chain ty (ALUOp.Add) (ALUOp.Adc) (put_in_regs x) (put_in_regs y)))
         (_ Unit (emit_side_effect (trap_if (Cond.Hs) code))))
     (output sum)))
+
+;; A multiply overflows if the high half of the full product isn't the extension of
+;; the low half.
+(rule (lower (umul_overflow (ty_8_or_16 ty) x y))
+  (narrow_overflow ty false (mul (extend_narrow ty false (put_in_reg x))
+                                 (extend_narrow ty false (put_in_reg y)))))
+(rule (lower (smul_overflow (ty_8_or_16 ty) x y))
+  (narrow_overflow ty true (mul (extend_narrow ty true (put_in_reg x))
+                                (extend_narrow ty true (put_in_reg y)))))
+(rule 1 (lower (umul_overflow $I32 x y))
+  (let ((product ValueRegs (umull (put_in_reg x) (put_in_reg y)))
+        (_ Unit (emit_side_effect (cmp_imm (vr_hi product) 0))))
+    (output_pair (value_reg (vr_lo product)) (value_reg (csetv (Cond.Ne))))))
+(rule 1 (lower (smul_overflow $I32 x y))
+  (let ((product ValueRegs (smull (put_in_reg x) (put_in_reg y)))
+        (sign Reg (gen_shift_imm (ShiftOp.Asr) (vr_lo product) 31))
+        (_ Unit (emit_side_effect (cmp_rr (vr_hi product) sign))))
+    (output_pair (value_reg (vr_lo product)) (value_reg (csetv (Cond.Ne))))))
+(rule 1 (lower (umul_overflow $I64 x y))
+  (let ((x ValueRegs (put_in_regs x))
+        (y ValueRegs (put_in_regs y))
+        (lo ValueRegs (mul_i64 x y))
+        (hi ValueRegs (umulhi_i64 x y))
+        (_ Reg (alu_rrr_flags (ALUOp.Orr) (vr_lo hi) (vr_hi hi))))
+    (output_pair lo (value_reg (csetv (Cond.Ne))))))
+(rule 1 (lower (smul_overflow $I64 x y))
+  (let ((x ValueRegs (put_in_regs x))
+        (y ValueRegs (put_in_regs y))
+        (lo ValueRegs (mul_i64 x y))
+        (hi ValueRegs (smulhi_i64 x y))
+        (sign Reg (gen_shift_imm (ShiftOp.Asr) (vr_hi lo) 31))
+        (diff ValueRegs (logical_i64 (ALUOp.Eor) hi (value_regs sign sign)))
+        (_ Reg (alu_rrr_flags (ALUOp.Orr) (vr_lo diff) (vr_hi diff))))
+    (output_pair lo (value_reg (csetv (Cond.Ne))))))
 
 ;; Negation is a reverse-subtract from zero.
 (rule (lower (ineg (fits_in_32 _) x))
@@ -764,6 +907,10 @@
 
 (rule (lower (stack_addr _ stack_slot offset))
   (compute_stack_addr stack_slot offset))
+;; Offsets too large for the addressing of slots, which can point outside the slot.
+(rule 1 (lower (stack_addr _ stack_slot offset))
+  (if-let large_offset (abi_stackslot_large_offset stack_slot offset))
+  (add_imm (compute_stack_addr stack_slot (i32_to_offset32 0)) (i64_cast_unsigned large_offset)))
 
 (rule (lower (get_frame_pointer _))
   (mov_from_preg (fp_reg)))
@@ -994,6 +1141,18 @@
 (rule (lower (fcvt_to_uint ty @ (ty_32_or_64 _) x @ (value_type sty)))
   (if-let true (fcvt_to_int_supported ty sty))
   (gen_fcvt_to_int ty false false sty (put_in_reg x)))
+;; float -> i8/i16: the same as i32, then trap if that doesn't fit.
+(decl trap_if_not_narrow (Type bool Reg) Reg)
+(rule (trap_if_not_narrow ty signed x)
+  (let ((_ Unit (emit_side_effect (cmp_rr x (extend_narrow ty signed x))))
+        (_ Unit (emit_side_effect (trap_if (Cond.Ne) (trap_code_integer_overflow)))))
+    x))
+(rule 1 (lower (fcvt_to_sint ty @ (ty_8_or_16 _) x @ (value_type sty)))
+  (if-let true (fcvt_to_int_supported $I32 sty))
+  (trap_if_not_narrow ty true (value_regs_get (gen_fcvt_to_int $I32 true false sty (put_in_reg x)) 0)))
+(rule 1 (lower (fcvt_to_uint ty @ (ty_8_or_16 _) x @ (value_type sty)))
+  (if-let true (fcvt_to_int_supported $I32 sty))
+  (trap_if_not_narrow ty false (value_regs_get (gen_fcvt_to_int $I32 false false sty (put_in_reg x)) 0)))
 ;; float -> i64, saturating.
 (rule (lower (fcvt_to_sint_sat $I64 x @ (value_type sty)))
   (if-let true (fcvt_to_int_supported $I64 sty))
@@ -1021,17 +1180,8 @@
 (rule (lower (fcopysign $F64 x y))
   (gen_copysign_f64 (put_in_reg x) (put_in_reg y)))
 
-;; Float-valued select (priority 2 so it wins over the fits_in_32 rule for f32).
-(rule 2 (lower (select $F32 c a b))
-  (let ((ra Reg (put_in_reg a))
-        (rb Reg (put_in_reg b))
-        (cond Cond (is_nonzero_cmp c)))
-    (fpu_csel (FpuSize.F32) cond ra rb)))
-(rule 2 (lower (select $F64 c a b))
-  (let ((ra Reg (put_in_reg a))
-        (rb Reg (put_in_reg b))
-        (cond Cond (is_nonzero_cmp c)))
-    (fpu_csel (FpuSize.F64) cond ra rb)))
+;; Bitcasts to the same type.
+(rule 7 (lower (bitcast ty _ x @ (value_type ty))) (put_in_regs x))
 
 ;; Bitcasts between the integer and float register files.
 (rule (lower (bitcast $I32 _ x @ (value_type $F32)))
@@ -1059,12 +1209,6 @@
   (mov_from_fpu32 (put_in_reg x)))
 (rule (lower (bitcast $F16 _ x @ (value_type $I16)))
   (mov_to_fpu32 (put_in_reg x)))
-(rule 2 (lower (select $F16 c a b))
-  (let ((ra Reg (put_in_reg a))
-        (rb Reg (put_in_reg b))
-        (cond Cond (is_nonzero_cmp c)))
-    (fpu_csel (FpuSize.F32) cond ra rb)))
-
 (rule (lower (f128const _ (u128_from_constant n)))
   (let ((lo u64 (u128_low_bits n))
         (hi u64 (u128_high_bits n)))
@@ -1076,12 +1220,6 @@
   (store_i128 (put_in_regs val) addr offset))
 (rule (lower (bitcast $I128 _ x @ (value_type $F128))) (put_in_regs x))
 (rule (lower (bitcast $F128 _ x @ (value_type $I128))) (put_in_regs x))
-(rule 4 (lower (select $F128 c a b))
-  (let ((av ValueRegs (put_in_regs a))
-        (bv ValueRegs (put_in_regs b))
-        (cond Cond (is_nonzero_cmp c)))
-    (csel_i128 cond av bv)))
-
 ;;;; Divides ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; `gen_sdiv`/`gen_udiv` emit the trap-on-zero check (and, for `sdiv`, the
 ;; `INT_MIN / -1` overflow check) before the hardware divide. Without it
@@ -1135,6 +1273,27 @@
   (alu_rr_imm (ALUOp.Sub) (bit_rr (BitOp.Clz) (ext_rr (ExtOp.Uxtb) (put_in_reg x))) 24))
 (rule (lower (clz $I16 x))
   (alu_rr_imm (ALUOp.Sub) (bit_rr (BitOp.Clz) (ext_rr (ExtOp.Uxth) (put_in_reg x))) 16))
+
+;; `cls` doesn't count the sign bit itself: `clz(x ^ sign) - 1`.
+(rule (lower (cls (fits_in_32 ty) x))
+  (let ((x Reg (extend_narrow ty true (put_in_reg x)))
+        (sign Reg (gen_shift_imm (ShiftOp.Asr) x 31)))
+    (alu_rr_imm (ALUOp.Sub) (bit_rr (BitOp.Clz) (alu_rrr (ALUOp.Eor) x sign))
+                            (u32_sub 33 (ty_bits ty)))))
+(rule 1 (lower (cls $I64 x))
+  (let ((x ValueRegs (put_in_regs x))
+        (sign Reg (gen_shift_imm (ShiftOp.Asr) (vr_hi x) 31))
+        (n ValueRegs (clz_i64 (logical_i64 (ALUOp.Eor) x (value_regs sign sign)))))
+    (value_regs (alu_rr_imm (ALUOp.Sub) (vr_lo n) 1) (vr_hi n))))
+(rule 1 (lower (cls $I128 x))
+  (let ((x ValueRegs (put_in_regs x))
+        (sign Reg (gen_shift_imm (ShiftOp.Asr) (value_regs_get x 3) 31))
+        (sign64 ValueRegs (value_regs sign sign))
+        (lo ValueRegs (logical_i64 (ALUOp.Eor) (i128_lo x) sign64))
+        (hi ValueRegs (logical_i64 (ALUOp.Eor) (i128_hi x) sign64))
+        (n ValueRegs (count_i128 hi (clz_i64 hi) (clz_i64 lo)))
+        (n0 Reg (alu_rr_imm (ALUOp.Sub) (value_regs_get n 0) 1)))
+    (i128_from_halves (value_regs n0 (value_regs_get n 1)) (i128_hi n))))
 
 ;; `ctz` is `clz` of the bit-reversed value; narrow values get a sentinel bit
 ;; just above their width so that `ctz(0)` is the width.
@@ -1231,34 +1390,38 @@
 
 ;;;; `select` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Fuse an `icmp` condition into the compare that precedes the select. The
-;; operands (which may need instructions, e.g. for constants) are materialized
-;; before the compare, so that nothing sits between it and the select.
-(rule 1 (lower (select (fits_in_32 _) (icmp _ cc x @ (value_type (fits_in_32 _)) y) a b))
-  (let ((ra Reg (put_in_reg a))
-        (rb Reg (put_in_reg b))
-        (cond Cond (emit_icmp_cmp cc x y)))
-    (csel cond ra rb)))
+;; Conditionally move each register of a value.
+(decl csel_value (Type Cond ValueRegs ValueRegs) ValueRegs)
+(rule (csel_value (fits_in_32 _) cond a b)
+  (value_reg (csel cond (value_regs_get a 0) (value_regs_get b 0))))
+(rule 1 (csel_value $I64 cond a b) (csel_i64 cond a b))
+(rule 1 (csel_value $I128 cond a b) (csel_i128 cond a b))
+(rule 1 (csel_value $F128 cond a b) (csel_i128 cond a b))
+(rule 2 (csel_value (fits_in_32 (ty_scalar_float _)) cond a b)
+  (value_reg (fpu_csel (FpuSize.F32) cond (value_regs_get a 0) (value_regs_get b 0))))
+(rule 1 (csel_value $F64 cond a b)
+  (value_reg (fpu_csel (FpuSize.F64) cond (value_regs_get a 0) (value_regs_get b 0))))
+(rule 3 (csel_value (ty_vec128 _) cond a b)
+  (value_regs (fpu_csel (FpuSize.F64) cond (vr_lo a) (vr_lo b))
+              (fpu_csel (FpuSize.F64) cond (vr_hi a) (vr_hi b))))
 
-;; Generic select: branch on whether the condition value is non-zero.
-(rule (lower (select (fits_in_32 _) c a b))
-  (let ((ra Reg (put_in_reg a))
-        (rb Reg (put_in_reg b))
+;; The operands are materialized before the compare so nothing clobbers the flags in
+;; between.
+(rule (lower (select ty c a b))
+  (let ((a ValueRegs (put_in_regs a))
+        (b ValueRegs (put_in_regs b))
         (cond Cond (is_nonzero_cmp c)))
-    (csel cond ra rb)))
+    (csel_value ty cond a b)))
 
-;; 64-bit select: pick each half of the pair. The operands are materialized
-;; before the compare so nothing clobbers the flags in between.
-(rule 4 (lower (select $I64 c a b))
-  (let ((av ValueRegs (put_in_regs a))
-        (bv ValueRegs (put_in_regs b))
-        (cond Cond (is_nonzero_cmp c)))
-    (csel_i64 cond av bv)))
-(rule 4 (lower (select $I128 c a b))
-  (let ((av ValueRegs (put_in_regs a))
-        (bv ValueRegs (put_in_regs b))
-        (cond Cond (is_nonzero_cmp c)))
-    (csel_i128 cond av bv)))
+;; `csdb` keeps the processor from speculating with a wrong result of the conditional
+;; moves before it. It is a `nop` for cores that don't know it.
+(rule (lower (select_spectre_guard ty c a b))
+  (let ((a ValueRegs (put_in_regs a))
+        (b ValueRegs (put_in_regs b))
+        (cond Cond (is_nonzero_cmp c))
+        (result ValueRegs (csel_value ty cond a b))
+        (_ Unit (emit_side_effect (SideEffectNoResult.Inst (MInst.Barrier (BarrierOp.Csdb))))))
+    result))
 
 ;;;; Shifts: `ishl` / `ushr` / `sshr` / `rotr` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -1553,6 +1716,34 @@
     (emit_side_effect (cond_br cond taken not_taken))))
 
 ;;;; Float lanes ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Library calls per lane, as for scalars.
+(rule 1 (lower (ceil $F32X4 x)) (f32x4_libcall_1 (LibCall.CeilF32) x))
+(rule 1 (lower (floor $F32X4 x)) (f32x4_libcall_1 (LibCall.FloorF32) x))
+(rule 1 (lower (trunc $F32X4 x)) (f32x4_libcall_1 (LibCall.TruncF32) x))
+(rule 1 (lower (nearest $F32X4 x)) (f32x4_libcall_1 (LibCall.NearestF32) x))
+(rule 1 (lower (ceil $F64X2 x)) (f64x2_libcall_1 (LibCall.CeilF64) x))
+(rule 1 (lower (floor $F64X2 x)) (f64x2_libcall_1 (LibCall.FloorF64) x))
+(rule 1 (lower (trunc $F64X2 x)) (f64x2_libcall_1 (LibCall.TruncF64) x))
+(rule 1 (lower (nearest $F64X2 x)) (f64x2_libcall_1 (LibCall.NearestF64) x))
+(rule 1 (lower (fma $F32X4 x y z))
+  (let ((x ValueRegs (put_in_regs x))
+        (y ValueRegs (put_in_regs y))
+        (z ValueRegs (put_in_regs z)))
+    (f32x4_from_lanes (f32x4_fma_lane x y z 0) (f32x4_fma_lane x y z 1)
+                      (f32x4_fma_lane x y z 2) (f32x4_fma_lane x y z 3))))
+(rule 1 (lower (fma $F64X2 x y z))
+  (let ((x ValueRegs (put_in_regs x))
+        (y ValueRegs (put_in_regs y))
+        (z ValueRegs (put_in_regs z)))
+    (value_regs (libcall_3 (LibCall.FmaF64) (vr_lo x) (vr_lo y) (vr_lo z))
+                (libcall_3 (LibCall.FmaF64) (vr_hi x) (vr_hi y) (vr_hi z)))))
+
+;; The sign bits of `y`, all others of `x`.
+(rule 1 (lower (fcopysign $F32X4 x y))
+  (vec_bitselect (vec_const 0x7fffffff7fffffff7fffffff7fffffff) (put_in_regs x) (put_in_regs y)))
+(rule 1 (lower (fcopysign $F64X2 x y))
+  (vec_bitselect (vec_const 0x7fffffffffffffff7fffffffffffffff) (put_in_regs x) (put_in_regs y)))
 
 ;; f32x4: one VFP instruction per lane, as `vadd.f32` etc. on the S halves
 ;; (FPv4-SP has those too). f64x2: the f64 operations on each half, so only
