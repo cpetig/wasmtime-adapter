@@ -48,6 +48,12 @@ impl ABIMachineSpec for Arm32MachineDeps {
         add_ret_area_ptr: bool,
         mut args: ArgsAccumulator,
     ) -> CodegenResult<(u32, Option<usize>)> {
+        if call_conv == isa::CallConv::Winch {
+            return Err(crate::CodegenError::Unsupported(
+                "the Winch calling convention on arm32".into(),
+            ));
+        }
+
         // Integer arguments/returns go in r0-r3 (r0-r1 for most returns), the rest on
         // the stack. This is a simplified AAPCS.
         let (x_start, x_end): (u8, u8) = match args_or_rets {
