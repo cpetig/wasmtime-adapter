@@ -8,6 +8,8 @@ set enable_multi_ret_implicit_sret
 target s390x
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
 
 function %i128_select(i8, i128, i128) -> i128 {
 block0(v0: i8, v1: i128, v2: i128):

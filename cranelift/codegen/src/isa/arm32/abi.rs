@@ -705,6 +705,8 @@ impl ABIMachineSpec for Arm32MachineDeps {
         let lr = link_reg().to_real_reg().unwrap();
         let is_callee_saved = |reg: &Writable<RealReg>| match call_conv {
             _ if reg.to_reg() == fp || reg.to_reg() == lr => false,
+            // These are only clobbered as far as `ALL_CLOBBERS` knows.
+            _ if isa_flags.soft_float() && reg.to_reg().class() == RegClass::Float => false,
             isa::CallConv::PreserveAll => true,
             _ => DEFAULT_CALLEE_SAVES.contains(reg.to_reg().into()),
         };

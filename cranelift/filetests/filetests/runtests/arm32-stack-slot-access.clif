@@ -1,6 +1,8 @@
 test run
 target armv7
 target armv7 thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
 
 ;; Accesses to stack slots at offsets inside and outside of the range of the
 ;; load and store instructions.

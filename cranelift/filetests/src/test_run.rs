@@ -134,8 +134,11 @@ fn is_isa_compatible(
         }
 
         // The Arm32 feature `thumb_mode` is supported on all 32-bit Arm hosts:
-        // Linux on ARMv7 runs Thumb-2 code alongside A32 (interworking).
-        if req_value.name == "thumb_mode" && matches!(host_arch, Architecture::Arm(_)) {
+        // Linux on ARMv7 runs Thumb-2 code alongside A32 (interworking). And
+        // `soft_float` only means that some registers aren't used.
+        if ["thumb_mode", "soft_float"].contains(&req_value.name)
+            && matches!(host_arch, Architecture::Arm(_))
+        {
             continue;
         }
 

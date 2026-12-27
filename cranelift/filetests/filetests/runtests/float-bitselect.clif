@@ -7,6 +7,8 @@ target x86_64 has_avx
 target s390x
 target armv7
 target armv7 thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
 
 function %bitselect_f16(i16, i16, i16) -> i16 {
 block0(v0: i16, v1: i16, v2: i16):

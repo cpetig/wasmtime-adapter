@@ -12,6 +12,8 @@ target riscv64
 target riscv64 has_c has_zcb
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
 
 function %u1() -> i64 sext, f64, i8, i8 sext, i8 sext system_v {
 block0:

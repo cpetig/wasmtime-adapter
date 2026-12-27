@@ -4,6 +4,8 @@ test run
 set enable_llvm_abi_extensions
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
 
 function %f16_load(i16, i16) -> f16 {
     ss0 = explicit_slot 8

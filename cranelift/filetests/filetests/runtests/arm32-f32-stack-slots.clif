@@ -3,6 +3,8 @@ test run
 set enable_multi_ret_implicit_sret
 target armv7
 target armv7 thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
 
 ; `f32` arguments and return values on the stack have slots of 4 bytes. The stack
 ; slot of the caller follows them: it is overwritten if more is stored.

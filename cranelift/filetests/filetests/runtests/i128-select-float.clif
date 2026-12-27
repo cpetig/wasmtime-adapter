@@ -9,6 +9,8 @@ target riscv64 has_c has_zcb
 set enable_multi_ret_implicit_sret
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
 
 function %select_icmp_i128_f32(i128, f32, f32) -> f32 {
 block0(v0: i128, v1: f32, v2: f32):
