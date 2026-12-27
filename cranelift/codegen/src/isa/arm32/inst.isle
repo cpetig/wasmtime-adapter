@@ -199,6 +199,8 @@
 
 (type MInst
   (enum
+    ;; A NEON instruction, see `inst_neon.isle`.
+    (Neon (inst NeonInst))
     ;; A zero-length no-op.
     (Nop0)
     ;; A four-byte no-op.

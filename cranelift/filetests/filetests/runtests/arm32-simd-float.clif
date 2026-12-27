@@ -2,6 +2,8 @@ test run
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
 target armv7 thumb_mode has_idiv has_fp64=false
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 ; f32x4 operations, also on a single-precision-only FPU. Every lane gets a
 ; different value, so that mixed-up lanes show.

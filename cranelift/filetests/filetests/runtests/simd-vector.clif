@@ -16,6 +16,8 @@ target pulley64be
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
 target armv7 thumb_mode has_idiv has_fp64=false
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 function %test_bxor_x_x_i64x2(i64x2) -> i64x2 fast {
 block0(v0: i64x2):

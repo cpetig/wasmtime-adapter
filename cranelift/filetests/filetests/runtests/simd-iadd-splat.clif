@@ -14,6 +14,8 @@ target pulley64
 target pulley64be
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 function %iadd_splat_const_i8x16(i8x16) -> i8x16 {
 block0(v0: i8x16):

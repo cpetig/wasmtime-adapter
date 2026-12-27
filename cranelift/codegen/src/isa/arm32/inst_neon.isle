@@ -1,0 +1,278 @@
+;; NEON instructions, and helpers to use them. All rules that need them are in
+;; `lower_neon.isle`.
+;;
+;; A vector is held in two independent D registers (see `rc_for_type`), so
+;; instructions work on one half of it. Those with an operand in a Q register, which
+;; is an aligned pair of D registers, use one that the register allocator doesn't know
+;; and that all cores with NEON have.
+;;
+;; On 32-bit Arm, NEON calculations treat denormal floats as zero, so calculations
+;; with floats use the VFP instructions.
+
+(type NeonSize extern (enum (S8) (S16) (S32) (S64)))
+(type Neon3Op extern
+  (enum
+    (Vadd)
+    (Vsub)
+    (Vmul)
+    (Vand)
+    (Vbic)
+    (Vorr)
+    (Vorn)
+    (Veor)
+    (VqaddS)
+    (VqaddU)
+    (VqsubS)
+    (VqsubU)
+    (VrhaddU)
+    (Vceq)
+    (VcgeS)
+    (VcgeU)
+    (VcgtS)
+    (VcgtU)
+    (VmaxS)
+    (VmaxU)
+    (VminS)
+    (VminU)
+    (Vpadd)
+    (VpmaxU)
+    (VqrdmulhS)))
+(type Neon2Op extern
+  (enum
+    (Vrev64)
+    (VpaddlS)
+    (VpaddlU)
+    (Vcls)
+    (Vclz)
+    (Vcnt)
+    (Vmvn)
+    (Vabs)
+    (Vneg)
+    (VabsF)
+    (VnegF)
+    (VcvtFromS)
+    (VcvtFromU)
+    (VcvtToS)
+    (VcvtToU)))
+(type NeonShiftOp extern (enum (Vshl) (VshrS) (VshrU)))
+(type NeonPermuteOp extern (enum (Vtrn) (Vuzp) (Vzip)))
+(type NeonNarrowOp extern (enum (Vmovn) (Vqmovun) (VqmovnS) (VqmovnU)))
+
+(type NeonInst
+  (enum
+    ;; `op.size rd, rn, rm`.
+    (Rrr (op Neon3Op) (size NeonSize) (rd WritableReg) (rn Reg) (rm Reg))
+    ;; `vbsl rd, rn, rm`: the bits of `rn` where `mask` is set, else those of `rm`.
+    ;; `rd` starts as `mask`.
+    (Vbsl (rd WritableReg) (mask Reg) (rn Reg) (rm Reg))
+    ;; `vshl.size rd, rm, rn`: shift each lane of `rm` left by that of `rn`, which can
+    ;; be negative.
+    (VshlReg (unsigned bool) (size NeonSize) (rd WritableReg) (rm Reg) (rn Reg))
+    ;; `op.size rd, rm`.
+    (Rr (op Neon2Op) (size NeonSize) (rd WritableReg) (rm Reg))
+    ;; `op.size rd, rm, #amount`.
+    (ShiftImm (op NeonShiftOp) (size NeonSize) (rd WritableReg) (rm Reg) (amount u8))
+    ;; `vmovl.size {rd_lo, rd_hi}, rm`: extend the lanes of `rm`.
+    (Vmovl (unsigned bool) (size NeonSize) (rd_lo WritableReg) (rd_hi WritableReg) (rm Reg))
+    ;; `vmull.size {rd_lo, rd_hi}, rn, rm`: multiply to lanes of twice the size.
+    (Vmull (unsigned bool) (size NeonSize) (rd_lo WritableReg) (rd_hi WritableReg)
+           (rn Reg) (rm Reg))
+    ;; `op.size rd, {rm_lo, rm_hi}`, where `size` is that of the resulting lanes.
+    (Narrow (op NeonNarrowOp) (size NeonSize) (rd WritableReg) (rm_lo Reg) (rm_hi Reg))
+    ;; `vtbl.8 rd, {rn0, ..}, rm`: the bytes of the table at the indices in `rm`. The
+    ;; table consists of the first `len` of the registers.
+    (Vtbl (len u8) (rd WritableReg) (rn0 Reg) (rn1 Reg) (rn2 Reg) (rn3 Reg) (rm Reg))
+    ;; `op.size rn, rm`, with the results in other registers.
+    (Permute (op NeonPermuteOp) (size NeonSize) (rd_n WritableReg) (rd_m WritableReg)
+             (rn Reg) (rm Reg))
+    ;; `vext.8 rd, rn, rm, #amount`: eight consecutive bytes of `rn` and `rm`.
+    (Vext (rd WritableReg) (rn Reg) (rm Reg) (amount u8))
+    ;; `vdup.size rd, rt`.
+    (Vdup (size NeonSize) (rd WritableReg) (rt Reg))
+    ;; `vdup.size rd, rm[lane]`.
+    (VdupLane (size NeonSize) (rd WritableReg) (rm Reg) (lane u8))
+    ;; `vmov.size rt, rn[lane]`, extended to 32 bits.
+    (GetLane (unsigned bool) (size NeonSize) (rt WritableReg) (rn Reg) (lane u8))
+    ;; `vmov.size rd[lane], rt`. `rd` starts as `ri`.
+    (SetLane (size NeonSize) (rd WritableReg) (ri Reg) (lane u8) (rt Reg))
+    ;; `vmov.i8 rd, #imm` or `vmov.i64 rd, #imm`.
+    (Imm (rd WritableReg) (value u64))
+    ;; `vld1.8 {rd}, [rn]`.
+    (Load (rd WritableReg) (rn Reg))
+    ;; `vst1.8 {rt}, [rn]`.
+    (Store (rt Reg) (rn Reg))))
+
+(decl pure use_neon () bool)
+(extern constructor use_neon use_neon)
+
+;; The size of the lanes of a vector type.
+(decl pure neon_size (Type) NeonSize)
+(extern constructor neon_size neon_size)
+;; Matches vectors with lanes of 8, 16 or 32 bits.
+(decl ty_vec128_int_fits_32 (Type) Type)
+(extern extractor ty_vec128_int_fits_32 ty_vec128_int_fits_32)
+
+;; Operations on one half.
+(decl neon_rrr (Neon3Op NeonSize Reg Reg) Reg)
+(rule (neon_rrr op size rn rm)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.Rrr op size rd rn rm)))))
+    rd))
+(decl neon_rr (Neon2Op NeonSize Reg) Reg)
+(rule (neon_rr op size rm)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.Rr op size rd rm)))))
+    rd))
+(decl neon_vbsl (Reg Reg Reg) Reg)
+(rule (neon_vbsl mask rn rm)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.Vbsl rd mask rn rm)))))
+    rd))
+(decl neon_shift_imm (NeonShiftOp NeonSize Reg u8) Reg)
+(rule (neon_shift_imm op size rm amount)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.ShiftImm op size rd rm amount)))))
+    rd))
+(decl neon_vshl_reg (bool NeonSize Reg Reg) Reg)
+(rule (neon_vshl_reg unsigned size rm rn)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.VshlReg unsigned size rd rm rn)))))
+    rd))
+(decl neon_narrow_half (NeonNarrowOp NeonSize ValueRegs) Reg)
+(rule (neon_narrow_half op size x)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.Narrow op size rd (vr_lo x) (vr_hi x))))))
+    rd))
+(decl neon_vdup (NeonSize Reg) Reg)
+(rule (neon_vdup size rt)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.Vdup size rd rt)))))
+    rd))
+(decl neon_vdup_lane (NeonSize Reg u8) Reg)
+(rule (neon_vdup_lane size rm lane)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.VdupLane size rd rm lane)))))
+    rd))
+(decl neon_get_lane (bool NeonSize Reg u8) Reg)
+(rule (neon_get_lane unsigned size rn lane)
+  (let ((rt WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Neon (NeonInst.GetLane unsigned size rt rn lane)))))
+    rt))
+(decl neon_set_lane (NeonSize Reg u8 Reg) Reg)
+(rule (neon_set_lane size ri lane rt)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.SetLane size rd ri lane rt)))))
+    rd))
+(decl neon_load (Reg) Reg)
+(rule (neon_load rn)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.Load rd rn)))))
+    rd))
+
+;; Half of a constant. The value must be one that `vmov` can encode.
+(decl neon_imm (u64) Reg)
+(rule (neon_imm value)
+  (let ((rd WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.Imm rd value)))))
+    rd))
+;; The given half of a constant, if `vmov` can encode it.
+(decl pure partial neon_imm_half (u128 u8) u64)
+(extern constructor neon_imm_half neon_imm_half)
+
+;; Results of twice the size.
+(decl neon_vmovl (bool NeonSize Reg) ValueRegs)
+(rule (neon_vmovl unsigned size rm)
+  (let ((rd_lo WritableReg (temp_writable_reg $F64))
+        (rd_hi WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.Vmovl unsigned size rd_lo rd_hi rm)))))
+    (value_regs rd_lo rd_hi)))
+(decl neon_vmull (bool NeonSize Reg Reg) ValueRegs)
+(rule (neon_vmull unsigned size rn rm)
+  (let ((rd_lo WritableReg (temp_writable_reg $F64))
+        (rd_hi WritableReg (temp_writable_reg $F64))
+        (_ Unit (emit (MInst.Neon (NeonInst.Vmull unsigned size rd_lo rd_hi rn rm)))))
+    (value_regs rd_lo rd_hi)))
+
+;; Operations on both halves.
+(decl neon_vec_rrr (Neon3Op NeonSize ValueRegs ValueRegs) ValueRegs)
+(rule (neon_vec_rrr op size x y)
+  (value_regs (neon_rrr op size (vr_lo x) (vr_lo y))
+              (neon_rrr op size (vr_hi x) (vr_hi y))))
+(decl neon_vec_rr (Neon2Op NeonSize ValueRegs) ValueRegs)
+(rule (neon_vec_rr op size x)
+  (value_regs (neon_rr op size (vr_lo x)) (neon_rr op size (vr_hi x))))
+(decl neon_vec_shift_imm (NeonShiftOp NeonSize ValueRegs u8) ValueRegs)
+(rule (neon_vec_shift_imm op size x amount)
+  (value_regs (neon_shift_imm op size (vr_lo x) amount)
+              (neon_shift_imm op size (vr_hi x) amount)))
+(decl neon_vec_narrow (NeonNarrowOp Type Value Value) ValueRegs)
+(rule (neon_vec_narrow op ty x y)
+  (value_regs (neon_narrow_half op (neon_size ty) (put_in_regs x))
+              (neon_narrow_half op (neon_size ty) (put_in_regs y))))
+;; The operations are the same for all sizes.
+(decl neon_vec_bitwise (Neon3Op Value Value) ValueRegs)
+(rule (neon_vec_bitwise op x y)
+  (neon_vec_rrr op (NeonSize.S32) (put_in_regs x) (put_in_regs y)))
+
+;; `vshl` or `vshr` by a constant, if there is anything to shift. Only the low bits of
+;; the amount matter.
+(decl neon_vec_shift_const (NeonShiftOp Type ValueRegs u64) ValueRegs)
+(extern constructor neon_vec_shift_const neon_vec_shift_const)
+;; Shift all lanes by the same amount, which must be less than the size of the lanes, or
+;; minus that to shift right.
+(decl neon_vec_shift_reg (bool Type ValueRegs Reg) ValueRegs)
+(rule (neon_vec_shift_reg unsigned ty x amount)
+  (let ((amount Reg (neon_vdup (NeonSize.S8) amount)))
+    (value_regs (neon_vshl_reg unsigned (neon_size ty) (vr_lo x) amount)
+                (neon_vshl_reg unsigned (neon_size ty) (vr_hi x) amount))))
+;; A shift amount without the bits that don't matter.
+(decl masked_shift_amount (Type Value) Reg)
+(rule (masked_shift_amount ty y)
+  (alu_rr_imm (ALUOp.And) (shift_amount y) (shift_amount_mask ty)))
+(decl pure shift_amount_mask (Type) u32)
+(extern constructor shift_amount_mask shift_amount_mask)
+
+;; A mask of the lanes with equal bits.
+(decl neon_vceq (Type Reg Reg) Reg)
+(rule (neon_vceq ty x y) (neon_rrr (Neon3Op.Vceq) (neon_size ty) x y))
+(rule 1 (neon_vceq $I64X2 x y) (neon_vceq_64 x y))
+(rule 2 (neon_vceq $F64X2 x y) (neon_vceq_64 x y))
+(decl neon_vceq_64 (Reg Reg) Reg)
+(rule (neon_vceq_64 x y)
+  (let ((eq Reg (neon_rrr (Neon3Op.Vceq) (NeonSize.S32) x y)))
+    (neon_rrr (Neon3Op.Vand) (NeonSize.S32) eq (neon_rr (Neon2Op.Vrev64) (NeonSize.S32) eq))))
+(decl neon_vec_vceq (Type ValueRegs ValueRegs) ValueRegs)
+(rule (neon_vec_vceq ty x y)
+  (value_regs (neon_vceq ty (vr_lo x) (vr_lo y)) (neon_vceq ty (vr_hi x) (vr_hi y))))
+;; A mask of the lanes with `x > y`, for signed 64-bit lanes: the sign of `y - x`.
+(decl neon_vcgt_s64 (Reg Reg) Reg)
+(rule (neon_vcgt_s64 x y)
+  (neon_shift_imm (NeonShiftOp.VshrS) (NeonSize.S64)
+                  (neon_rrr (Neon3Op.VqsubS) (NeonSize.S64) y x) 63))
+(decl neon_vec_vcgt_s64 (ValueRegs ValueRegs) ValueRegs)
+(rule (neon_vec_vcgt_s64 x y)
+  (value_regs (neon_vcgt_s64 (vr_lo x) (vr_lo y)) (neon_vcgt_s64 (vr_hi x) (vr_hi y))))
+(decl neon_vec_not (ValueRegs) ValueRegs)
+(rule (neon_vec_not x) (neon_vec_rr (Neon2Op.Vmvn) (NeonSize.S8) x))
+
+;; Whether any bit of a register is set.
+(decl neon_any_bit (Reg) Cond)
+(rule (neon_any_bit x)
+  (let ((words ValueRegs (mov_from_fpu64 x))
+        (_ Reg (alu_rrr_flags (ALUOp.Orr) (vr_lo words) (vr_hi words))))
+    (Cond.Ne)))
+
+;; Table lookups with both halves of `x` as the table, and a constant permutation of the
+;; bytes of `x` and `y`.
+(decl neon_swizzle (ValueRegs ValueRegs) ValueRegs)
+(extern constructor neon_swizzle neon_swizzle)
+(decl neon_shuffle (ValueRegs ValueRegs u128) ValueRegs)
+(extern constructor neon_shuffle neon_shuffle)
+
+;; The address of byte `delta` of an access.
+(decl neon_address (Value Offset32 i32) Reg)
+(rule (neon_address base offset delta)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.LoadAddr rd (amode_plus base offset delta)))))
+    rd))
+(rule 1 (neon_address base (offset32 0) 0) (put_in_reg base))

@@ -8,6 +8,8 @@ target riscv64 has_v has_c has_zcb
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
 target armv7 thumb_mode has_idiv has_fp64=false
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 ; i8 and i16 are invalid source sizes for x86_64
 
 function %scalartovector_i8(i8) -> i8x16 {

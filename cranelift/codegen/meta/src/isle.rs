@@ -262,7 +262,9 @@ pub fn get_isle_compilations(
                     spec_inputs(&[]),
                     vec![
                         src_isa_arm32.join("inst.isle"),
+                        src_isa_arm32.join("inst_neon.isle"),
                         src_isa_arm32.join("lower.isle"),
+                        src_isa_arm32.join("lower_neon.isle"),
                     ],
                 ]
                 .concat(),

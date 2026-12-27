@@ -2,6 +2,8 @@ test run
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
 target armv7 thumb_mode has_idiv has_fp64=false
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 ;; Each `vec_shuffle` strategy: whole halves (no code), whole words (integer
 ;; registers), mixed, and bytes (through scratch memory); and `swizzle` with

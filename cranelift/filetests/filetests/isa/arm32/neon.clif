@@ -1,0 +1,671 @@
+test compile precise-output
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv has_neon
+
+function %load_add_store(i32, i32) {
+block0(v0: i32, v1: i32):
+  v2 = load.i32x4 v0
+  v3 = load.i32x4 v1+16
+  v4 = iadd v2, v3
+  store v4, v0+32
+  return
+}
+
+; VCode:
+; block0:
+;   add r2, r0, #8
+;   vld1.8 {d1}, [r0]
+;   vld1.8 {d0}, [r2]
+;   addr r2, [r1, #16]
+;   add r1, r2, #8
+;   vld1.8 {d3}, [r2]
+;   vld1.8 {d2}, [r1]
+;   vadd.32 d1, d1, d3
+;   vadd.32 d0, d0, d2
+;   addr r1, [r0, #32]
+;   add r0, r1, #8
+;   vst1.8 {d1}, [r1]
+;   vst1.8 {d0}, [r0]
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   add r2, r0, #8
+;   vld1.8 {d1}, [r0]
+;   vld1.8 {d0}, [r2]
+;   add r2, r1, #0x10
+;   add r1, r2, #8
+;   vld1.8 {d3}, [r2]
+;   vld1.8 {d2}, [r1]
+;   vadd.i32 d1, d1, d3
+;   vadd.i32 d0, d0, d2
+;   add r1, r0, #0x20
+;   add r0, r1, #8
+;   vst1.8 {d1}, [r1]
+;   vst1.8 {d0}, [r0]
+;   bx lr
+
+function %load_extend(i32) -> i16x8 {
+block0(v0: i32):
+  v1 = uload8x8 v0+8
+  return v1
+}
+
+; VCode:
+; block0:
+;   addr r2, [r0, #8]
+;   vld1.8 {d4}, [r2]
+;   vmovl.u8 {d0, d1}, d4
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   add r2, r0, #8
+;   vld1.8 {d4}, [r2]
+;   vmovl.u8 q8, d4
+;   vmov.f64 d0, d16
+;   vmov.f64 d1, d17
+;   bx lr
+
+function %consts() -> i8x16, i8x16 {
+block0:
+  v0 = vconst.i8x16 0x000000000000000000000000000000ff
+  v1 = vconst.i8x16 0x0f0e0d0c0b0a09080706050403020100
+  return v0, v1
+}
+
+; VCode:
+; block0:
+;   vmov d0, #0xff
+;   vmov d1, #0x0
+;   movw r2, #256; movt r2, #770
+;   movw r0, #1284; movt r0, #1798
+;   vmov d2, r2, r0
+;   movw r0, #2312; movt r0, #2826
+;   movw r1, #3340; movt r1, #3854
+;   vmov d3, r0, r1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.i64 d0, #0xff
+;   vmov.i8 d1, #0
+;   movw r2, #0x100
+;   movt r2, #0x302
+;   movw r0, #0x504
+;   movt r0, #0x706
+;   vmov d2, r2, r0
+;   movw r0, #0x908
+;   movt r0, #0xb0a
+;   movw r1, #0xd0c
+;   movt r1, #0xf0e
+;   vmov d3, r0, r1
+;   bx lr
+
+function %extract_i8(i8x16) -> i32 {
+block0(v0: i8x16):
+  v1 = extractlane v0, 11
+  v2 = sextend.i32 v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vmov.s8 r0, d1[3]
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.s8 r0, d1[3]
+;   bx lr
+
+function %insert_i16(i16x8, i16) -> i16x8 {
+block0(v0: i16x8, v1: i16):
+  v2 = insertlane v0, v1, 6
+  return v2
+}
+
+; VCode:
+; block0:
+;   vmov.16 d1[2], d1, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.16 d1[2], r0
+;   bx lr
+
+function %splat_i8(i8) -> i8x16 {
+block0(v0: i8):
+  v1 = splat.i8x16 v0
+  return v1
+}
+
+; VCode:
+; block0:
+;   vdup.8 d1, r0
+;   vmov.f64 d0, d1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vdup.8 d1, r0
+;   vmov.f64 d0, d1
+;   bx lr
+
+function %splat_f32(f32) -> f32x4 {
+block0(v0: f32):
+  v1 = splat.f32x4 v0
+  return v1
+}
+
+; VCode:
+; block0:
+;   vdup.32 d1, d0[0]
+;   vmov.f64 d0, d1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vdup.32 d1, d0[0]
+;   vmov.f64 d0, d1
+;   bx lr
+
+function %swizzle(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = swizzle v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vtbl.8 d5, {d0, d1}, d2
+;   vtbl.8 d1, {d0, d1}, d3
+;   vmov.f64 d0, d5
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f64 d16, d0
+;   vmov.f64 d17, d1
+;   vtbl.8 d5, {d16, d17}, d2
+;   vmov.f64 d16, d0
+;   vmov.f64 d17, d1
+;   vtbl.8 d1, {d16, d17}, d3
+;   vmov.f64 d0, d5
+;   bx lr
+
+function %shuffle_interleave(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 16 1 17 2 18 3 19 4 20 5 21 6 22 7 23]
+  return v2
+}
+
+; VCode:
+; block0:
+;   vzip.8 {d0, d1}, d0, d2
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f64 d16, d0
+;   vmov.f64 d17, d2
+;   vzip.8 d16, d17
+;   vmov.f64 d0, d16
+;   vmov.f64 d1, d17
+;   bx lr
+
+function %shuffle_simple(i8x16, i8x16) -> i8x16, i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23]
+  v3 = shuffle v0, v1, [2 3 2 3 2 3 2 3 7 6 5 4 3 2 1 0]
+  return v2, v3
+}
+
+; VCode:
+; block0:
+;   vmov.f64 d4, d2
+;   vdup.16 d2, d0[1]
+;   vrev64.8 d3, d0
+;   vmov.f64 d0, d1
+;   vmov.f64 d1, d4
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f64 d4, d2
+;   vdup.16 d2, d0[1]
+;   vrev64.8 d3, d0
+;   vmov.f64 d0, d1
+;   vmov.f64 d1, d4
+;   bx lr
+
+function %shuffle_rotate(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18]
+  return v2
+}
+
+; VCode:
+; block0:
+;   vext.8 d0, d0, d1, #3
+;   vext.8 d1, d1, d2, #3
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vext.8 d0, d0, d1, #3
+;   vext.8 d1, d1, d2, #3
+;   bx lr
+
+function %shuffle_swap_bytes(i8x16) -> i8x16 {
+block0(v0: i8x16):
+  v1 = shuffle v0, v0, [3 2 1 0 7 6 5 4 11 10 9 8 15 14 13 12]
+  return v1
+}
+
+; VCode:
+; block0:
+;   movw r3, #515; movt r3, #1
+;   movw r0, #1543; movt r0, #1029
+;   vmov d7, r3, r0
+;   vtbl.8 d0, {d0}, d7
+;   vtbl.8 d1, {d1}, d7
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   movw r3, #0x203
+;   movt r3, #1
+;   movw r0, #0x607
+;   movt r0, #0x405
+;   vmov d7, r3, r0
+;   vtbl.8 d0, {d0}, d7
+;   vtbl.8 d1, {d1}, d7
+;   bx lr
+
+function %bitselect(i8x16, i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16, v2: i8x16):
+  v3 = bitselect v0, v1, v2
+  return v3
+}
+
+; VCode:
+; block0:
+;   vbsl d0, d0, d2, d4
+;   vbsl d1, d1, d3, d5
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vbsl d0, d2, d4
+;   vbsl d1, d3, d5
+;   bx lr
+
+function %band_not(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+  v2 = bnot v1
+  v3 = band v0, v2
+  return v3
+}
+
+; VCode:
+; block0:
+;   vbic.32 d0, d0, d2
+;   vbic.32 d1, d1, d3
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vbic d0, d0, d2
+;   vbic d1, d1, d3
+;   bx lr
+
+function %all_true(i8x16) -> i8 {
+block0(v0: i8x16):
+  v1 = vall_true v0
+  return v1
+}
+
+; VCode:
+; block0:
+;   vmov d3, #0x0
+;   vceq.8 d5, d0, d3
+;   vceq.8 d7, d1, d3
+;   vorr.32 d0, d5, d7
+;   vmov r1, r0, d0
+;   orrs r0, r1, r0
+;   mov r0, #0; moveq r0, #1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.i8 d3, #0
+;   vceq.i8 d5, d0, d3
+;   vceq.i8 d7, d1, d3
+;   vorr d0, d5, d7
+;   vmov r1, r0, d0
+;   orrs r0, r1, r0
+;   mov r0, #0
+;   moveq r0, #1
+;   bx lr
+
+function %any_true(i8x16) -> i8 {
+block0(v0: i8x16):
+  v1 = vany_true v0
+  return v1
+}
+
+; VCode:
+; block0:
+;   vorr.32 d3, d0, d1
+;   vmov r1, r0, d3
+;   orrs r0, r1, r0
+;   mov r0, #0; movne r0, #1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vorr d3, d0, d1
+;   vmov r1, r0, d3
+;   orrs r0, r1, r0
+;   mov r0, #0
+;   movne r0, #1
+;   bx lr
+
+function %mul_extended(i16x8, i16x8) -> i32x4 {
+block0(v0: i16x8, v1: i16x8):
+  v2 = swiden_high v0
+  v3 = swiden_high v1
+  v4 = imul v2, v3
+  return v4
+}
+
+; VCode:
+; block0:
+;   vmull.s16 {d0, d1}, d1, d3
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmull.s16 q8, d1, d3
+;   vmov.f64 d0, d16
+;   vmov.f64 d1, d17
+;   bx lr
+
+function %dot(i16x8, i16x8) -> i32x4 {
+block0(v0: i16x8, v1: i16x8):
+  v2 = swiden_low v0
+  v3 = swiden_low v1
+  v4 = imul v2, v3
+  v5 = swiden_high v0
+  v6 = swiden_high v1
+  v7 = imul v5, v6
+  v8 = iadd_pairwise v4, v7
+  return v8
+}
+
+; VCode:
+; block0:
+;   vmull.s16 {d5, d6}, d0, d2
+;   vmull.s16 {d2, d1}, d1, d3
+;   vpadd.32 d0, d5, d6
+;   vpadd.32 d1, d2, d1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmull.s16 q8, d0, d2
+;   vmov.f64 d5, d16
+;   vmov.f64 d6, d17
+;   vmull.s16 q8, d1, d3
+;   vmov.f64 d2, d16
+;   vmov.f64 d1, d17
+;   vpadd.i32 d0, d5, d6
+;   vpadd.i32 d1, d2, d1
+;   bx lr
+
+function %umin(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = umin v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vmin.u8 d0, d0, d2
+;   vmin.u8 d1, d1, d3
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmin.u8 d0, d0, d2
+;   vmin.u8 d1, d1, d3
+;   bx lr
+
+function %abs_i64(i64x2) -> i64x2 {
+block0(v0: i64x2):
+  v1 = iabs v0
+  return v1
+}
+
+; VCode:
+; block0:
+;   vshr.s64 d3, d0, #63
+;   vshr.s64 d5, d1, #63
+;   veor.64 d7, d0, d3
+;   veor.64 d1, d1, d5
+;   vsub.64 d0, d7, d3
+;   vsub.64 d1, d1, d5
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vshr.s64 d3, d0, #0x3f
+;   vshr.s64 d5, d1, #0x3f
+;   veor d7, d0, d3
+;   veor d1, d1, d5
+;   vsub.i64 d0, d7, d3
+;   vsub.i64 d1, d1, d5
+;   bx lr
+
+function %popcnt_i32(i32x4) -> i32x4 {
+block0(v0: i32x4):
+  v1 = popcnt v0
+  return v1
+}
+
+; VCode:
+; block0:
+;   vcnt.8 d3, d0
+;   vcnt.8 d5, d1
+;   vpaddl.u8 d7, d3
+;   vpaddl.u8 d1, d5
+;   vpaddl.u16 d0, d7
+;   vpaddl.u16 d1, d1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vcnt.8 d3, d0
+;   vcnt.8 d5, d1
+;   vpaddl.u8 d7, d3
+;   vpaddl.u8 d1, d5
+;   vpaddl.u16 d0, d7
+;   vpaddl.u16 d1, d1
+;   bx lr
+
+function %cmp_slt(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+  v2 = icmp slt v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vcgt.s16 d0, d2, d0
+;   vcgt.s16 d1, d3, d1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vcgt.s16 d0, d2, d0
+;   vcgt.s16 d1, d3, d1
+;   bx lr
+
+function %cmp_eq_i64(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+  v2 = icmp eq v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vceq.32 d5, d0, d2
+;   vrev64.32 d7, d5
+;   vand.32 d0, d5, d7
+;   vceq.32 d1, d1, d3
+;   vrev64.32 d2, d1
+;   vand.32 d1, d1, d2
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vceq.i32 d5, d0, d2
+;   vrev64.32 d7, d5
+;   vand d0, d5, d7
+;   vceq.i32 d1, d1, d3
+;   vrev64.32 d2, d1
+;   vand d1, d1, d2
+;   bx lr
+
+function %cmp_sle_i64(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+  v2 = icmp sle v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vqsub.s64 d5, d2, d0
+;   vshr.s64 d7, d5, #63
+;   vqsub.s64 d0, d3, d1
+;   vshr.s64 d1, d0, #63
+;   vmvn.8 d0, d7
+;   vmvn.8 d1, d1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vqsub.s64 d5, d2, d0
+;   vshr.s64 d7, d5, #0x3f
+;   vqsub.s64 d0, d3, d1
+;   vshr.s64 d1, d0, #0x3f
+;   vmvn d0, d7
+;   vmvn d1, d1
+;   bx lr
+
+function %shift_const(i32x4) -> i32x4 {
+block0(v0: i32x4):
+  v1 = iconst.i32 5
+  v2 = sshr v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vshr.s32 d0, d0, #5
+;   vshr.s32 d1, d1, #5
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vshr.s32 d0, d0, #5
+;   vshr.s32 d1, d1, #5
+;   bx lr
+
+function %shift_reg(i8x16, i32) -> i8x16 {
+block0(v0: i8x16, v1: i32):
+  v2 = ushr v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   and r0, r0, #7
+;   rsb r0, r0, #0
+;   vdup.8 d2, r0
+;   vshl.u8 d0, d0, d2
+;   vshl.u8 d1, d1, d2
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   and r0, r0, #7
+;   rsb r0, r0, #0
+;   vdup.8 d2, r0
+;   vshl.u8 d0, d0, d2
+;   vshl.u8 d1, d1, d2
+;   bx lr
+
+function %narrow(i16x8, i16x8) -> i8x16 {
+block0(v0: i16x8, v1: i16x8):
+  v2 = unarrow v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vqmovun.8 d0, {d0, d1}
+;   vqmovun.8 d1, {d2, d3}
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmov.f64 d16, d0
+;   vmov.f64 d17, d1
+;   vqmovun.s16 d0, q8
+;   vmov.f64 d16, d2
+;   vmov.f64 d17, d3
+;   vqmovun.s16 d1, q8
+;   bx lr
+
+function %convert(i32x4) -> f32x4 {
+block0(v0: i32x4):
+  v1 = fcvt_from_sint.f32x4 v0
+  return v1
+}
+
+; VCode:
+; block0:
+;   vcvtfrom.s32 d0, d0
+;   vcvtfrom.s32 d1, d1
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vcvt.f32.s32 d0, d0
+;   vcvt.f32.s32 d1, d1
+;   bx lr
+
+;; NEON would treat denormal numbers as zero.
+function %fadd(f32x4, f32x4) -> f32x4 {
+block0(v0: f32x4, v1: f32x4):
+  v2 = fadd v0, v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   vadd.f32x2 d0, d0, d2
+;   vadd.f32x2 d1, d1, d3
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vadd.f32 s0, s0, s4
+;   vadd.f32 s1, s1, s5
+;   vadd.f32 s2, s2, s6
+;   vadd.f32 s3, s3, s7
+;   bx lr
+

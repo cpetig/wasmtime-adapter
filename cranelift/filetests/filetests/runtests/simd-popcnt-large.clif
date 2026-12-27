@@ -6,6 +6,8 @@ target riscv64 has_v
 target riscv64 has_v has_c has_zcb
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 ;; This file contains tests for the popcnt instruction with element sizes larger than i8.
 ;; X86 does not support these yet, but we should merge this with the main file once it does.

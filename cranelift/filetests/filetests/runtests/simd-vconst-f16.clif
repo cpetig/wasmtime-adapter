@@ -4,6 +4,8 @@ target riscv64 has_v has_zvfh
 target riscv64 has_v has_zvfh has_c has_zcb
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 function %vconst_zeroes_f16x8() -> f16x8 {
 block0:

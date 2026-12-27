@@ -10,6 +10,8 @@ target riscv64 has_v
 target riscv64 has_v has_c has_zcb
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 function %simd_band(f32, f32) -> f32x4 fast {
 block0(v0: f32, v1: f32):

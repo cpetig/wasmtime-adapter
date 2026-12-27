@@ -28,6 +28,8 @@ target pulley64
 target pulley64be
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 function %bitselect_i64x2(i64x2, i64x2, i64x2) -> i64x2 {
 block0(v0: i64x2, v1: i64x2, v2: i64x2):

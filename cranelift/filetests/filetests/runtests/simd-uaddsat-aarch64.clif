@@ -6,6 +6,8 @@ target riscv64 has_v
 target riscv64 has_v has_c has_zcb
 target armv7 has_idiv
 target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 ; i32x4 vectors aren't supported in `uadd_sat` outside AArch64 at the moment
 function %uaddsat_i32x4(i32x4, i32x4) -> i32x4 {

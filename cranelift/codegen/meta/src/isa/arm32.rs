@@ -34,6 +34,15 @@ pub(crate) fn define() -> TargetIsa {
     );
 
     settings.add_bool(
+        "has_neon",
+        "Has the Advanced SIMD (NEON) instructions, as nearly all Cortex-A \
+         cores do. They are used for vectors, except for calculations with \
+         floats, which would treat denormal numbers as zero.",
+        "",
+        false,
+    );
+
+    settings.add_bool(
         "soft_float",
         "Don't use floating-point registers: floats are held and passed in \
          integer registers, as in the base variant of the AAPCS, and arithmetic \

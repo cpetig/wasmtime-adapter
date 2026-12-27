@@ -10,6 +10,8 @@ target riscv64 has_v has_c has_zcb
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
 target armv7 thumb_mode has_idiv has_fp64=false
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 function %vhighbits_f32x4(f32x4) -> i8 {
 block0(v0: f32x4):

@@ -1,0 +1,1193 @@
+test interpret
+test run
+target aarch64
+target s390x
+target x86_64
+target x86_64 has_sse3 has_ssse3 has_sse41 has_sse42 has_avx
+target riscv64 has_v
+target pulley32
+target pulley64
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
+
+;; Permutations of lanes, rotations, repeated lanes and lanes in reverse order: many
+;; targets have special instructions for them. The halves of the results are often
+;; different patterns.
+
+function %s0(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 16 1 17 2 18 3 19 4 20 5 21 6 22 7 23]
+  return v2
+}
+; run: %s0(0x78953aaeadbc82aa896d5556442b1421, 0x297227c13aae404bc225d014a43545fa) == 0xc289256dd0551456a444352b4514fa21
+
+function %s1(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 16 1 17 2 18 3 19 8 24 9 25 10 26 11 27]
+  return v2
+}
+; run: %s1(0x7a60143ad32e07069717378dea3a97ba, 0x6a33a1f48196c1de34517b55e63b52d7) == 0x81d3962ec107de06e6ea3b3a5297d7ba
+
+function %s2(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 20 5 21 6 22 7 23 12 28 13 29 14 30 15 31]
+  return v2
+}
+; run: %s2(0x6e8039e9a22020cca0c8e6a397050d14, 0x74ad2ee52d8f29b87e659d6a5d84b6f0) == 0x746ead802e39e5e97ea065c89de66aa3
+
+function %s3(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 8 1 9 2 10 3 11 4 12 5 13 6 14 7 15]
+  return v2
+}
+; run: %s3(0x25cd7c0a707d2f33ab7d9ba25fa7159d, 0x4c5b5827a7334ef0fcb794050b262489) == 0x25abcd7d7c9b0aa2705f7da72f15339d
+
+function %s4(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 8 1 9 2 10 3 11 16 24 17 25 18 26 19 27]
+  return v2
+}
+; run: %s4(0x7e1850dd995b69a11048694096369ca3, 0x09d50cf88457adca05e8e080dce42081) == 0x99965b36699ca1a399965b36699ca1a3
+
+function %s5(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 12 5 13 6 14 7 15 20 28 21 29 22 30 23 31]
+  return v2
+}
+; run: %s5(0xe0a25a03f8772d58cdcb8d84464046b5, 0x9f6851bc2418708cacd373f5fda07a73) == 0x9fac68d35173bcf5e0cda2cb5a8d0384
+
+function %s6(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 16 1 17 2 18 3 19 4 20 5 21 6 22 7 23]
+  return v2
+}
+; run: %s6(0xb2c9fd1a6fda804f5ac13f2bed54be99, 0x54cbddc37be329472a8833822e1454c4) == 0x2a5a88c1333f822b2eed145454bec499
+
+function %s7(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 16 1 17 2 18 3 19 0 16 1 17 2 18 3 19]
+  return v2
+}
+; run: %s7(0x0ae06102c17f8e973cd1dc3d6cf940e0, 0xd7fbb656e4809f8b664b915869857c0f) == 0x696c85f97c400fe0696c85f97c400fe0
+
+function %s8(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 20 5 21 6 22 7 23 4 20 5 21 6 22 7 23]
+  return v2
+}
+; run: %s8(0xa5b6df9fbf264597063c0c379168c46a, 0x658e0168c3c139fcadcc9cb3e6e23f00) == 0xad06cc3c9c0cb337ad06cc3c9c0cb337
+
+function %s9(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 24 9 25 10 26 11 27 12 28 13 29 14 30 15 31]
+  return v2
+}
+; run: %s9(0x947efc22accfdac701b865e6579cd1ec, 0xf884ec4d9bd287b205255b8acb4fd00a) == 0xf894847eecfc4d229bacd2cf87dab2c7
+
+function %s10(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 24 9 25 10 26 11 27 8 24 9 25 10 26 11 27]
+  return v2
+}
+; run: %s10(0x6a9b8dcd2f52540ae222b523d8328a17, 0xccc876b68a985619efbc262389aa796a) == 0x8a2f98525654190a8a2f98525654190a
+
+function %s11(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [12 28 13 29 14 30 15 31 12 28 13 29 14 30 15 31]
+  return v2
+}
+; run: %s11(0x4be3542561897fdda2ce0f7d8471a884, 0x7436229c693b7bcd9eb8e1464653eb86) == 0x744b36e322549c25744b36e322549c25
+
+function %s12(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 2 4 6 16 18 20 22 1 3 5 7 17 19 21 23]
+  return v2
+}
+; run: %s12(0x7130583c8cafe2fd116e0b1c175f33fc, 0xfea984e76cc7ec91787656c1e6fd77cc) == 0x7856e677110b173376c1fdcc6e1c5ffc
+
+function %s13(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 2 4 6 16 18 20 22 8 10 12 14 24 26 28 30]
+  return v2
+}
+; run: %s13(0xc6070f4d51cc6493c4a3f5020717286d, 0xdd3c8c15421f12079bec284282c21d4a) == 0x074dcc93074dcc93a302176da302176d
+
+function %s14(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [1 3 5 7 17 19 21 23 9 11 13 15 25 27 29 31]
+  return v2
+}
+; run: %s14(0xdbb3591e7d7c8589a8c7e5628e42ff0e, 0x16db681e4d315a80258823d966d3b41f) == 0xdb597d85db597d85a8e58effa8e58eff
+
+function %s15(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 2 4 6 8 10 12 14 1 3 5 7 9 11 13 15]
+  return v2
+}
+; run: %s15(0x802e8a0ce4ca41e2104014a032bdf02e, 0x7dd9309b3bc28542a0851dc4119a2ba6) == 0x808ae441101432f02e0ccae240a0bd2e
+
+function %s16(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30]
+  return v2
+}
+; run: %s16(0x31a6c7bd6650950fe54235f6c8ada969, 0x4c3e04a68bb4a398d5a099162140b0d1) == 0x3ea6b498a01640d1a6bd500f42f6ad69
+
+function %s17(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [1 3 5 7 9 11 13 15 17 19 21 23 25 27 29 31]
+  return v2
+}
+; run: %s17(0x7d80fb18441c28c2bae8f58fe723a7a6, 0xd25e394471804b0e55aeed9dcebdb9ad) == 0xd239714b55edceb97dfb4428baf5e7a7
+
+function %s18(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 2 4 6 16 18 20 22 1 3 5 7 17 19 21 23]
+  return v2
+}
+; run: %s18(0x91f9bc0bdd586f252822856836883219, 0xf9c20467d08325f660bbe7d978fc6670) == 0x28853632288536322268881922688819
+
+function %s19(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 2 4 6 16 18 20 22 0 2 4 6 16 18 20 22]
+  return v2
+}
+; run: %s19(0xe79dd1d290a19a3d02996103eab414d9, 0x2e2e0990cdd7bc12d904815347e3439a) == 0x0453e39a9903b4d90453e39a9903b4d9
+
+function %s20(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [1 3 5 7 17 19 21 23 1 3 5 7 17 19 21 23]
+  return v2
+}
+; run: %s20(0x094bd44ab5f73be9c6acf6be8bed89c4, 0xcdfb6ef8abdd8cd79384d39341bc8558) == 0x93d34185c6f68b8993d34185c6f68b89
+
+function %s21(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 10 12 14 24 26 28 30 9 11 13 15 25 27 29 31]
+  return v2
+}
+; run: %s21(0x2d015fcc32f54f81340d754c6942202e, 0x2c6d18f55b8e873cd63418b1d86f1ada) == 0x2c185b872d5f324f6df58e3c01ccf581
+
+function %s22(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [8 10 12 14 24 26 28 30 8 10 12 14 24 26 28 30]
+  return v2
+}
+; run: %s22(0xfc93d5835567c54c36f53bc9fe96e53f, 0xd27e8a8c753399e11c88b10434f8ac6d) == 0x9383674c9383674c9383674c9383674c
+
+function %s23(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [9 11 13 15 25 27 29 31 9 11 13 15 25 27 29 31]
+  return v2
+}
+; run: %s23(0xf0bcff6dfb889cf58f8ad34c1dd06383, 0x413ca8f5fca16d45a61d4ce65c5aad7b) == 0x41a8fc6df0fffb9c41a8fc6df0fffb9c
+
+function %s24(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 16 2 18 4 20 6 22 1 17 3 19 5 21 7 23]
+  return v2
+}
+; run: %s24(0x2b709c0a02a7d89d66733b58192d7383, 0x27b11549803a47b1a83e0bc289ae8f72) == 0x66663b3b19197373737358582d2d8383
+
+function %s25(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 16 2 18 4 20 6 22 8 24 10 26 12 28 14 30]
+  return v2
+}
+; run: %s25(0x8ca8307bbecc47280fb919897fa29934, 0x1b449a709ac9d6f32ecf8a40b439a404) == 0x44a8707bc9ccf328cfb9408939a20434
+
+function %s26(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [1 17 3 19 5 21 7 23 9 25 11 27 13 29 15 31]
+  return v2
+}
+; run: %s26(0x23bf35ce40f2868a800a8cde6e7b5938, 0xc34f5195baabf76e48264f43e49d0fb9) == 0xc3235135ba40f78648804f8ce46e0f59
+
+function %s27(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 8 2 10 4 12 6 14 1 9 3 11 5 13 7 15]
+  return v2
+}
+; run: %s27(0xbd8dd8dd0feb33c2430404978a4a3ccf, 0x7df2b68ab64738150013f1321beccfd1) == 0xbd43d8040f8a333c8d04dd97eb4ac2cf
+
+function %s28(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 8 2 10 4 12 6 14 16 24 18 26 20 28 22 30]
+  return v2
+}
+; run: %s28(0x96b7c0d4de1c81b1d8a0143b51b7367a, 0x59c46bf50b3eaef9583aae1c4979e1ae) == 0xc43af51c3e79f9aeb7a0d43b1cb7b17a
+
+function %s29(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [1 9 3 11 5 13 7 15 17 25 19 27 21 29 23 31]
+  return v2
+}
+; run: %s29(0xf93dcce1dd63fcbdf1ec7da8ab7f3374, 0x364e4f93c1ea5d260d37d4c0064c4088) == 0x360d4fd4c1065d40f9f1cc7dddabfc33
+
+function %s30(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 16 2 18 4 20 6 22 1 17 3 19 5 21 7 23]
+  return v2
+}
+; run: %s30(0xc05952267aaf5b51d87f02c874cbed09, 0xf5302dc6183ceecb7e27611478da6f0b) == 0xd8d802027474eded7f7fc8c8cbcb0909
+
+function %s31(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 16 2 18 4 20 6 22 0 16 2 18 4 20 6 22]
+  return v2
+}
+; run: %s31(0x66c7ca55d5e5a24455d48eee9f0a067a, 0xc4b281828449acb82a598f844db88efd) == 0x59d484eeb80afd7a59d484eeb80afd7a
+
+function %s32(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [1 17 3 19 5 21 7 23 1 17 3 19 5 21 7 23]
+  return v2
+}
+; run: %s32(0x2a64c8eb477adb6524647381424c06ef, 0xcb679247c37b254246d5c3cf0f1d4e27) == 0x4624c3730f424e064624c3730f424e06
+
+function %s33(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 24 10 26 12 28 14 30 9 25 11 27 13 29 15 31]
+  return v2
+}
+; run: %s33(0xe3be34940bed6a992d95fbb24998735b, 0x44c46c3ecb6a7dde39344351a11a1d82) == 0x44e36c34cb0b7d6ac4be3e946aedde99
+
+function %s34(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 24 10 26 12 28 14 30 8 24 10 26 12 28 14 30]
+  return v2
+}
+; run: %s34(0x8bccd78cd27755138976f6c1673d0182, 0xd81527307cacc96dfa16e8085f4232fc) == 0x15cc308cac776d1315cc308cac776d13
+
+function %s35(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [9 25 11 27 13 29 15 31 9 25 11 27 13 29 15 31]
+  return v2
+}
+; run: %s35(0x924b5a16ea1aae21b87764b8c5615860, 0x9bda08f419f0b489c99acc2fca2116f0) == 0x9b92085a19eab4ae9b92085a19eab4ae
+
+function %s36(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 16 17 2 3 18 19 4 5 20 21 6 7 22 23]
+  return v2
+}
+; run: %s36(0x11bcacaa3307123a0cc8d4b8218e4ca2, 0xa2ce374b4a6db8a65201abe42af825bd) == 0x52010cc8abe4d4b82af8218e25bd4ca2
+
+function %s37(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 16 17 2 3 18 19 8 9 24 25 10 11 26 27]
+  return v2
+}
+; run: %s37(0xd38857262a91cb877e2013bc85aeb8d7, 0x97ada126689a18f58d326b788690402a) == 0x689a2a9118f5cb87869085ae402ab8d7
+
+function %s38(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 20 21 6 7 22 23 12 13 28 29 14 15 30 31]
+  return v2
+}
+; run: %s38(0x423a77655ed91453d5a10e13bae21244, 0x815410fa070470b5abe9b81c64ea883e) == 0x8154423a10fa7765abe9d5a1b81c0e13
+
+function %s39(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 8 9 2 3 10 11 4 5 12 13 6 7 14 15]
+  return v2
+}
+; run: %s39(0x25c8a6befb7c93e26b6611582b750414, 0xd725adafdd350af90bbaf2da98605c63) == 0x25c86b66a6be1158fb7c2b7593e20414
+
+function %s40(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 1 8 9 2 3 10 11 16 17 24 25 18 19 26 27]
+  return v2
+}
+; run: %s40(0xb6eaea17079e8284ca9a8954f1e6f4fd, 0xc19c1b8204b6381bdfc44aabf36be376) == 0x079ef1e68284f4fd079ef1e68284f4fd
+
+function %s41(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 12 13 6 7 14 15 20 21 28 29 22 23 30 31]
+  return v2
+}
+; run: %s41(0xbb5d0d77aed19641213da8296a199ead, 0x6bc2ca7c727b1576d06525ecd7c1969a) == 0x6bc2d065ca7c25ecbb5d213d0d77a829
+
+function %s42(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 16 17 2 3 18 19 4 5 20 21 6 7 22 23]
+  return v2
+}
+; run: %s42(0x9539a2faafdfbd0f4a57fee39d00b899, 0x4253341b76bedf87703afb2c9f05db8d) == 0x703a4a57fb2cfee39f059d00db8db899
+
+function %s43(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 1 16 17 2 3 18 19 0 1 16 17 2 3 18 19]
+  return v2
+}
+; run: %s43(0x6c0409aaad11041c210ad81f016f2218, 0xd0a7a912e77a1ec86b5d7780978866f0) == 0x016f016f22182218016f016f22182218
+
+function %s44(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 20 21 6 7 22 23 4 5 20 21 6 7 22 23]
+  return v2
+}
+; run: %s44(0x16764ce2204aa01e329b5a736f5e2f5e, 0x92702c3b1b671d3d5e7466e22d1db092) == 0x5e74329b66e25a735e74329b66e25a73
+
+function %s45(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 24 25 10 11 26 27 12 13 28 29 14 15 30 31]
+  return v2
+}
+; run: %s45(0xaffa7dda2dc5c3e8b6b3a66380107fd8, 0xf1caa1b4bae9d1bdab9b8ddf257a3a5b) == 0xf1caaffaa1b47ddabae92dc5d1bdc3e8
+
+function %s46(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 24 25 10 11 26 27 8 9 24 25 10 11 26 27]
+  return v2
+}
+; run: %s46(0xb678812852454dea554c409a569a41bd, 0xf55f23a14f37e6b44edb279ef28d57a1) == 0x4f375245e6b44dea4f375245e6b44dea
+
+function %s47(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [12 13 28 29 14 15 30 31 12 13 28 29 14 15 30 31]
+  return v2
+}
+; run: %s47(0x9b7e1f6b8a10c05e3dafbfb5bbb66217, 0x534888bc7245316403947619b87dcea7) == 0x53489b7e88bc1f6b53489b7e88bc1f6b
+
+function %s48(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 4 5 16 17 20 21 2 3 6 7 18 19 22 23]
+  return v2
+}
+; run: %s48(0x0a6a444875698d25dd64b65df3e0dd9f, 0x6f0954af64e12c6c792ab8195eb9f853) == 0x792a5eb9dd64f3e0b819f853b65ddd9f
+
+function %s49(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 4 5 16 17 20 21 8 9 12 13 24 25 28 29]
+  return v2
+}
+; run: %s49(0xd4adf62da29fa322f945b2ffbb1a12f5, 0x9606d4f99c8186a073a75c09a5208624) == 0xd4f986a0f62da3225c098624b2ff12f5
+
+function %s50(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [2 3 6 7 18 19 22 23 10 11 14 15 26 27 30 31]
+  return v2
+}
+; run: %s50(0x30b449a5588390fdb68e6fdcdc3b1894, 0xa7f7f11324287e137cf64ce6ca62b6cb) == 0xa7f7242830b458837cf6ca62b68edc3b
+
+function %s51(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 4 5 8 9 12 13 2 3 6 7 10 11 14 15]
+  return v2
+}
+; run: %s51(0xe22d9b79e0b4bc1abf54e6c506cbfe57, 0x53e31e7704f4fb58acba17e2445263b6) == 0xe22de0b4bf5406cb9b79bc1ae6c5fe57
+
+function %s52(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 1 4 5 8 9 12 13 16 17 20 21 24 25 28 29]
+  return v2
+}
+; run: %s52(0x9feaefda779d5c43a8564686a13feecc, 0x69bae2e6e15bc2d93cae034f90699e56) == 0xefda5c434686eeccefda5c434686eecc
+
+function %s53(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [2 3 6 7 10 11 14 15 18 19 22 23 26 27 30 31]
+  return v2
+}
+; run: %s53(0xb294c7fae66312e5f35dcbe346c63136, 0x8eef1bc634abe2a3e475211f0e5c8b58) == 0x8eef34abe4750e5cb294e663f35d46c6
+
+function %s54(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 4 5 16 17 20 21 2 3 6 7 18 19 22 23]
+  return v2
+}
+; run: %s54(0xe86e736346b34aa34cf4dacd5431a9ee, 0x9ae4f9c607cb8fa4bf4de81ad934344f) == 0xbf4dd9344cf45431e81a344fdacda9ee
+
+function %s55(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 4 5 16 17 20 21 0 1 4 5 16 17 20 21]
+  return v2
+}
+; run: %s55(0xfda1a33f36ea4ee45cfa335994a0c69b, 0xd6a81fa41a7d667b556fc9f8a5eca3ae) == 0xc9f8a3ae3359c69bc9f8a3ae3359c69b
+
+function %s56(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [2 3 6 7 18 19 22 23 2 3 6 7 18 19 22 23]
+  return v2
+}
+; run: %s56(0x7771b3c70459c4cba072936bd1b9b8b0, 0x49ae5b394ed02fb302de319668c4a321) == 0x02de68c4a072d1b902de68c4a072d1b9
+
+function %s57(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 12 13 24 25 28 29 10 11 14 15 26 27 30 31]
+  return v2
+}
+; run: %s57(0x46a2aa44dc42e23d4b525451636a8da6, 0x8f46b86b49f0442d11fafe787359b70a) == 0x8f4649f046a2dc42b86b442daa44e23d
+
+function %s58(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 12 13 24 25 28 29 8 9 12 13 24 25 28 29]
+  return v2
+}
+; run: %s58(0x36246088159b02697b64ec0ff3c421b2, 0x69bcdfd2c4b2bedc498ff7e435a9cc38) == 0xdfd2bedc60880269dfd2bedc60880269
+
+function %s59(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [10 11 14 15 26 27 30 31 10 11 14 15 26 27 30 31]
+  return v2
+}
+; run: %s59(0xd48edc1603581b30e1e9c97b0a7a794a, 0x4cdf3f7d3cb21eba42e818afd4bf7843) == 0x4cdf3cb2d48e03584cdf3cb2d48e0358
+
+function %s60(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 1 16 17 4 5 20 21 2 3 18 19 6 7 22 23]
+  return v2
+}
+; run: %s60(0xd1c94131f02fdc22f70df10c934d42bb, 0x2c386436b53135bd6b223be0a2f4c27b) == 0xf70df70d934d934df10cf10c42bb42bb
+
+function %s61(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 16 17 4 5 20 21 8 9 24 25 12 13 28 29]
+  return v2
+}
+; run: %s61(0x8970e0f48d0e14c898db1ff99d2e78dd, 0x70f4cbd3cba45d97e9e058891ce2f4a4) == 0xcbd3e0f45d9714c858891ff9f4a478dd
+
+function %s62(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [2 3 18 19 6 7 22 23 10 11 26 27 14 15 30 31]
+  return v2
+}
+; run: %s62(0xa6f0e413e94636469b9e84b83bfc4b20, 0xe5a43239cd0b880691ec2189670740be) == 0xa6f0a6f0e946e9469b9e9b9e3bfc3bfc
+
+function %s63(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 8 9 4 5 12 13 2 3 10 11 6 7 14 15]
+  return v2
+}
+; run: %s63(0x2d6f744c52669c3c153b1c566016afff, 0x22dfd8f390dd0b1d87237f924488deb4) == 0x2d6f153b52666016744c1c569c3cafff
+
+function %s64(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 8 9 4 5 12 13 16 17 24 25 20 21 28 29]
+  return v2
+}
+; run: %s64(0x706fa4e422bb1e75735b4bb5b5d4db11, 0xeac311c2436a95869ff100f436c34f83) == 0x11c200f495864f83a4e44bb51e75db11
+
+function %s65(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [2 3 10 11 6 7 14 15 18 19 26 27 22 23 30 31]
+  return v2
+}
+; run: %s65(0xfe5b3bfb7c7f32aa66df9732fc76430c, 0x8a6730dcc6951f41d948cc0cd7ccddb7) == 0x8a67d948c695d7ccfe5b66df7c7ffc76
+
+function %s66(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 16 17 4 5 20 21 2 3 18 19 6 7 22 23]
+  return v2
+}
+; run: %s66(0xd02b47913087e8bd310c844ea63687d8, 0x2ae8147f2bd21fc00e77fbc842f50ec2) == 0x0e77310c42f5a636fbc8844e0ec287d8
+
+function %s67(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 16 17 4 5 20 21 0 1 16 17 4 5 20 21]
+  return v2
+}
+; run: %s67(0x7fb557a7b7f02e9db59d17252215b114, 0x2b527b4b7581f6029aa59c9f6f7f77a7) == 0x9c9f172577a7b1149c9f172577a7b114
+
+function %s68(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [2 3 18 19 6 7 22 23 2 3 18 19 6 7 22 23]
+  return v2
+}
+; run: %s68(0x94709f39cd6ee413516cc5a125544667, 0x076238ddea5505eaed3d7624232aace4) == 0xed3d516c232a2554ed3d516c232a2554
+
+function %s69(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [8 9 24 25 12 13 28 29 10 11 26 27 14 15 30 31]
+  return v2
+}
+; run: %s69(0xe7a1276915e1050e189388b2879d966d, 0x720458f3740ee10d45630f62387e3a9b) == 0xe7a1e7a115e115e127692769050e050e
+
+function %s70(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 24 25 12 13 28 29 8 9 24 25 12 13 28 29]
+  return v2
+}
+; run: %s70(0x2d8eeecec584b48f04cb63852ba44608, 0x21f3d114cba3704aa21a0d6a44c9f55c) == 0xd114eece704ab48fd114eece704ab48f
+
+function %s71(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [10 11 26 27 14 15 30 31 10 11 26 27 14 15 30 31]
+  return v2
+}
+; run: %s71(0x755361880b99c29b636f168bc7d24311, 0xef6f59f3dc14324d0790ce1a54f56b2d) == 0xef6f7553dc140b99ef6f7553dc140b99
+
+function %s72(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 16 17 18 19 4 5 6 7 20 21 22 23]
+  return v2
+}
+; run: %s72(0xc5b6ce85e27fddbcfcf3ad412072cf37, 0x2eb3e87738eb1ffcd60d26b05c36c175) == 0xd60d26b0fcf3ad415c36c1752072cf37
+
+function %s73(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 16 17 18 19 8 9 10 11 24 25 26 27]
+  return v2
+}
+; run: %s73(0x84923d820ec4fa7ce29fdc5542ab8d12, 0x2afa34f1e7ccbee9572996705ca62b0c) == 0xe7ccbee90ec4fa7c5ca62b0c42ab8d12
+
+function %s74(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [4 5 6 7 20 21 22 23 12 13 14 15 28 29 30 31]
+  return v2
+}
+; run: %s74(0xb17379afe808acf45a9f89128e091e11, 0x53e802a35914ca29765b4ec965e10b1d) == 0xb17379afb17379af5a9f89125a9f8912
+
+function %s75(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 8 9 10 11 4 5 6 7 12 13 14 15]
+  return v2
+}
+; run: %s75(0xf1280cace28bdaccd2c11460e08371d8, 0xb77a92c0cbe9b192f6d3885852dc52d6) == 0xf1280cacd2c11460e28bdacce08371d8
+
+function %s76(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 1 2 3 8 9 10 11 16 17 18 19 24 25 26 27]
+  return v2
+}
+; run: %s76(0x4d7038f75108fb818752c786250a8773, 0xe0b66af11a8a1d0cefef3022581dc439) == 0x5108fb81250a87735108fb81250a8773
+
+function %s77(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 6 7 12 13 14 15 20 21 22 23 28 29 30 31]
+  return v2
+}
+; run: %s77(0xa91b4d5f88dfdcdab2e1752a94c7c3a3, 0x4657996852b777f4683a4a5aa222c0b4) == 0x46579968683a4a5aa91b4d5fb2e1752a
+
+function %s78(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 16 17 18 19 4 5 6 7 20 21 22 23]
+  return v2
+}
+; run: %s78(0xf6adda8be3ca6d4f7fbc0c2611b3fad9, 0x8acdeb638e5d0c21042e5af0471c29ae) == 0x042e5af07fbc0c26471c29ae11b3fad9
+
+function %s79(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 16 17 18 19 0 1 2 3 16 17 18 19]
+  return v2
+}
+; run: %s79(0xe008b0941cc10d44a0247bedca35c487, 0xcf59b2d105083fcfd831e41ac8a105a2) == 0xc8a105a2ca35c487c8a105a2ca35c487
+
+function %s80(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 6 7 20 21 22 23 4 5 6 7 20 21 22 23]
+  return v2
+}
+; run: %s80(0x40c9e857a54ad2c8118396f055d29249, 0x363d04823f8cc689519411fac885c928) == 0x519411fa118396f0519411fa118396f0
+
+function %s81(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 10 11 24 25 26 27 12 13 14 15 28 29 30 31]
+  return v2
+}
+; run: %s81(0xb14bd481163a133137287315797bee4d, 0x3298071924a657cbb457fa5172c7193a) == 0x32980719b14bd48124a657cb163a1331
+
+function %s82(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 10 11 24 25 26 27 8 9 10 11 24 25 26 27]
+  return v2
+}
+; run: %s82(0xdc30e4bb0c409c723cc4ea829c8f1800, 0xafd141b7f775037248a86c81bf3a8c4f) == 0xf77503720c409c72f77503720c409c72
+
+function %s83(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [12 13 14 15 28 29 30 31 12 13 14 15 28 29 30 31]
+  return v2
+}
+; run: %s83(0x47fb0083b1c07b756a65a3971b8039e1, 0x8b6e526ee13a48cfda3770338d2ef7da) == 0x8b6e526e47fb00838b6e526e47fb0083
+
+function %s84(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 16 17 18 19 4 5 6 7 20 21 22 23]
+  return v2
+}
+; run: %s84(0x257584665908af08f683710f4c80b1a7, 0x26b48dce83afd2a8adc8023661bdbcda) == 0xadc80236f683710f61bdbcda4c80b1a7
+
+function %s85(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 16 17 18 19 8 9 10 11 24 25 26 27]
+  return v2
+}
+; run: %s85(0x2202ccd896e073571b360e90b1f172df, 0x479698129e6efc54d132fcc9f26a4ecb) == 0x9e6efc5496e07357f26a4ecbb1f172df
+
+function %s86(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 6 7 20 21 22 23 12 13 14 15 28 29 30 31]
+  return v2
+}
+; run: %s86(0x94518799fe969f148e6ba4aadf44f39b, 0x149c1aa2692f14c456fde2c6844cab86) == 0x149c1aa29451879956fde2c68e6ba4aa
+
+function %s87(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 8 9 10 11 4 5 6 7 12 13 14 15]
+  return v2
+}
+; run: %s87(0x560de309ab102a7bdeb57bb00542a537, 0xaa7519df93c239c7fe13165494db6b8f) == 0x560de309deb57bb0ab102a7b0542a537
+
+function %s88(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 8 9 10 11 16 17 18 19 24 25 26 27]
+  return v2
+}
+; run: %s88(0x109000826fcad624f8785bcfac2d68f9, 0x15406a8259f41b98339cdee5815c2b85) == 0x59f41b98815c2b856fcad624ac2d68f9
+
+function %s89(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 6 7 12 13 14 15 20 21 22 23 28 29 30 31]
+  return v2
+}
+; run: %s89(0x09cf700bc1592566528331aec3019805, 0xc6826280abe72e715161d4ca1b59d402) == 0xc68262805161d4ca09cf700b528331ae
+
+function %s90(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 16 17 18 19 4 5 6 7 20 21 22 23]
+  return v2
+}
+; run: %s90(0x5370a4568d6f350b60708db9884b8395, 0xcfbb9adffe4e1015c0856c8386c67010) == 0xc0856c8360708db986c67010884b8395
+
+function %s91(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 16 17 18 19 0 1 2 3 16 17 18 19]
+  return v2
+}
+; run: %s91(0x6afc2685241fc748b64ef7878f9265b6, 0x94c8dd63f8bbd8dcdcfd02ac89149de8) == 0x89149de88f9265b689149de88f9265b6
+
+function %s92(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 6 7 20 21 22 23 4 5 6 7 20 21 22 23]
+  return v2
+}
+; run: %s92(0x58c4f4753966de1ac03fc3dbbbac5229, 0x8c3d437f65135ef7c155e1a5b1317044) == 0xc155e1a5c03fc3dbc155e1a5c03fc3db
+
+function %s93(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 10 11 24 25 26 27 12 13 14 15 28 29 30 31]
+  return v2
+}
+; run: %s93(0x62254289d65022414b9f1b6d92be0206, 0x844b607d4d25687cff2058fac96ed552) == 0x844b607d622542894d25687cd6502241
+
+function %s94(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [8 9 10 11 24 25 26 27 8 9 10 11 24 25 26 27]
+  return v2
+}
+; run: %s94(0xc8e372bcdbde3c4071ddf05b8eb628be, 0x6a90f466ea4fb4bfee52edbc181a5daa) == 0xdbde3c40dbde3c40dbde3c40dbde3c40
+
+function %s95(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [12 13 14 15 28 29 30 31 12 13 14 15 28 29 30 31]
+  return v2
+}
+; run: %s95(0x6b999e1b68c01ffc996dd9742d369070, 0xdabcf8fd0853c31a56357cd6a6e906db) == 0x6b999e1b6b999e1b6b999e1b6b999e1b
+
+function %s96(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 16 17 18 19 4 5 6 7 20 21 22 23]
+  return v2
+}
+; run: %s96(0xc380494ae75be04512a166160479c7df, 0xad64795665f670d1136bbbf7c4243f2f) == 0x136bbbf712a16616c4243f2f0479c7df
+
+function %s97(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 1 2 3 16 17 18 19 8 9 10 11 24 25 26 27]
+  return v2
+}
+; run: %s97(0x1647d129e95b2da112053f906d78f498, 0x03bfb66c9105bbc92bedcc61e7b7a347) == 0xe95b2da1e95b2da16d78f4986d78f498
+
+function %s98(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 6 7 20 21 22 23 12 13 14 15 28 29 30 31]
+  return v2
+}
+; run: %s98(0x8812a6ec5d091a146caaa87099589dcf, 0x757fd69c38c513ff8ab1d342067f218b) == 0x757fd69c8812a6ec8ab1d3426caaa870
+
+function %s99(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 8 9 10 11 4 5 6 7 12 13 14 15]
+  return v2
+}
+; run: %s99(0x63a947cd434f7e27b34cf34d020587df, 0x9ecbdde920044a03b48b8e11413b4642) == 0x63a947cdb34cf34d434f7e27020587df
+
+function %s100(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 1 2 3 8 9 10 11 16 17 18 19 24 25 26 27]
+  return v2
+}
+; run: %s100(0x031eff1b759f04895ff395b3e5b8dac8, 0x2cb1a92e526f5d8d71c6c8437d01ed28) == 0x759f0489e5b8dac8759f0489e5b8dac8
+
+function %s101(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 6 7 12 13 14 15 20 21 22 23 28 29 30 31]
+  return v2
+}
+; run: %s101(0xdce928fc5eb5345c54b6dc2ae5a86876, 0x3db1feb1d26124dca7bcc8a88022206f) == 0x3db1feb1a7bcc8a8dce928fc54b6dc2a
+
+function %s102(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 2 3 16 17 18 19 4 5 6 7 20 21 22 23]
+  return v2
+}
+; run: %s102(0xe75c3988381d9e53178e6247d29b7304, 0x20f9db7742df2dc095b8fc481bdcef7e) == 0x95b8fc48178e62471bdcef7ed29b7304
+
+function %s103(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 1 2 3 16 17 18 19 0 1 2 3 16 17 18 19]
+  return v2
+}
+; run: %s103(0x1d70007854d4d27a79b10961681f5eb9, 0xea1f15b6d3823046aab87588480c2e4f) == 0x681f5eb9681f5eb9681f5eb9681f5eb9
+
+function %s104(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 6 7 20 21 22 23 4 5 6 7 20 21 22 23]
+  return v2
+}
+; run: %s104(0x043f6a25d936053d96f7c59dc7999fa1, 0x250f2ac0ec6beeee92976dae6c24f07d) == 0x92976dae96f7c59d92976dae96f7c59d
+
+function %s105(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [8 9 10 11 24 25 26 27 12 13 14 15 28 29 30 31]
+  return v2
+}
+; run: %s105(0xfcf2899507fc7e71edc0ca5ed49768e6, 0x512248bfd9c55a1fd76ec6e46d3d38b4) == 0xfcf28995fcf2899507fc7e7107fc7e71
+
+function %s106(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 10 11 24 25 26 27 8 9 10 11 24 25 26 27]
+  return v2
+}
+; run: %s106(0xec688a6fbadfb0dee70a44f39a9eee6c, 0x504f7fa37493e5a63821e38d91d48af2) == 0x7493e5a6badfb0de7493e5a6badfb0de
+
+function %s107(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [12 13 14 15 28 29 30 31 12 13 14 15 28 29 30 31]
+  return v2
+}
+; run: %s107(0x89c89570c2ef542b244573cbdb0fd27f, 0x1d38ddf954314c1fd69a90dc3d4c9104) == 0x1d38ddf989c895701d38ddf989c89570
+
+function %s108(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15]
+  return v2
+}
+; run: %s108(0x122dad92568c866c91b010e79c129da2, 0xc70cedd70b09870d9555f1ada5c44341) == 0x122dad92568c866c91b010e79c129da2
+
+function %s109(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16]
+  return v2
+}
+; run: %s109(0x80f1f1410460a3f1d110b56dff2dc408, 0xa938b9e92a65b34ed81a2f97e7d533dd) == 0xdd80f1f1410460a3f1d110b56dff2dc4
+
+function %s110(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17]
+  return v2
+}
+; run: %s110(0xf3bac5e3ecfb21966a29a95251a26833, 0xc9c7f82b46ea7c446a4c5a9d59004859) == 0x4859f3bac5e3ecfb21966a29a95251a2
+
+function %s111(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18]
+  return v2
+}
+; run: %s111(0xe2c74f6fe1478c12c16540f48ff0dfd9, 0x2c260f002525c9214ea9fa924f73b11f) == 0x73b11fe2c74f6fe1478c12c16540f48f
+
+function %s112(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19]
+  return v2
+}
+; run: %s112(0xe6d83bb529d15166b58eacdc6a1f8043, 0x4e9e96a70ce95222676cd04b1c0534aa) == 0x1c0534aae6d83bb529d15166b58eacdc
+
+function %s113(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20]
+  return v2
+}
+; run: %s113(0x432762fffd837736814b0ca10c519316, 0x9929308a57bb640137eb7c5950780f92) == 0x5950780f92432762fffd837736814b0c
+
+function %s114(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21]
+  return v2
+}
+; run: %s114(0x03f4ca0f32cce16a33993d98479a4598, 0x1874fbba65dd467366f46b5cbcf0f096) == 0x6b5cbcf0f09603f4ca0f32cce16a3399
+
+function %s115(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22]
+  return v2
+}
+; run: %s115(0x846814bee5ebe2e6d0a9dd6c1522b93a, 0x0e77bf9e9b63c465720234a766d43742) == 0x0234a766d43742846814bee5ebe2e6d0
+
+function %s116(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23]
+  return v2
+}
+; run: %s116(0x2a1fb37339e9fbc74fb2073a5c9c8e7f, 0xbfa8be93b5e9132ab4cdc147da65577b) == 0xb4cdc147da65577b2a1fb37339e9fbc7
+
+function %s117(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24]
+  return v2
+}
+; run: %s117(0x155770e9dba2fb1a8df51d8b9ac63a05, 0x5e8f7a842f4281d7d7553967a16283cd) == 0xd7d7553967a16283cd155770e9dba2fb
+
+function %s118(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25]
+  return v2
+}
+; run: %s118(0xedd39636c616fdef12d248469c4a08d9, 0x5331a16f1c470ea684951f860dd2da37) == 0x0ea684951f860dd2da37edd39636c616
+
+function %s119(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26]
+  return v2
+}
+; run: %s119(0x094527ff90a7cfeb4cbbda20fd2849d3, 0x9ebdb8809fb62617d943594bf5ba692d) == 0xb62617d943594bf5ba692d094527ff90
+
+function %s120(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27]
+  return v2
+}
+; run: %s120(0xb0fc9618f1da8180f4434dd3a6bce0f3, 0x718a9bd1d757ba23aa774df24ae443fd) == 0xd757ba23aa774df24ae443fdb0fc9618
+
+function %s121(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28]
+  return v2
+}
+; run: %s121(0xc3694ba44cf981da17ebc9f88629b7f5, 0x94f984abcc601f4ffc4fe5f049a4383e) == 0xa44cf981da17ebc9f88629b7f5c3694b
+
+function %s122(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29]
+  return v2
+}
+; run: %s122(0x11be3d8ea6e2b3dd997e95cfa30d6d29, 0x1dfc49be8f96ebcc38ab840884376893) == 0x3d8ea6e2b3dd997e95cfa30d6d2911be
+
+function %s123(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30]
+  return v2
+}
+; run: %s123(0x1f6a70b09057f8684ca04578ee03a0e3, 0xffc435a61cb07322d8dabaf0eced8de8) == 0xc435a61cb07322d8dabaf0eced8de81f
+
+function %s124(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31]
+  return v2
+}
+; run: %s124(0x2fd5433a8ffc29eea3eff9fe89236748, 0x26cad5bf3fa9293339014b6fd831c34a) == 0x26cad5bf3fa9293339014b6fd831c34a
+
+function %s125(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [8 0 9 1 10 2 11 3 4 5 28 29 6 7 30 31]
+  return v2
+}
+; run: %s125(0x301687488eaa36c6f4ea44cbe1df99e6, 0x0e1dca3ecddc08e0d75215ada7021255) == 0x3016f4ea874844cbe18edfaa9936e6c6
+
+function %s126(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [28 28 29 29 30 30 31 31 30 31 8 9 10 11 12 13]
+  return v2
+}
+; run: %s126(0xbaeafa6c0f65794a4847479341a0c7f8, 0xbcef4283db7d37a50d88c27ad700dbf0) == 0xfa6c0f65794abcefbcbcefef42428383
+
+function %s127(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [0 2 4 6 24 26 28 30 28 28 29 29 30 30 31 31]
+  return v2
+}
+; run: %s127(0x3476a5f9180ec0ffe0d7bae2cfb32e3e, 0x775fbaf28e5526eb4a763ef35b27b30a) == 0x34347676a5a5f9f976f90effd7e2b33e
+
+function %s128(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [1 3 5 7 25 27 29 31 8 9 12 13 0 1 4 5]
+  return v2
+}
+; run: %s128(0xc85683249c5c64654cf09b057d90e8e3, 0xac4cc59040e8540176b6b62fcbe85c9a) == 0x9b05e8e383246465acc540544c9b7de8
+
+function %s129(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [16 0 18 2 20 4 22 6 4 4 5 5 6 6 7 7]
+  return v2
+}
+; run: %s129(0x5b674c27387191eb121d036d83604901, 0xfbe73a7c1a4192b7e41aa4e15750df0f) == 0x12121d1d03036d6d1d1a6de16050010f
+
+function %s130(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [25 9 27 11 29 13 31 15 4 5 6 7 12 13 14 15]
+  return v2
+}
+; run: %s130(0x1551a71d5ebd02093a87d6884d9c39a2, 0x49bd2db359662dacfff6950f7e850f11) == 0x1551a71d3a87d6881549a72d5e59022d
+
+function %s131(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [31 30 29 28 27 26 25 24 8 9 10 11 12 13 14 15]
+  return v2
+}
+; run: %s131(0x7fb83e29bd9f2d7830777e28b1e5c1ec, 0x9a7c4ec325de286445ed6cd0553f9e91) == 0x7fb83e29bd9f2d786428de25c34e7c9a
+
+function %s132(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 8 8 8 8 8 8 8 20 21 22 23 4 5 6 7]
+  return v2
+}
+; run: %s132(0xce1764a6894caa6ccaf6e8b8373cc5f5, 0x8e6dffe844ea1c16a6f0bf684337a488) == 0xcaf6e8b8a6f0bf686c6c6c6c6c6c6c6c
+
+function %s133(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [25 25 25 25 25 25 25 25 20 20 20 20 20 20 20 20]
+  return v2
+}
+; run: %s133(0x0ec62d44d76cd43e64a0ae72a23c914f, 0x850481a2c1f2f966762f4acbb1c947c5) == 0x7272727272727272d4d4d4d4d4d4d4d4
+
+function %s134(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [18 18 18 18 18 18 18 18 12 13 14 15 8 9 10 11]
+  return v2
+}
+; run: %s134(0xac712829f91bcef43ad03284574ac9c3, 0x375fad4b607e17cd7146d17b80b6afc5) == 0xf91bcef4ac712829b6b6b6b6b6b6b6b6
+
+function %s135(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [19 19 19 19 19 19 19 19 28 29 30 31 24 25 26 27]
+  return v2
+}
+; run: %s135(0xbcb641ef7324c2b374dfb2b9aa1ad76a, 0xeeb379d8b907864cefea2586c1d6ed2f) == 0xb907864ceeb379d8c1c1c1c1c1c1c1c1
+
+function %s136(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [28 28 28 28 28 28 28 28 30 31 30 31 30 31 30 31]
+  return v2
+}
+; run: %s136(0xc75d13bcb7e35e72ba8b73327b4a05e1, 0x8e7d66da6c9e89351b2aea859ad1b1b4) == 0xc75dc75dc75dc75dbcbcbcbcbcbcbcbc
+
+function %s137(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [21 21 21 21 21 21 21 21 25 1 27 3 29 5 31 7]
+  return v2
+}
+; run: %s137(0x7da529102ab73ef66672d32ff89593c8, 0xf5dffd40fd491921f12b43e110622ee2) == 0x66f5d3fdf8fd93194343434343434343
+
+function %s138(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [14 14 14 14 14 14 14 14 26 27 26 27 26 27 26 27]
+  return v2
+}
+; run: %s138(0x9de625c4aa4315c30b4d7711bb2e3c80, 0x2e26c806c1709a350281c220f7da69a7) == 0xc170c170c170c170e6e6e6e6e6e6e6e6
+
+function %s139(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [31 31 31 31 31 31 31 31 24 25 8 9 28 29 12 13]
+  return v2
+}
+; run: %s139(0xe7fe0789693b4cbcf8fc49109fe4d620, 0xddb17e726e0b2acbbdea8be2cca14b49) == 0x07897e724cbc2acbdddddddddddddddd
+
+function %s140(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 8 9 10 11 10 11 8 8 9 9 10 10 11 11]
+  return v2
+}
+; run: %s140(0xd8b2aa80991f522b53667aa9770e2a31, 0x7c60d06fbb87085d01c35b43ff0069be) == 0x99991f1f52522b2b991f991f522b522b
+
+function %s141(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [28 29 20 21 30 31 22 23 17 18 19 20 21 22 23 24]
+  return v2
+}
+; run: %s141(0x53565eb8c94b951d336a005716c2d467, 0xdc7a896f75167ce2b388935de52dff4b) == 0xe2b388935de52dffb388dc7a935d896f
+
+function %s142(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [16 17 20 21 0 1 4 5 12 13 12 13 12 13 12 13]
+  return v2
+}
+; run: %s142(0xd5253fd84f717717a1ea67d2fab8788f, 0xbc96c035bff1dd6c6ac81e6730eac3da) == 0x3fd83fd83fd83fd867d2788f1e67c3da
+
+function %s143(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [26 27 30 31 2 3 6 7 16 17 18 19 8 9 10 11]
+  return v2
+}
+; run: %s143(0xcdb0c91183fc72d7822b7426617ed75a, 0x84a0bf9ad9e797ac494d76921b68d5ed) == 0x83fc72d71b68d5ed822b617e84a0d9e7
+
+function %s144(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [24 25 24 25 28 29 28 29 24 25 24 25 24 25 24 25]
+  return v2
+}
+; run: %s144(0x49a1d50680cce449b47e45306b13a8c9, 0xef7dc539c246396cef2ecc6bc56923a3) == 0x396c396c396c396cc539c539396c396c
+
+function %s145(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [2 3 18 19 6 7 22 23 4 5 6 7 12 13 14 15]
+  return v2
+}
+; run: %s145(0x8ff564ae1f6067c4ff45eb1cb4025229, 0x924b94c00c5e24d69d05624f18d5fe5b) == 0x8ff564aeff45eb1cff45ff45b402b402
+
+function %s146(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [14 15 12 13 10 11 8 9 17 1 19 3 21 5 23 7]
+  return v2
+}
+; run: %s146(0x502dca16c4b6a7c0691a636ce59d7798, 0x20d47b446fb1b0b6ecf6145c9eb44efc) == 0x69ec6314e59e774ea7c0c4b6ca16502d
+
+function %s147(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [0 1 0 1 0 1 0 1 28 4 29 5 30 6 31 7]
+  return v2
+}
+; run: %s147(0x61c1925fc6d90d43f9fb08e2abed9983, 0xf1b91b4550a11d289ee3b9aef77c0dcc) == 0xf9f1fbb9081be2459983998399839983
+
+function %s148(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [18 19 18 19 18 19 18 19 0 1 4 5 8 9 12 13]
+  return v2
+}
+; run: %s148(0x0c759b917c355acf7cdbefeaf4071115, 0x9812ad9fa08f47ee389c8ffd92db6936) == 0x9b915acfefea111592db92db92db92db
+
+function %s149(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [20 21 20 21 20 21 20 21 8 8 10 10 12 12 14 14]
+  return v2
+}
+; run: %s149(0xccafbf9c471581b4da2138e9a00172ed, 0xde53eb2e9f38cbda53f57553a7ef1a5b) == 0xafaf9c9c1515b4b47553755375537553
+
+function %s150(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [22 23 22 23 22 23 22 23 23 16 17 18 19 20 21 22]
+  return v2
+}
+; run: %s150(0x5c11bbaab283edd39a167a43f50f2047, 0x652f53f6f496119584217c81befe71da) == 0x167a43f50f20479a9a169a169a169a16
+
+function %s151(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [24 25 26 27 16 17 18 19 28 29 30 31 4 5 6 7]
+  return v2
+}
+; run: %s151(0x27081967005eee66a0dd4a56732192ad, 0xc244bfbd39c91f7d10da025260dfb9c6) == 0xa0dd4a56c244bfbd60dfb9c639c91f7d
+
+function %s152(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [4 5 6 7 20 21 22 23 20 21 20 21 20 21 20 21]
+  return v2
+}
+; run: %s152(0xfecb7696b009c0dd28ce78ef01faa230, 0xbb03a0d3fb4861a94a50dbd01f19bdce) == 0xdbd0dbd0dbd0dbd04a50dbd028ce78ef
+
+function %s153(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 10 11 16 17 18 19 23 22 21 20 19 18 17 16]
+  return v2
+}
+; run: %s153(0xa27a46412814aa879e19481243c429b9, 0xd448103e5b0ceb5d9f43bed165e3506b) == 0x6b50e365d1be439f65e3506b2814aa87
+
+function %s154(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [28 29 30 31 4 5 6 7 7 7 7 7 7 7 7 7]
+  return v2
+}
+; run: %s154(0x3b7916759936af29eee1f089d9241d6c, 0xf9f60ab7e3c43b4ef9697641cfc95b69) == 0xeeeeeeeeeeeeeeeeeee1f089f9f60ab7
+
+function %s155(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v0, [8 9 10 11 0 1 2 3 27 27 27 27 27 27 27 27]
+  return v2
+}
+; run: %s155(0x58424b28a11e429a852ca222f058917f, 0xb129e5b68d09e8eb2718f4b8231f000c) == 0xa1a1a1a1a1a1a1a1f058917fa11e429a
+
+function %s156(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [12 13 14 15 28 29 30 31 7 7 7 7 7 7 7 7]
+  return v2
+}
+; run: %s156(0x2d99319e5a34fbb23ef94f7263ca025a, 0x42ca1192278a9b4cece093e193e1a43b) == 0x3e3e3e3e3e3e3e3e42ca11922d99319e
+
+function %s157(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [20 21 22 23 16 17 18 19 17 19 21 23 9 11 13 15]
+  return v2
+}
+; run: %s157(0xad7881158140cd25c77c71df943e86a5, 0xc965de12ef29d0eca5f87b4335c38429) == 0xad8181cda57b358435c38429a5f87b43
+
+function %s158(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 10 11 8 9 10 11 0 1 0 1 4 5 4 5]
+  return v2
+}
+; run: %s158(0x6de16b5fa7e4b101e11b091cc1444185, 0xe63dff307cf5242c99528c8ee2a9c766) == 0x091c091c41854185a7e4b101a7e4b101
+
+function %s159(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [20 21 22 23 20 21 22 23 27 27 27 27 27 27 27 27]
+  return v2
+}
+; run: %s159(0xc4aa0a9a80f32c3975e63172c1a63955, 0x2f10c1883cc43e22d183f322e54edc7c) == 0x3c3c3c3c3c3c3c3cd183f322d183f322
+
+function %s160(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [8 9 10 11 12 13 14 15 0 1 2 3 4 5 6 7]
+  return v2
+}
+; run: %s160(0x25427c07e7c5c8cb8515cc50f5f0c826, 0x42d6f9160b8f0ddecfce64ec366bceff) == 0x8515cc50f5f0c82625427c07e7c5c8cb
+
+function %s161(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [25 26 27 28 29 30 31 8 4 5 6 7 24 25 26 27]
+  return v2
+}
+; run: %s161(0xa7109599149851ef4ad3152891c0605a, 0x66b1199711d70be587fcc4532cf91096) == 0x11d70be54ad31528ef66b1199711d70b
+
+function %s162(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [10 11 12 13 14 15 16 17 15 14 13 12 11 10 9 8]
+  return v2
+}
+; run: %s162(0x354878c2c50af2fca19d4f30142e467d, 0xb4599839385adf436fc6d1a10472c5d5) == 0xfcf20ac5c2784835c5d5354878c2c50a
+
+function %s163(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [11 12 13 14 15 24 25 26 31 30 29 28 27 26 25 24]
+  return v2
+}
+; run: %s163(0x7f42b6ec1d435286707da624877a8852, 0x2fbcb7518e9da0ffc1581bfce4d9159b) == 0xffa09d8e51b7bc2f9da0ff7f42b6ec1d
+
+function %s164(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [28 29 30 31 0 1 2 3 26 27 18 19 30 31 22 23]
+  return v2
+}
+; run: %s164(0x010131c506b5169fbb217cb430ba7cdb, 0x4dbf5df58b30e05ecd4622bf6e37ec5b) == 0xcd464dbf6e378b3030ba7cdb4dbf5df5
+
+function %s165(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [5 6 7 8 9 10 11 12 21 21 21 21 21 21 21 21]
+  return v2
+}
+; run: %s165(0xc062e2066e036f193693725d52ca2744, 0xef860b5462e4d804ad6337c1bead4c98) == 0x3737373737373737066e036f19369372
+
+function %s166(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [22 23 24 25 26 27 28 29 22 22 22 22 22 22 22 22]
+  return v2
+}
+; run: %s166(0xf841d2593210e66509b87a7f476e212a, 0xa81534799767b1897ddc5356be1c7a75) == 0xdcdcdcdcdcdcdcdc34799767b1897ddc
+
+function %s167(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [31 16 17 18 19 20 21 22 28 29 30 31 28 29 30 31]
+  return v2
+}
+; run: %s167(0xcfe132cc6819f4a20e7e0b91a2d3405b, 0x698caa6109c522038683596236e567fc) == 0x698caa61698caa6183596236e567fc69

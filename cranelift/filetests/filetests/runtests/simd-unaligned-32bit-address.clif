@@ -1,0 +1,36 @@
+test run
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
+
+;; Vectors at any address, also with extending loads.
+function %copy(i8x16, i32) -> i8x16 {
+  ss0 = explicit_slot 64
+
+block0(v0: i8x16, v1: i32):
+  v2 = stack_addr.i32 ss0
+  v3 = iadd v2, v1
+  store v0, v3+5
+  v4 = load.i8x16 v3+5
+  return v4
+}
+; run: %copy(0x0f0e0d0c0b0a09080706050403020100, 0) == 0x0f0e0d0c0b0a09080706050403020100
+; run: %copy(0x0f0e0d0c0b0a09080706050403020100, 1) == 0x0f0e0d0c0b0a09080706050403020100
+; run: %copy(0x0f0e0d0c0b0a09080706050403020100, 2) == 0x0f0e0d0c0b0a09080706050403020100
+; run: %copy(0x0f0e0d0c0b0a09080706050403020100, 3) == 0x0f0e0d0c0b0a09080706050403020100
+
+function %extend(i8x16, i32) -> i16x8, i32x4 {
+  ss0 = explicit_slot 64
+
+block0(v0: i8x16, v1: i32):
+  v2 = stack_addr.i32 ss0
+  v3 = iadd v2, v1
+  store v0, v3
+  v4 = sload8x8 v3+1
+  v5 = uload16x4 v3+3
+  return v4, v5
+}
+; run: %extend(0x8f8e8d8c8b8a89888786858483828180, 0) == [0xff88ff87ff86ff85ff84ff83ff82ff81, 0x00008a89000088870000868500008483]
+; run: %extend(0x8f8e8d8c8b8a89888786858483828180, 3) == [0xff88ff87ff86ff85ff84ff83ff82ff81, 0x00008a89000088870000868500008483]

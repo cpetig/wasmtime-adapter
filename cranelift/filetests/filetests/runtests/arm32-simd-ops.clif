@@ -2,6 +2,8 @@ test run
 target armv7 has_idiv
 target armv7 thumb_mode has_idiv
 target armv7 thumb_mode has_idiv has_fp64=false
+target armv7 has_idiv has_neon
+target armv7 has_idiv has_neon thumb_mode
 
 ;; Integer vector shifts, extending loads and 64-bit lane multiplies, with
 ;; amounts beyond the lane width (taken modulo the width).
