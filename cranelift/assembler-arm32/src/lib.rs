@@ -69,6 +69,7 @@ pub mod ext;
 pub mod mem;
 pub mod mov;
 pub mod mul;
+pub mod neon;
 pub mod parallel;
 pub mod sat;
 pub mod sync;

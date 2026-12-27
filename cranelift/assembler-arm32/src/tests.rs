@@ -12,6 +12,7 @@ use crate::ext::*;
 use crate::mem::*;
 use crate::mov::*;
 use crate::mul::*;
+use crate::neon::*;
 use crate::parallel::*;
 use crate::sat::*;
 use crate::sync::*;
@@ -171,6 +172,24 @@ encodable!(
     VcvtFromInt,
     VmovF64Cond,
     VmovF32Cond,
+    Neon3,
+    NeonVbsl,
+    NeonVshl,
+    Neon2,
+    NeonShiftImm,
+    NeonVmovl,
+    NeonVmull,
+    NeonNarrow,
+    NeonVtbl,
+    NeonVdupLane,
+    NeonVdup,
+    NeonGetLane,
+    NeonSetLane,
+    NeonVmovImm,
+    NeonVld1,
+    NeonVst1,
+    NeonPermute,
+    NeonVext,
 );
 
 define_check!(check);
@@ -3492,4 +3511,273 @@ fn narrow_flags_dead() {
         "and.w r1, r1, r2",
     );
     ctm(Mode::T32, dpimm(DpOp::Mov, true, 1, 0, 5), "movs.w r1, #5");
+}
+
+/// NEON instructions disassemble to the same text in both instruction sets.
+macro_rules! check_both {
+    ($inst:expr, $($expected:tt)*) => {{
+        let expected = format!($($expected)*);
+        check($inst, &expected);
+        ct($inst, &expected);
+    }};
+}
+
+const NEON_SIZES: [NeonSize; 4] = [NeonSize::S8, NeonSize::S16, NeonSize::S32, NeonSize::S64];
+
+/// Different registers, some of them in the upper half, which has a separate bit.
+const D0: DReg = DReg(17);
+const D1: DReg = DReg(9);
+const D2: DReg = DReg(30);
+const Q0: DReg = DReg(18);
+
+#[test]
+fn neon_three_registers() {
+    for (op, name, max) in [
+        (Neon3Op::Vadd, "vadd.i", 64),
+        (Neon3Op::Vsub, "vsub.i", 64),
+        (Neon3Op::Vmul, "vmul.i", 32),
+        (Neon3Op::VqaddS, "vqadd.s", 64),
+        (Neon3Op::VqaddU, "vqadd.u", 64),
+        (Neon3Op::VqsubS, "vqsub.s", 64),
+        (Neon3Op::VqsubU, "vqsub.u", 64),
+        (Neon3Op::VrhaddU, "vrhadd.u", 32),
+        (Neon3Op::Vceq, "vceq.i", 32),
+        (Neon3Op::VcgeS, "vcge.s", 32),
+        (Neon3Op::VcgeU, "vcge.u", 32),
+        (Neon3Op::VcgtS, "vcgt.s", 32),
+        (Neon3Op::VcgtU, "vcgt.u", 32),
+        (Neon3Op::VmaxS, "vmax.s", 32),
+        (Neon3Op::VmaxU, "vmax.u", 32),
+        (Neon3Op::VminS, "vmin.s", 32),
+        (Neon3Op::VminU, "vmin.u", 32),
+        (Neon3Op::Vpadd, "vpadd.i", 32),
+        (Neon3Op::VpmaxU, "vpmax.u", 32),
+    ] {
+        for size in NEON_SIZES.into_iter().filter(|size| size.bits() <= max) {
+            let (d, n, m) = (D0, D1, D2);
+            let inst = Neon3 { op, size, d, n, m };
+            check_both!(inst, "{name}{} d17, d9, d30", size.bits());
+        }
+    }
+    for size in [NeonSize::S16, NeonSize::S32] {
+        let inst = Neon3 {
+            op: Neon3Op::VqrdmulhS,
+            size,
+            d: D0,
+            n: D1,
+            m: D2,
+        };
+        check_both!(inst, "vqrdmulh.s{} d17, d9, d30", size.bits());
+    }
+    for (op, name) in [
+        (Neon3Op::Vand, "vand"),
+        (Neon3Op::Vbic, "vbic"),
+        (Neon3Op::Vorr, "vorr"),
+        (Neon3Op::Vorn, "vorn"),
+        (Neon3Op::Veor, "veor"),
+    ] {
+        let inst = Neon3 {
+            op,
+            size: NeonSize::S32,
+            d: D0,
+            n: D1,
+            m: D2,
+        };
+        check_both!(inst, "{name} d17, d9, d30");
+    }
+    let (d, n, m) = (D0, D1, D2);
+    check_both!(NeonVbsl { d, n, m }, "vbsl d17, d9, d30");
+    for size in NEON_SIZES {
+        for (unsigned, sign) in [(false, 's'), (true, 'u')] {
+            let inst = NeonVshl {
+                unsigned,
+                size,
+                d,
+                m,
+                n,
+            };
+            check_both!(inst, "vshl.{sign}{} d17, d30, d9", size.bits());
+        }
+    }
+}
+
+#[test]
+fn neon_two_registers() {
+    use NeonSize::*;
+    let (d, m) = (D0, D2);
+    for (op, name, sizes) in [
+        (Neon2Op::Vrev64, "vrev64.", &[S8, S16, S32][..]),
+        (Neon2Op::VpaddlS, "vpaddl.s", &[S8, S16, S32]),
+        (Neon2Op::VpaddlU, "vpaddl.u", &[S8, S16, S32]),
+        (Neon2Op::Vcls, "vcls.s", &[S8, S16, S32]),
+        (Neon2Op::Vclz, "vclz.i", &[S8, S16, S32]),
+        (Neon2Op::Vcnt, "vcnt.", &[S8]),
+        (Neon2Op::Vabs, "vabs.s", &[S8, S16, S32]),
+        (Neon2Op::Vneg, "vneg.s", &[S8, S16, S32]),
+        (Neon2Op::VabsF, "vabs.f", &[S32]),
+        (Neon2Op::VnegF, "vneg.f", &[S32]),
+        (Neon2Op::VcvtFromS, "vcvt.f32.s", &[S32]),
+        (Neon2Op::VcvtFromU, "vcvt.f32.u", &[S32]),
+    ] {
+        for &size in sizes {
+            check_both!(Neon2 { op, size, d, m }, "{name}{} d17, d30", size.bits());
+        }
+    }
+    for (op, size, name) in [
+        (Neon2Op::Vmvn, S8, "vmvn"),
+        (Neon2Op::VcvtToS, S32, "vcvt.s32.f32"),
+        (Neon2Op::VcvtToU, S32, "vcvt.u32.f32"),
+    ] {
+        check_both!(Neon2 { op, size, d, m }, "{name} d17, d30");
+    }
+    for size in NEON_SIZES {
+        let bits = size.bits() as u8;
+        for (op, name, amounts) in [
+            (NeonShiftOp::Vshl, "vshl.i", [0, 1, bits - 1]),
+            (NeonShiftOp::VshrS, "vshr.s", [1, 3, bits]),
+            (NeonShiftOp::VshrU, "vshr.u", [1, 3, bits]),
+        ] {
+            for amount in amounts {
+                let inst = NeonShiftImm {
+                    op,
+                    size,
+                    d,
+                    m,
+                    amount,
+                };
+                // The disassembler prints large numbers in hexadecimal.
+                let amount = match amount {
+                    0..=9 => format!("{amount}"),
+                    _ => format!("{amount:#x}"),
+                };
+                check_both!(inst, "{name}{bits} d17, d30, #{amount}");
+            }
+        }
+    }
+}
+
+#[test]
+fn neon_widths() {
+    for size in [NeonSize::S8, NeonSize::S16, NeonSize::S32] {
+        let bits = size.bits();
+        let (n, m) = (D1, D2);
+        for (unsigned, sign) in [(false, 's'), (true, 'u')] {
+            let qd = Q0;
+            let inst = NeonVmovl {
+                unsigned,
+                size,
+                qd,
+                m,
+            };
+            check_both!(inst, "vmovl.{sign}{bits} q9, d30");
+            let inst = NeonVmull {
+                unsigned,
+                size,
+                qd,
+                n,
+                m,
+            };
+            check_both!(inst, "vmull.{sign}{bits} q9, d9, d30");
+        }
+        for (op, name) in [
+            (NeonNarrowOp::Vmovn, "vmovn.i"),
+            (NeonNarrowOp::Vqmovun, "vqmovun.s"),
+            (NeonNarrowOp::VqmovnS, "vqmovn.s"),
+            (NeonNarrowOp::VqmovnU, "vqmovn.u"),
+        ] {
+            let inst = NeonNarrow {
+                op,
+                size,
+                d: D0,
+                qm: Q0,
+            };
+            check_both!(inst, "{name}{} d17, q9", 2 * bits);
+        }
+    }
+}
+
+#[test]
+fn neon_permutations_and_moves() {
+    for (len, table) in [
+        (1, "{d18}"),
+        (2, "{d18, d19}"),
+        (3, "{d18, d19, d20}"),
+        (4, "{d18, d19, d20, d21}"),
+    ] {
+        let inst = NeonVtbl {
+            d: D0,
+            n: Q0,
+            len,
+            m: D2,
+        };
+        check_both!(inst, "vtbl.8 d17, {table}, d30");
+    }
+    for (op, name, max) in [
+        (NeonPermuteOp::Vtrn, "vtrn", 32),
+        (NeonPermuteOp::Vuzp, "vuzp", 16),
+        (NeonPermuteOp::Vzip, "vzip", 16),
+    ] {
+        for size in NEON_SIZES.into_iter().filter(|size| size.bits() <= max) {
+            let (d, m) = (D0, D2);
+            let inst = NeonPermute { op, size, d, m };
+            check_both!(inst, "{name}.{} d17, d30", size.bits());
+        }
+    }
+    // The disassembler prints even amounts as a number of larger lanes.
+    for amount in [1, 3, 5, 7] {
+        let inst = NeonVext {
+            d: D0,
+            n: D1,
+            m: D2,
+            amount,
+        };
+        check_both!(inst, "vext.8 d17, d9, d30, #{amount}");
+    }
+    let rt = r(5);
+    for size in [NeonSize::S8, NeonSize::S16, NeonSize::S32] {
+        let bits = size.bits();
+        check_both!(NeonVdup { size, d: D0, rt }, "vdup.{bits} d17, r5");
+        for lane in 0..(64 / bits) as u8 {
+            let inst = NeonVdupLane {
+                size,
+                d: D0,
+                m: D2,
+                lane,
+            };
+            check_both!(inst, "vdup.{bits} d17, d30[{lane}]");
+            let inst = NeonSetLane {
+                size,
+                d: D0,
+                lane,
+                rt,
+            };
+            check_both!(inst, "vmov.{bits} d17[{lane}], r5");
+            if size == NeonSize::S32 {
+                continue;
+            }
+            for (unsigned, sign) in [(false, 's'), (true, 'u')] {
+                let inst = NeonGetLane {
+                    unsigned,
+                    size,
+                    rt,
+                    n: D0,
+                    lane,
+                };
+                check_both!(inst, "vmov.{sign}{bits} r5, d17[{lane}]");
+            }
+        }
+    }
+    for (value, text) in [
+        (0, "vmov.i8 d17, #0"),
+        (0x9595_9595_9595_9595, "vmov.i8 d17, #0x95"),
+        (0xffff_ffff_ffff_ffff, "vmov.i8 d17, #0xff"),
+        (0xff00_00ff_0000_ff00, "vmov.i64 d17, #0xff0000ff0000ff00"),
+    ] {
+        assert!(NeonVmovImm::is_encodable(value));
+        check_both!(NeonVmovImm { d: D0, value }, "{text}");
+    }
+    assert!(!NeonVmovImm::is_encodable(1));
+    let rn = r(5);
+    check_both!(NeonVld1 { d: D0, rn }, "vld1.8 {{d17}}, [r5]");
+    check_both!(NeonVst1 { d: D0, rn }, "vst1.8 {{d17}}, [r5]");
 }
