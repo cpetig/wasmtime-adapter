@@ -316,6 +316,12 @@
     ;; A permanently-undefined instruction used to encode a trap.
     (Udf (code TrapCode))
 
+    ;; A breakpoint (`bkpt #0`).
+    (Bkpt)
+
+    ;; A marker that emits no code, but keeps its place among the instructions.
+    (SequencePoint)
+
     ;; Conditionally trap on the current flags: emitted as
     ;; `b<!cond> 1f; udf <code>; 1:`.
     (TrapIf (cond Cond) (code TrapCode))
@@ -745,6 +751,12 @@
 (rule (mov_from_preg r) (alu_rr_imm (ALUOp.Add) r 0))
 
 ;;;; Barriers ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl bkpt () SideEffectNoResult)
+(rule (bkpt) (SideEffectNoResult.Inst (MInst.Bkpt)))
+
+(decl arm_sequence_point () SideEffectNoResult)
+(rule (arm_sequence_point) (SideEffectNoResult.Inst (MInst.SequencePoint)))
 
 (decl dmb () SideEffectNoResult)
 (rule (dmb)

@@ -111,6 +111,7 @@ encodable!(
     Nop,
     AddPc,
     Udf,
+    Bkpt,
     Movw,
     Movt,
     B,
@@ -466,6 +467,8 @@ fn data_processing() {
     );
     check(Nop, "nop");
     check(Udf { imm16: 0 }, "udf #0");
+    check(Bkpt { imm: 0 }, "bkpt #0");
+    check(Bkpt { imm: 0xab }, "bkpt #0xab");
     check(Udf { imm16: 0x1234 }, "udf #0x1234");
 }
 
@@ -1529,6 +1532,8 @@ fn t32_data_processing() {
     assert!(!dpimm(DpOp::Add, false, 1, 2, 0x1001).can_encode(Mode::T32));
     ct(Nop, "nop.w");
     ct(Udf { imm16: 0 }, "udf #0");
+    ct(Bkpt { imm: 0 }, "bkpt #0");
+    ct(Bkpt { imm: 0xab }, "bkpt #0xab");
     ct(Udf { imm16: 0xff }, "udf #0xff");
     ct(Udf { imm16: 0x1234 }, "udf.w #0x1234");
     ct(

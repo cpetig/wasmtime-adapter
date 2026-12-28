@@ -1220,6 +1220,13 @@
   (store_i128 (put_in_regs val) addr offset))
 (rule (lower (bitcast $I128 _ x @ (value_type $F128))) (put_in_regs x))
 (rule (lower (bitcast $F128 _ x @ (value_type $I128))) (put_in_regs x))
+;;;; `debugtrap` and `sequence_point` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (lower (debugtrap))
+  (side_effect (bkpt)))
+(rule (lower (sequence_point))
+  (side_effect (arm_sequence_point)))
+
 ;;;; Divides ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; `gen_sdiv`/`gen_udiv` emit the trap-on-zero check (and, for `sdiv`, the
 ;; `INT_MIN / -1` overflow check) before the hardware divide. Without it

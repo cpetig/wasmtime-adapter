@@ -1,0 +1,21 @@
+test compile precise-output
+target armv7
+
+function %debugtrap() {
+block0:
+    debugtrap
+    sequence_point
+    return
+}
+
+; VCode:
+; block0:
+;   bkpt #0
+;   sequence_point
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   bkpt #0
+;   bx lr
+

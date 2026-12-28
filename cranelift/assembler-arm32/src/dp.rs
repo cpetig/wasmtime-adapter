@@ -682,3 +682,24 @@ impl Udf {
     }
 }
 impl_encode!(Udf, a1, t1);
+
+/// `bkpt #imm8` -- breakpoint (BKPT, encoding A1; T32 encoding T1).
+#[derive(Clone, Copy, Debug)]
+pub struct Bkpt {
+    /// The immediate, which is ignored by the hardware.
+    pub imm: u8,
+}
+
+impl Bkpt {
+    /// encoding A1.
+    fn a1(&self) -> u32 {
+        let imm = u32::from(self.imm);
+        0xe120_0070 | ((imm >> 4) << 8) | (imm & 0xf)
+    }
+
+    /// encoding T1.
+    fn t1(&self) -> Thumb {
+        Thumb::Narrow(0xbe00 | u16::from(self.imm))
+    }
+}
+impl_encode!(Bkpt, a1, t1);

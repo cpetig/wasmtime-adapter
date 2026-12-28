@@ -1359,6 +1359,8 @@ impl MachInstEmit for Inst {
                 sink.add_trap(*code);
                 put(sink, mode, asm::dp::Udf { imm16: 0 });
             }
+            Inst::Bkpt => put(sink, mode, asm::dp::Bkpt { imm: 0 }),
+            Inst::SequencePoint => {}
             Inst::TrapIf { cond, code } => {
                 // Branch over the trap when the condition does not hold.
                 let skip = sink.get_label();

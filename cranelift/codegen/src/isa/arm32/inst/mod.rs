@@ -196,7 +196,11 @@ fn arm32_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             use_if_virtual(collector, rm);
             def_if_virtual(collector, rd);
         }
-        Inst::Udf { .. } | Inst::TrapIf { .. } | Inst::Barrier { .. } => {}
+        Inst::Udf { .. }
+        | Inst::Bkpt
+        | Inst::SequencePoint
+        | Inst::TrapIf { .. }
+        | Inst::Barrier { .. } => {}
 
         Inst::UDivRem64 {
             q_lo,
@@ -942,6 +946,8 @@ impl Inst {
                 )
             }
             Inst::Udf { code } => alloc::format!("udf ; {code}"),
+            Inst::Bkpt => "bkpt #0".to_string(),
+            Inst::SequencePoint => "sequence_point".to_string(),
             Inst::TrapIf { cond, code } => {
                 alloc::format!("b{} 1f ; udf ; 1: ; {code}", cond.invert().name())
             }
