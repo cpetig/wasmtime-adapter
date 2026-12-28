@@ -93,7 +93,9 @@ impl ABIMachineSpec for Arm32MachineDeps {
 
         for param in params {
             if let ir::ArgumentPurpose::StructArgument(_) = param.purpose {
-                panic!("StructArgument parameters are not supported on arm32.");
+                return Err(crate::CodegenError::Unsupported(
+                    "StructArgument parameters on arm32".into(),
+                ));
             }
 
             let (rcs, reg_tys) = Inst::rc_for_type(&param.value_type)?;
