@@ -41,6 +41,20 @@ block0(v0: i32, v1: i32, v2: i32, v3: i32, v4: f64, v5: f64):
     return v24, v25
 }
 ; check: instructions: [97, 49, d1, 80, 70, ab]
+; check: DW_CFA_def_cfa_offset (20)
+; nextln: DW_CFA_offset (r7, 2)
+; nextln: DW_CFA_offset (r14, 1)
+; nextln: DW_CFA_advance_loc (1)
+; nextln: DW_CFA_def_cfa (r7, 8)
+; nextln: DW_CFA_advance_loc (4)
+; nextln: DW_CFA_offset (r4, 5)
+; nextln: DW_CFA_offset (r5, 4)
+; nextln: DW_CFA_offset (r6, 3)
+; nextln: DW_CFA_offset (r8, 8)
+; nextln: DW_CFA_offset (r9, 7)
+; nextln: DW_CFA_offset (r10, 6)
+; nextln: DW_CFA_offset (r264, 12)
+; nextln: DW_CFA_offset (r265, 10)
 
 ;; The stack slot doesn't matter, because everything is relative to the frame
 ;; pointer.
@@ -53,3 +67,26 @@ block0(v0: i32):
     return v0
 }
 ; check: instructions: [97, 40, 84, 0a]
+
+;; This `return_call` needs more space for stack arguments than the caller of
+;; this function provided, so the saved frame pointer and return address move.
+function %grow(i32) tail {
+    fn0 = %callee(i32, i32, i32, i32, i32, i32) tail
+    fn1 = %g()
+block0(v0: i32):
+    call fn1()
+    return_call fn0(v0, v0, v0, v0, v0, v0)
+}
+; check: instructions: [97, 41, 84, 0b, 01]
+; check: DW_CFA_def_cfa_offset (8)
+; nextln: DW_CFA_offset (r7, 2)
+; nextln: DW_CFA_offset (r14, 1)
+; nextln: DW_CFA_advance_loc (1)
+; nextln: DW_CFA_def_cfa_register (r7)
+; nextln: DW_CFA_advance_loc (8)
+; nextln: DW_CFA_def_cfa_offset (16)
+; nextln: DW_CFA_offset (r7, 4)
+; nextln: DW_CFA_offset (r14, 3)
+; nextln: DW_CFA_advance_loc (1)
+; nextln: DW_CFA_offset (r4, 6)
+; nextln: DW_CFA_offset (r5, 5)

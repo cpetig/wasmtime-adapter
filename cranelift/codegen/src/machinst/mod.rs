@@ -975,15 +975,19 @@ impl CompiledCode {
 
     /// Creates unwind information for the function.
     ///
-    /// Returns `None` if the function has no unwind information.
+    /// Returns `None` if the function has no unwind information. This is always
+    /// the case on 32-bit Arm, where the platform's unwinder doesn't use
+    /// `.eh_frame`: request `UnwindInfoKind::ArmEhabi` for it, or
+    /// `UnwindInfoKind::SystemV` for debuggers.
     #[cfg(feature = "unwind")]
     pub fn create_unwind_info(
         &self,
         isa: &dyn crate::isa::TargetIsa,
     ) -> CodegenResult<Option<crate::isa::unwind::UnwindInfo>> {
         use crate::isa::unwind::UnwindInfoKind;
-        let unwind_info_kind = match isa.triple().operating_system {
-            target_lexicon::OperatingSystem::Windows => UnwindInfoKind::Windows,
+        let unwind_info_kind = match (isa.triple().architecture, isa.triple().operating_system) {
+            (target_lexicon::Architecture::Arm(_), _) => UnwindInfoKind::None,
+            (_, target_lexicon::OperatingSystem::Windows) => UnwindInfoKind::Windows,
             _ => UnwindInfoKind::SystemV,
         };
         self.create_unwind_info_of_kind(isa, unwind_info_kind)

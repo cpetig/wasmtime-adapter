@@ -21,6 +21,7 @@ pub mod regs;
 pub use self::regs::*;
 pub mod emit;
 pub mod neon;
+pub mod unwind;
 pub use self::emit::*;
 
 #[cfg(test)]

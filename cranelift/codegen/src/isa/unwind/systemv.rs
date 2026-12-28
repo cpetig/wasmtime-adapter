@@ -150,6 +150,11 @@ pub(crate) trait RegisterMapper<Reg> {
     fn frame_move_lr_and_offset(&self) -> Option<(Register, i32)> {
         None
     }
+    /// Gets the distance from the saved FP to the caller's SP right after
+    /// `PushFrameRegs`, if the saved FP isn't always at the SP then.
+    fn frame_record_size(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// Represents unwind information for a single System V ABI function.
@@ -188,14 +193,13 @@ pub(crate) fn create_unwind_info_from_insts<MR: RegisterMapper<Reg>>(
                     instruction_offset,
                     CallFrameInstruction::CfaOffset(offset_upward_to_caller_sp as i32),
                 ));
+                cfa_offset = offset_upward_to_caller_sp;
+                let fp_to_caller_sp = mr.frame_record_size().unwrap_or(offset_upward_to_caller_sp);
                 // Note that we saved the old FP value on the stack.  Use of this
                 // operation implies that the target defines a FP register.
                 instructions.push((
                     instruction_offset,
-                    CallFrameInstruction::Offset(
-                        mr.fp().unwrap(),
-                        -(offset_upward_to_caller_sp as i32),
-                    ),
+                    CallFrameInstruction::Offset(mr.fp().unwrap(), -(fp_to_caller_sp as i32)),
                 ));
                 // If there is a link register on this architecture, note that
                 // we saved it as well.
@@ -204,7 +208,7 @@ pub(crate) fn create_unwind_info_from_insts<MR: RegisterMapper<Reg>>(
                         instruction_offset,
                         CallFrameInstruction::Offset(
                             lr,
-                            -(offset_upward_to_caller_sp as i32)
+                            -(fp_to_caller_sp as i32)
                                 + mr.lr_offset().expect("LR offset not provided") as i32,
                         ),
                     ));
@@ -215,12 +219,17 @@ pub(crate) fn create_unwind_info_from_insts<MR: RegisterMapper<Reg>>(
                 offset_downward_to_clobbers,
             } => {
                 // Define CFA in terms of FP. Note that we assume it was already
-                // defined correctly in terms of the current SP, and FP has just
-                // been set to the current SP, so we do not need to change the
-                // offset, only the register.  (This is done only if the target
-                // defines a frame pointer register.)
+                // defined correctly in terms of the current SP. FP has usually
+                // just been set to the current SP, so we do not need to change
+                // the offset, only the register.  (This is done only if the
+                // target defines a frame pointer register.)
                 if let Some(fp) = mr.fp() {
-                    instructions.push((instruction_offset, CallFrameInstruction::CfaRegister(fp)));
+                    let inst = if cfa_offset == offset_upward_to_caller_sp {
+                        CallFrameInstruction::CfaRegister(fp)
+                    } else {
+                        CallFrameInstruction::Cfa(fp, offset_upward_to_caller_sp as i32)
+                    };
+                    instructions.push((instruction_offset, inst));
                 }
                 // Record initial CFA offset.  This will be used with later
                 // StackAlloc calls if we do not have a frame pointer.

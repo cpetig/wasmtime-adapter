@@ -270,9 +270,33 @@ impl TargetIsa for Arm32Backend {
                     arm_ehabi::create_unwind_info_from_insts(&result.buffer.unwind_info, fp),
                 ))
             }
-            // There is no DWARF unwind info for arm32 yet.
+            UnwindInfoKind::SystemV => {
+                let mapper = inst::unwind::systemv::RegisterMapper {
+                    thumb: self.isa_flags.thumb_mode(),
+                };
+                Some(UnwindInfo::SystemV(
+                    crate::isa::unwind::systemv::create_unwind_info_from_insts(
+                        &result.buffer.unwind_info,
+                        result.buffer.data().len(),
+                        &mapper,
+                    )?,
+                ))
+            }
             _ => None,
         })
+    }
+
+    #[cfg(feature = "unwind")]
+    fn create_systemv_cie(&self) -> Option<gimli::write::CommonInformationEntry> {
+        Some(inst::unwind::systemv::create_cie())
+    }
+
+    #[cfg(feature = "unwind")]
+    fn map_regalloc_reg_to_dwarf(
+        &self,
+        reg: crate::machinst::Reg,
+    ) -> Result<u16, crate::isa::unwind::systemv::RegisterMappingError> {
+        inst::unwind::systemv::map_reg(reg).map(|reg| reg.0)
     }
 
     fn text_section_builder(&self, num_funcs: usize) -> Box<dyn TextSectionBuilder> {

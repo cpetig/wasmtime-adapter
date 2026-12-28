@@ -47,7 +47,14 @@ impl SubTest for TestUnwind {
 
         let mut text = String::new();
         let info = match isa.triple().architecture {
-            Architecture::Arm(_) => code.create_unwind_info_of_kind(isa, UnwindInfoKind::ArmEhabi),
+            Architecture::Arm(_) => {
+                let ehabi = code.create_unwind_info_of_kind(isa, UnwindInfoKind::ArmEhabi);
+                if let Some(UnwindInfo::ArmEhabi(info)) = ehabi.expect("unwind info") {
+                    writeln!(text, "instructions: {:02x?}", info.instructions()).unwrap();
+                }
+                // For debuggers
+                code.create_unwind_info_of_kind(isa, UnwindInfoKind::SystemV)
+            }
             _ => code.create_unwind_info(isa),
         };
         match info.expect("unwind info") {
@@ -68,9 +75,6 @@ impl SubTest for TestUnwind {
                 let mut eh_frame = EhFrame(EndianVec::new(LittleEndian));
                 table.write_eh_frame(&mut eh_frame).unwrap();
                 systemv::dump(&mut text, &eh_frame.0.into_vec(), isa.pointer_bytes())
-            }
-            Some(UnwindInfo::ArmEhabi(info)) => {
-                writeln!(text, "instructions: {:02x?}", info.instructions()).unwrap();
             }
             Some(ui) => {
                 anyhow::bail!("Unexpected unwind info type: {ui:?}");
