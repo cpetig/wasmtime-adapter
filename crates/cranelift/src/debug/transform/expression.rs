@@ -437,6 +437,7 @@ pub fn compile_expression<R>(
     expr: &Expression<R>,
     encoding: gimli::Encoding,
     frame_base: Option<&CompiledExpression>,
+    target_address_size: u8,
 ) -> Result<Option<CompiledExpression>, Error>
 where
     R: Reader,
@@ -618,6 +619,8 @@ where
                 });
                 continue;
             }
+            // The stack elements of a 32-bit target don't have upper bits.
+            Operation::Shr { .. } | Operation::Shra { .. } if target_address_size == 4 => (),
             Operation::Shr { .. } | Operation::Shra { .. } => {
                 // Insert value normalisation part.
                 // The semantic value is 32 bits (TODO: check unit)
@@ -963,7 +966,7 @@ mod tests {
         let (val1, val3, val20) = (ValueLabel::new(1), ValueLabel::new(3), ValueLabel::new(20));
 
         let e = expression!(DW_OP_WASM_location, 0x0, 20, DW_OP_stack_value);
-        let ce = compile_expression(&e, DWARF_ENCODING, None)
+        let ce = compile_expression(&e, DWARF_ENCODING, None, 8)
             .expect("non-error")
             .expect("expression");
         assert_eq!(
@@ -985,7 +988,7 @@ mod tests {
             0x10,
             DW_OP_stack_value
         );
-        let ce = compile_expression(&e, DWARF_ENCODING, None)
+        let ce = compile_expression(&e, DWARF_ENCODING, None, 8)
             .expect("non-error")
             .expect("expression");
         assert_eq!(
@@ -1003,9 +1006,9 @@ mod tests {
         );
 
         let e = expression!(DW_OP_WASM_location, 0x0, 3, DW_OP_stack_value);
-        let fe = compile_expression(&e, DWARF_ENCODING, None).expect("non-error");
+        let fe = compile_expression(&e, DWARF_ENCODING, None, 8).expect("non-error");
         let e = expression!(DW_OP_fbreg, 0x12);
-        let ce = compile_expression(&e, DWARF_ENCODING, fe.as_ref())
+        let ce = compile_expression(&e, DWARF_ENCODING, fe.as_ref(), 8)
             .expect("non-error")
             .expect("expression");
         assert_eq!(
@@ -1031,7 +1034,7 @@ mod tests {
             DW_OP_deref,
             DW_OP_stack_value
         );
-        let ce = compile_expression(&e, DWARF_ENCODING, None)
+        let ce = compile_expression(&e, DWARF_ENCODING, None, 8)
             .expect("non-error")
             .expect("expression");
         assert_eq!(
@@ -1058,7 +1061,7 @@ mod tests {
             DW_OP_shra,
             DW_OP_stack_value
         );
-        let ce = compile_expression(&e, DWARF_ENCODING, None)
+        let ce = compile_expression(&e, DWARF_ENCODING, None, 8)
             .expect("non-error")
             .expect("expression");
         assert_eq!(
@@ -1073,6 +1076,13 @@ mod tests {
                 ],
                 need_deref: false,
             }
+        );
+        let ce = compile_expression(&e, DWARF_ENCODING, None, 4)
+            .expect("non-error")
+            .expect("expression");
+        assert_eq!(
+            ce.parts[1..],
+            [CompiledExpressionPart::Code(vec![64, 38, 159])]
         );
 
         let e = expression!(
@@ -1096,7 +1106,7 @@ mod tests {
             // done:
             DW_OP_stack_value
         );
-        let ce = compile_expression(&e, DWARF_ENCODING, None)
+        let ce = compile_expression(&e, DWARF_ENCODING, None, 8)
             .expect("non-error")
             .expect("expression");
         let targets = find_jump_targets(&ce);
@@ -1142,7 +1152,7 @@ mod tests {
             // target:
             DW_OP_stack_value
         );
-        let ce = compile_expression(&e, DWARF_ENCODING, None)
+        let ce = compile_expression(&e, DWARF_ENCODING, None, 8)
             .expect("non-error")
             .expect("expression");
         let targets = find_jump_targets(&ce);
@@ -1180,7 +1190,7 @@ mod tests {
             (!0), // --> loop
             /* done */ DW_OP_stack_value
         );
-        let ce = compile_expression(&e, DWARF_ENCODING, None)
+        let ce = compile_expression(&e, DWARF_ENCODING, None, 8)
             .expect("non-error")
             .expect("expression");
         let targets = find_jump_targets(&ce);
@@ -1209,7 +1219,7 @@ mod tests {
         );
 
         let e = expression!(DW_OP_WASM_location, 0x0, 1, DW_OP_plus_uconst, 5);
-        let ce = compile_expression(&e, DWARF_ENCODING, None)
+        let ce = compile_expression(&e, DWARF_ENCODING, None, 8)
             .expect("non-error")
             .expect("expression");
         assert_eq!(

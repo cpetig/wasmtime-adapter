@@ -4,10 +4,12 @@ use object::elf::*;
 use object::endian::{BigEndian, Endian, Endianness, LittleEndian};
 use object::read::elf::{FileHeader, SectionHeader};
 use object::{
-    File, NativeEndian as NE, Object, ObjectSection, ObjectSymbol, RelocationEncoding,
-    RelocationKind, RelocationTarget, U64,
+    File, Object, ObjectSection, ObjectSymbol, RelocationEncoding, RelocationKind,
+    RelocationTarget, SymbolKind,
 };
 use wasmtime_environ::obj;
+
+mod arm32;
 
 pub(crate) fn create_gdbjit_image(
     mut bytes: Vec<u8>,
@@ -17,6 +19,10 @@ pub(crate) fn create_gdbjit_image(
 
     // patch relocs
     relocate_dwarf_sections(&mut bytes, code_region)?;
+
+    if arm32::is_arm32_artifact(&bytes) {
+        return arm32::create_image(&bytes, u32::try_from(code_region.0.addr())?);
+    }
 
     // elf is still missing details...
     match e {
@@ -34,6 +40,11 @@ pub(crate) fn create_gdbjit_image(
 fn relocate_dwarf_sections(bytes: &mut [u8], code_region: (*const u8, usize)) -> Result<(), Error> {
     let mut relocations = Vec::new();
     let obj = File::parse(&bytes[..]).map_err(obj::ObjectCrateErrorWrapper)?;
+    let pointer_bits = if arm32::is_arm32_artifact(bytes) {
+        32
+    } else {
+        64
+    };
     for section in obj.sections() {
         let section_start = match section.file_range() {
             Some((start, _)) => start,
@@ -42,7 +53,7 @@ fn relocate_dwarf_sections(bytes: &mut [u8], code_region: (*const u8, usize)) ->
         for (off, r) in section.relocations() {
             if r.kind() != RelocationKind::Absolute
                 || r.encoding() != RelocationEncoding::Generic
-                || r.size() != 64
+                || r.size() != pointer_bits
             {
                 continue;
             }
@@ -54,6 +65,11 @@ fn relocate_dwarf_sections(bytes: &mut [u8], code_region: (*const u8, usize)) ->
                 },
                 _ => continue,
             };
+            // The offsets in other DWARF sections are already right. They only
+            // get here if they have the size of a pointer.
+            if sym.kind() == SymbolKind::Section {
+                continue;
+            }
             relocations.push((
                 section_start + off,
                 (code_region.0 as u64)
@@ -64,12 +80,19 @@ fn relocate_dwarf_sections(bytes: &mut [u8], code_region: (*const u8, usize)) ->
     }
 
     for (offset, value) in relocations {
-        let (loc, _) = offset
-            .try_into()
+        let loc = usize::try_from(offset)
             .ok()
-            .and_then(|offset| object::from_bytes_mut::<U64<NE>>(&mut bytes[offset..]).ok())
+            .and_then(|offset| {
+                bytes
+                    .get_mut(offset..)?
+                    .get_mut(..pointer_bits as usize / 8)
+            })
             .ok_or_else(|| format_err!("invalid dwarf relocations"))?;
-        loc.set(NE, value);
+        if pointer_bits == 64 {
+            loc.copy_from_slice(&value.to_ne_bytes());
+        } else {
+            loc.copy_from_slice(&u32::try_from(value)?.to_ne_bytes());
+        }
     }
     Ok(())
 }

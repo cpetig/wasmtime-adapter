@@ -143,7 +143,12 @@ pub(crate) fn clone_die_attributes<'a>(
 
                 let mut result: Option<Vec<_>> = None;
                 while let Some(loc) = locs.next()? {
-                    if let Some(expr) = compile_expression(&loc.data, unit_encoding, frame_base)? {
+                    if let Some(expr) = compile_expression(
+                        &loc.data,
+                        unit_encoding,
+                        frame_base,
+                        isa.pointer_bytes(),
+                    )? {
                         let chunk = expr
                             .build_with_locals(
                                 &[(loc.range.begin, loc.range.end)],
@@ -191,7 +196,9 @@ pub(crate) fn clone_die_attributes<'a>(
             }
             AttributeValue::Exprloc(ref expr) => {
                 let frame_base = attr_context.frame_base;
-                if let Some(expr) = compile_expression(expr, unit_encoding, frame_base)? {
+                if let Some(expr) =
+                    compile_expression(expr, unit_encoding, frame_base, isa.pointer_bytes())?
+                {
                     if expr.is_simple() {
                         if let Some(expr) = expr.build() {
                             write::AttributeValue::Exprloc(expr)
