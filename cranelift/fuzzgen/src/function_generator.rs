@@ -715,7 +715,6 @@ fn valid_for_target(triple: &Triple, op: Opcode, args: &[Type], rets: &[Type]) -
             )
         }
 
-        // The others aren't implemented.
         Architecture::Arm(_) => {
             exceptions!(
                 op,
@@ -725,28 +724,6 @@ fn valid_for_target(triple: &Triple, op: Opcode, args: &[Type], rets: &[Type]) -
                 // https://github.com/bytecodealliance/wasmtime/issues/6104
                 (Opcode::Bitcast, &[I128], &[_]),
                 (Opcode::Bitcast, &[_], &[I128]),
-                (Opcode::UmulOverflow | Opcode::SmulOverflow, &[I128, I128]),
-                (
-                    Opcode::Udiv | Opcode::Sdiv | Opcode::Urem | Opcode::Srem,
-                    &[I128, I128]
-                ),
-                (
-                    Opcode::FcvtToUint
-                        | Opcode::FcvtToSint
-                        | Opcode::FcvtToUintSat
-                        | Opcode::FcvtToSintSat,
-                    &[F32 | F64],
-                    &[I128]
-                ),
-                (
-                    Opcode::FcvtFromUint | Opcode::FcvtFromSint,
-                    &[I128],
-                    &[F32 | F64]
-                ),
-                (
-                    Opcode::Rotr | Opcode::Rotl,
-                    &[I8X16 | I16X8 | I32X4 | I64X2, _]
-                ),
             )
         }
 

@@ -1,4 +1,9 @@
 test interpret
+test run
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
 
 function %urem_i128(i128, i128) -> i128 {
 block0(v0: i128,v1: i128):

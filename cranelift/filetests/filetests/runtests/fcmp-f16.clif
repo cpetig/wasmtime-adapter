@@ -1,6 +1,10 @@
 test run
 target aarch64
 target aarch64 has_fp16
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
 
 function %brif_fcmp_f16(f16, f16) -> i32 {
 block0(v0: f16, v1: f16):

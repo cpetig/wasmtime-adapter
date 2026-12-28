@@ -1,5 +1,10 @@
 test interpret
-; `fcvt_to_{u,s}int.i128` not currently supported by any backend.
+test run
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
+; `fcvt_to_{u,s}int.i128` is only supported by arm32.
 
 function %fcvt_to_uint_i128(f32) -> i128 {
 block0(v0: f32):

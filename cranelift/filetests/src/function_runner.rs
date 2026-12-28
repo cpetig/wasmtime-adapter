@@ -4,6 +4,8 @@ use core::mem;
 use cranelift::prelude::Imm64;
 use cranelift_codegen::cursor::{Cursor, FuncCursor};
 use cranelift_codegen::data_value::DataValue;
+#[cfg(target_arch = "arm")]
+use cranelift_codegen::ir::immediates::Ieee16;
 use cranelift_codegen::ir::{
     ExternalName, Function, InstBuilder, InstructionData, LibCall, Opcode, Signature,
     UserExternalName, UserFuncName,
@@ -802,6 +804,29 @@ fn lookup_libcall(name: &str) -> Option<*const u8> {
             Some(fmaf as *const u8)
         }
 
+        // An `f16` is in the lower half of a register for an `f32`.
+        #[cfg(target_arch = "arm")]
+        "__extendhfsf2" => {
+            extern "C" fn extend(a: f32) -> f32 {
+                Ieee16::with_bits(a.to_bits() as u16).to_f32()
+            }
+            Some(extend as *const u8)
+        }
+        #[cfg(target_arch = "arm")]
+        "__truncsfhf2" => {
+            extern "C" fn truncate(a: f32) -> f32 {
+                f32::from_bits(Ieee16::from_f32_rne(a).bits().into())
+            }
+            Some(truncate as *const u8)
+        }
+        #[cfg(target_arch = "arm")]
+        "__truncdfhf2" => {
+            extern "C" fn truncate(a: f64) -> f32 {
+                f32::from_bits(Ieee16::from_f64_rne(a).bits().into())
+            }
+            Some(truncate as *const u8)
+        }
+
         #[cfg(target_arch = "x86_64")]
         "__cranelift_x86_pshufb" => Some(__cranelift_x86_pshufb as *const u8),
 
@@ -908,6 +933,9 @@ fn lookup_soft_float_libcall(name: &str) -> Option<*const u8> {
         "__floatundidf" => soft!((a: u64) -> f64 => a as f64),
         "__extendsfdf2" => soft!((a: f32) -> f64 => a.into()),
         "__truncdfsf2" => soft!((a: f64) -> f32 => a as f32),
+        "__extendhfsf2" => soft!((a: u32) -> f32 => Ieee16::with_bits(a as u16).to_f32()),
+        "__truncsfhf2" => soft!((a: f32) -> u32 => Ieee16::from_f32_rne(a).bits().into()),
+        "__truncdfhf2" => soft!((a: f64) -> u32 => Ieee16::from_f64_rne(a).bits().into()),
         _ => return None,
     })
 }

@@ -1,6 +1,7 @@
 //! Arm32 Instruction Set Architecture.
 
 use crate::dominator_tree::DominatorTree;
+use crate::flowgraph::ControlFlowGraph;
 use crate::ir::{self, Function, Type};
 use crate::isa::arm32::settings as arm32_settings;
 use crate::isa::{
@@ -22,6 +23,7 @@ use cranelift_control::ControlPlane;
 use target_lexicon::{Architecture, ArmArchitecture, Triple};
 
 mod abi;
+mod expand;
 pub(crate) mod inst;
 mod lower;
 mod settings;
@@ -183,6 +185,19 @@ impl TargetIsa for Arm32Backend {
         want_disasm: bool,
         ctrl_plane: &mut ControlPlane,
     ) -> CodegenResult<CompiledCodeStencil> {
+        let expanded;
+        let (new_domtree, mut new_loop_analysis);
+        let (func, domtree, loop_analysis) = match expand::run(func) {
+            Some(new) => {
+                expanded = new;
+                let cfg = ControlFlowGraph::with_function(&expanded);
+                new_domtree = DominatorTree::with_function(&expanded, &cfg);
+                new_loop_analysis = LoopAnalysis::new();
+                new_loop_analysis.compute(&expanded, &cfg, &new_domtree);
+                (&expanded, &new_domtree, &new_loop_analysis)
+            }
+            None => (func, domtree, loop_analysis),
+        };
         // This doesn't change the control flow, so `domtree` and `loop_analysis` remain valid.
         let without_floats;
         let func = if self.isa_flags.soft_float() {

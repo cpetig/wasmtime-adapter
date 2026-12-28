@@ -517,7 +517,10 @@
     NearestF32
     NearestF64
     FmaF32
-    FmaF64))
+    FmaF64
+    PromoteF16F32
+    DemoteF32F16
+    DemoteF64F16))
 
 ;;;; Constant materialization ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

@@ -1,6 +1,10 @@
 test interpret
 test run
 target riscv64 has_zfhmin has_zfh
+target armv7 has_idiv
+target armv7 has_idiv thumb_mode
+target armv7 soft_float
+target armv7 soft_float thumb_mode
 
 function %fmadd(f16, f16, f16) -> f16 {
 block0(v0: f16, v1: f16, v2: f16):

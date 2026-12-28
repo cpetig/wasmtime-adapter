@@ -1,7 +1,8 @@
 use crate::FuzzGen;
 use anyhow::Result;
 use cranelift::codegen::cursor::{Cursor, FuncCursor};
-use cranelift::codegen::ir::{Function, Inst, Opcode};
+use cranelift::codegen::ir::types::{I64, I128};
+use cranelift::codegen::ir::{Function, Inst, Opcode, Type, Value};
 use cranelift::prelude::{InstBuilder, IntCC};
 
 pub fn do_int_divz_pass(fuzz: &mut FuzzGen, func: &mut Function) -> Result<()> {
@@ -36,6 +37,16 @@ fn can_int_divz(pos: &FuncCursor, inst: Inst) -> bool {
     )
 }
 
+/// A small constant of any integer type. There is no `iconst` for `i128`.
+fn iconst(pos: &mut FuncCursor, ty: Type, value: i64) -> Value {
+    if ty == I128 {
+        let value = pos.ins().iconst(I64, value);
+        pos.ins().uextend(I128, value)
+    } else {
+        pos.ins().iconst(ty, value)
+    }
+}
+
 /// Prepend instructions to inst to avoid `int_divz` traps
 fn insert_int_divz_sequence(pos: &mut FuncCursor, inst: Inst) {
     let opcode = pos.func.dfg.insts[inst].opcode();
@@ -45,8 +56,8 @@ fn insert_int_divz_sequence(pos: &mut FuncCursor, inst: Inst) {
     let ty = pos.func.dfg.value_type(lhs);
 
     // All of these instructions can trap if the denominator is zero
-    let zero = pos.ins().iconst(ty, 0);
-    let one = pos.ins().iconst(ty, 1);
+    let zero = iconst(pos, ty, 0);
+    let one = iconst(pos, ty, 1);
     let denominator_is_zero = pos.ins().icmp(IntCC::Equal, rhs, zero);
 
     let replace_denominator = if opcode == Opcode::Sdiv {

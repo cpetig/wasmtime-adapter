@@ -86,7 +86,7 @@ pub(super) fn run(
 }
 
 /// The type that holds a value of type `ty` after this pass.
-fn without_float(ty: Type) -> Type {
+pub(super) fn without_float(ty: Type) -> Type {
     match ty {
         F16 => I16,
         F32 => I32,
@@ -101,7 +101,7 @@ fn is_float(ty: Type) -> bool {
 }
 
 /// The bits of a power of two.
-fn pow2(ty: Type, exponent: u32) -> i64 {
+pub(super) fn pow2(ty: Type, exponent: u32) -> i64 {
     match ty {
         F32 => i64::from((127 + exponent) << 23),
         F64 => i64::from(1023 + exponent) << 52,
@@ -110,7 +110,7 @@ fn pow2(ty: Type, exponent: u32) -> i64 {
 }
 
 /// The bits of infinity.
-fn infinity(ty: Type) -> i64 {
+pub(super) fn infinity(ty: Type) -> i64 {
     match ty {
         F16 => 0x7c00,
         F32 => 0x7f80_0000,

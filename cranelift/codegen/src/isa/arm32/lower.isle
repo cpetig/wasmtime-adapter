@@ -1195,8 +1195,7 @@
 
 ;;;; `f16` and `f128` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; There are no instructions for these types, so their values can only be moved
-;; around and bit-cast; producers use library calls for everything else. An
-;; `f16` is in the low half of a single-precision register, whose upper bits are
+;; around, bit-cast and, for `f16`, converted to other floats. An `f16` is in the low half of a single-precision register, whose upper bits are
 ;; undefined, and an `f128` in four integer registers like an `i128`.
 
 (rule (lower (f16const _ (u16_from_ieee16 n)))
@@ -1220,6 +1219,14 @@
   (store_i128 (put_in_regs val) addr offset))
 (rule (lower (bitcast $I128 _ x @ (value_type $F128))) (put_in_regs x))
 (rule (lower (bitcast $F128 _ x @ (value_type $I128))) (put_in_regs x))
+;; Conversions are library calls. `expand.rs` does all calculations with them.
+(rule (lower (fpromote $F32 x @ (value_type $F16)))
+  (libcall_1 (LibCall.PromoteF16F32) (put_in_reg x)))
+(rule (lower (fdemote $F16 x @ (value_type $F32)))
+  (libcall_1 (LibCall.DemoteF32F16) (put_in_reg x)))
+(rule (lower (fdemote $F16 x @ (value_type $F64)))
+  (libcall_1 (LibCall.DemoteF64F16) (put_in_reg x)))
+
 ;;;; `debugtrap` and `sequence_point` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule (lower (debugtrap))
